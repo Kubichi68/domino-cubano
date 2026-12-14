@@ -39,7 +39,7 @@ function seatCountFor(mode) { return mode === '1v1' ? 2 : 4; }
 function newRoom(host) {
   const room = {
     code: makeCode(), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
-    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: true },
+    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true },
     players: new Map(), phase: 'lobby', match: null, wins: {},
   };
   rooms.set(room.code, room);
@@ -110,9 +110,12 @@ function sideScores(room) {
 // ---------- Flujo de la partida ----------
 function startMatch(room) {
   removeBots(room);
-  if (room.settings.fillBots) addBots(room);
+  // Las máquinas solo rellenan si el anfitrión activó «Rellenar con máquinas»
+  // y no está en modo «Sin máquinas: esperar jugadores».
+  const fill = room.settings.fillBots && !room.settings.sinMaquinas;
+  if (fill) addBots(room);
   const n = seatCountFor(room.settings.mode);
-  if (seatedPlayers(room).length < n) return { error: 'Faltan jugadores para empezar (activa los bots o invita a tu gente).' };
+  if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
   room.match = {
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
@@ -363,7 +366,9 @@ wss.on('connection', (ws) => {
         room.settings.mode = ['parejas', '1v1', 'solo'].includes(msg.mode) ? msg.mode : room.settings.mode;
         room.settings.target = room.settings.campeones ? 100 : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
         room.settings.pace = msg.pace === 'expres' ? 'expres' : 'clasica';
-        room.settings.fillBots = !!msg.fillBots;
+        // «Sin máquinas» manda: con él activo los bots nunca rellenan.
+        room.settings.sinMaquinas = msg.sinMaquinas !== undefined ? !!msg.sinMaquinas : !msg.fillBots;
+        room.settings.fillBots = !!msg.fillBots && !room.settings.sinMaquinas;
         if (msg.campeones !== undefined) { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCountFor(room.settings.mode);
@@ -383,7 +388,8 @@ wss.on('connection', (ws) => {
       case 'start': {
         if (!isHost) break;
         const r = startMatch(room);
-        if (r.error) send(me, { type: 'error', message: r.error });
+        if (r.waiting) send(me, { type: 'waiting', missing: r.missing });
+        else if (r.error) send(me, { type: 'error', message: r.error });
         break;
       }
       case 'play': {
@@ -413,7 +419,8 @@ wss.on('connection', (ws) => {
           room.phase = 'lobby'; room.match = null;
           pushState(room);
         } else {
-          startMatch(room);
+          const r = startMatch(room);
+          if (r.waiting) { room.phase = 'lobby'; room.match = null; pushState(room); }
         }
         break;
       }
