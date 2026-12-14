@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dominó Cubano Multijugador</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🁢 Dominó Cubano</h1>
+  <span id="conn" class="conn">conectando…</span>
+</header>
+
+<section id="home" class="card">
+  <h2>Juega con tu gente</h2>
+  <label>Tu nombre <input id="name" maxlength="20" placeholder="Renier"></label>
+  <button id="createBtn" class="big">Crear sala</button>
+  <div class="row">
+    <input id="code" maxlength="6" placeholder="CÓDIGO" style="text-transform:uppercase">
+    <button id="joinBtn" class="big alt">Entrar</button>
+  </div>
+  <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro.</p>
+  <p id="homeErr" class="err"></p>
+</section>
+
+<section id="lobby" class="card hidden">
+  <h2>Sala <span id="roomCode"></span></h2>
+  <div class="row">
+    <input id="shareLink" readonly>
+    <button id="copyBtn">Copiar enlace</button>
+  </div>
+  <div id="seats"></div>
+  <div id="hostSettings" class="hidden">
+    <label>Modalidad
+      <select id="modeSel">
+        <option value="parejas">Por parejas</option>
+        <option value="1v1">1 contra 1</option>
+        <option value="solo">Sólo pa' sólo</option>
+      </select>
+    </label>
+    <label>Meta
+      <select id="targetSel"><option>100</option><option selected>150</option><option>200</option></select>
+    </label>
+    <label>Ritmo
+      <select id="paceSel"><option value="clasica">Clásica</option><option value="expres">Exprés 30s</option></select>
+    </label>
+    <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100, el que gana se queda)</label>
+    <label><input type="checkbox" id="botsChk" checked> Rellenar con máquinas si faltan jugadores</label>
+    <button id="startBtn" class="big">¡A jugar!</button>
+  </div>
+  <p id="lobbyHint" class="hint"></p>
+</section>
+
+<section id="table" class="hidden">
+  <div id="scorebar"></div>
+  <div id="opponents"></div>
+  <div id="board">
+    <button id="endL" class="endBtn hidden">◀ aquí</button>
+    <div id="chain"></div>
+    <button id="endR" class="endBtn hidden">aquí ▶</button>
+  </div>
+  <div id="turnInfo"></div>
+  <div id="myHandWrap">
+    <div class="row small">
+      <span>Tu mano</span>
+      <button id="rotateBtn">🔄 Girar fichas</button>
+      <button id="swapBtn" class="hidden">Cambiar dobles</button>
+      <button id="passBtn">Pasar</button>
+    </div>
+    <div id="myHand"></div>
+  </div>
+  <div id="saleTu" class="modal hidden">
+    <h3>«Sale tú» — tu bando ganó la mano</h3>
+    <p>¿Quién sale en la siguiente mano?</p>
+    <div id="saleTuBtns" class="row"></div>
+  </div>
+  <div id="resultBox" class="card hidden"></div>
+</section>
+
+<section id="chatBox" class="card hidden">
+  <h3>Chat de la mesa</h3>
+  <div id="chatLog"></div>
+  <div class="row"><input id="chatInput" maxlength="300" placeholder="Escribe…"><button id="chatSend">Enviar</button></div>
+</section>
+
+<div id="celebration" class="hidden"></div>
+<audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
+<script src="client.js"></script>
+</body>
+</html>
