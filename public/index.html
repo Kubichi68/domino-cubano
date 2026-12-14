@@ -30,6 +30,10 @@
     <input id="shareLink" readonly>
     <button id="copyBtn">Copiar enlace</button>
   </div>
+  <div id="waitBox" class="hidden">
+    <p id="waitText">Esperando a tu rival… comparte el enlace de la sala</p>
+    <button id="copyBtn2">📋 Copiar enlace de la sala</button>
+  </div>
   <div id="seats"></div>
   <div id="hostSettings" class="hidden">
     <label>Modalidad
@@ -46,7 +50,8 @@
       <select id="paceSel"><option value="clasica">Clásica</option><option value="expres">Exprés 30s</option></select>
     </label>
     <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100, el que gana se queda)</label>
-    <label><input type="checkbox" id="botsChk" checked> Rellenar con máquinas si faltan jugadores</label>
+    <label><input type="checkbox" id="sinMaquinasChk" checked> Sin máquinas: esperar jugadores</label>
+    <label><input type="checkbox" id="botsChk"> Rellenar con máquinas si faltan jugadores</label>
     <button id="startBtn" class="big">¡A jugar!</button>
   </div>
   <p id="lobbyHint" class="hint"></p>

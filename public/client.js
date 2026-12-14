@@ -14,6 +14,7 @@ function connect() {
     if (msg.type === 'joined') { myId = msg.id; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') { state = msg; render(); }
     if (msg.type === 'error') { $('homeErr').textContent = msg.message; alert(msg.message); }
+    if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChat(msg.name + ': ' + msg.text);
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks);
@@ -24,11 +25,21 @@ connect();
 
 $('createBtn').onclick = () => send({ type: 'create', name: $('name').value || 'Jugador', token });
 $('joinBtn').onclick = () => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: $('name').value || 'Jugador', token });
-$('copyBtn').onclick = () => { $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText($('shareLink').value); $('copyBtn').textContent = '¡Copiado!'; };
+function copyLink(btn) { $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText($('shareLink').value); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = btn.id === 'copyBtn2' ? '📋 Copiar enlace de la sala' : 'Copiar enlace'; }, 2000); }
+$('copyBtn').onclick = () => copyLink($('copyBtn'));
+$('copyBtn2').onclick = () => copyLink($('copyBtn2'));
 $('startBtn').onclick = () => send({ type: 'start' });
-for (const id of ['modeSel', 'targetSel', 'paceSel', 'campeonesChk', 'botsChk']) {
-  $(id).onchange = () => send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked });
+function sendSettings() {
+  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked });
 }
+for (const id of ['targetSel', 'paceSel', 'campeonesChk']) $(id).onchange = sendSettings;
+$('modeSel').onchange = () => {
+  // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
+  if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
+  sendSettings();
+};
+$('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; sendSettings(); };
+$('botsChk').onchange = () => { if ($('botsChk').checked) $('sinMaquinasChk').checked = false; sendSettings(); };
 $('chatSend').onclick = sendChat;
 $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); $('chatInput').value = ''; } }
@@ -39,6 +50,30 @@ $('swapBtn').onclick = () => send({ type: 'swap' });
 $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textContent = rotateMode ? '✅ Listo' : '🔄 Girar fichas'; renderHand(); };
 $('endL').onclick = () => playSelected('L');
 $('endR').onclick = () => playSelected('R');
+
+// Puntitos tradicionales del dominó (pips) para valores 0-9.
+// Rejilla 3x3, índices 0..8 por filas: 0 sup-izq, 1 sup-centro, 2 sup-der,
+// 3 med-izq, 4 centro, 5 med-der, 6 inf-izq, 7 inf-centro, 8 inf-der.
+const PIP_LAYOUTS = {
+  0: [],
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 3, 6, 2, 5, 8],
+  7: [0, 3, 6, 2, 5, 8, 4],
+  8: [0, 3, 6, 2, 5, 8, 1, 7],
+  9: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+};
+function pipFace(value) {
+  const cells = Array.from({ length: 9 }, (_, i) =>
+    PIP_LAYOUTS[value] && PIP_LAYOUTS[value].includes(i) ? '<span class="pip"></span>' : '<span class="pip empty"></span>').join('');
+  return '<span class="face" aria-hidden="true">' + cells + '</span>';
+}
+function tileFacesHTML(a, b) {
+  return pipFace(a) + '<span class="sep"></span>' + pipFace(b);
+}
 
 function me() { return state && state.players.find((p) => p.id === state.you); }
 function seatName(seat) { const p = state.players.find((x) => x.seat === seat); return p ? p.name : 'Asiento ' + seat; }
@@ -70,6 +105,19 @@ function renderLobby() {
     if (!p || (p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
     seats.appendChild(d);
   }
+  // Espera de jugadores: sin máquinas, la partida no arranca hasta completar humanos.
+  $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
+  $('botsChk').checked = !!state.settings.fillBots;
+  const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
+  const waiting = !!state.settings.sinMaquinas && seatedHumans < n;
+  $('waitBox').classList.toggle('hidden', !waiting);
+  if (waiting) {
+    $('waitText').textContent = state.settings.mode === '1v1'
+      ? 'Esperando a tu rival… comparte el enlace de la sala'
+      : 'Esperando jugadores… comparte el enlace de la sala (faltan ' + (n - seatedHumans) + ')';
+  }
+  $('startBtn').disabled = waiting;
+  $('startBtn').textContent = waiting ? 'Esperando jugadores…' : '¡A jugar!';
   const specs = state.players.filter((p) => p.spectator && !p.bot);
   $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100. ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
@@ -107,7 +155,8 @@ function renderTable() {
     const dbl = c.tile[0] === c.tile[1];
     t.className = 'tile horiz' + (dbl ? ' double' : '');
     if (dbl) t.style.transform = 'rotate(90deg)';
-    t.innerHTML = '<span>' + c.placed[0] + '</span><span class="sep"></span><span>' + c.placed[1] + '</span>';
+    t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
+    t.innerHTML = tileFacesHTML(c.placed[0], c.placed[1]);
     chain.appendChild(t);
     if ((i + 1) % 9 === 0) { const br = document.createElement('div'); br.style.flexBasis = '100%'; chain.appendChild(br); }
   });
@@ -184,7 +233,8 @@ function renderHand() {
     d.className = 'tile' + (selectedTile === id ? ' selected' : '');
     d.draggable = true; d.dataset.id = id;
     const a = flipped[id] ? t[1] : t[0], b = flipped[id] ? t[0] : t[1];
-    d.innerHTML = '<span>' + a + '</span><span class="sep"></span><span>' + b + '</span>' + (rotateMode ? '<span>↻</span>' : '');
+    d.setAttribute('aria-label', 'Ficha ' + a + '-' + b);
+    d.innerHTML = tileFacesHTML(a, b) + (rotateMode ? '<span class="flipBadge">↻</span>' : '');
     d.onclick = () => onTileClick(id, t);
     d.ondragstart = (e) => e.dataTransfer.setData('text/plain', id);
     d.ondragover = (e) => e.preventDefault();
