@@ -1,0 +1,1 @@
+{"dependencies":{"express":"^4.19.2","ws":"^8.17.0"},"description":"Dominó cubano doble 9 multijugador en línea con salas por código (reglas de la mesa de Renier)","engines":{"node":">=18"},"main":"server.js","name":"domino-cubano-multijugador","scripts":{"start":"node server.js","test":"node test/simulate.js"},"version":"1.0.0"}
