@@ -91,6 +91,11 @@ function publicState(room, forPlayer) {
       lastEvent: m.lastEvent, handHistory: m.handHistory,
       saleTu: m.saleTu, swapOffer: m.swapOffer, timerEnds: m.timerEnds || null,
       result: m.result || null, forcedTile: m.forcedTile || null,
+      passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
+      passCounts: m.passCounts ? m.passCounts.slice() : [],
+      // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento).
+      // Nunca viajan valores de fichas sin elegir ni de manos ajenas.
+      pick: room.phase === 'picking' ? { taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: 10 } : null,
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
       revealedHands: room.phase === 'handEnd' || room.phase === 'matchEnd' ? m.hands : null,
     };
@@ -121,39 +126,97 @@ function startMatch(room) {
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
+    deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null,
+    passingSeat: null, passTimer: null, passCounts: Array(n).fill(0), handPasses: 0,
   };
-  room.phase = 'playing';
-  dealHand(room, null);
+  startPicking(room, null);
   return {};
 }
 
-function dealHand(room, leaderSeat) {
+// Fase de elección de fichas, como en la mesa real: las 55 fichas por el
+// dorso sobre el tapete y cada jugador elige por turnos (orden de asientos)
+// tocando una ficha cada vez hasta completar sus 10. El servidor guarda los
+// valores: nadie ve fichas sin elegir ni manos ajenas.
+function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = seatCountFor(room.settings.mode);
-  const deck = G.shuffle(G.buildSet());
-  m.hands = [];
-  for (let s = 0; s < n; s++) m.hands.push(deck.slice(s * 10, s * 10 + 10));
-  m.sleeping = deck.slice(n * 10);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer);
+  m.deck = G.shuffle(G.buildSet());
+  m.taken = Array(55).fill(null);
+  m.hands = Array.from({ length: n }, () => []);
+  m.sleeping = [];
   m.chain = []; m.ends = null; m.handNumber++;
+  m.pendingLeader = leaderSeat;
+  m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
+  m.passingSeat = null; m.handPasses = 0;
+  m.pickTurn = 0;
+  room.phase = 'picking';
+  m.lastEvent = { type: 'picking', handNumber: m.handNumber };
+  pushState(room);
+  schedulePick(room);
+}
+
+function schedulePick(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking') return;
+  clearTimeout(m.pickTimer);
+  const p = playerAtSeat(room, m.pickTurn);
+  if (p && p.bot) m.pickTimer = setTimeout(() => botPick(room), 250 + Math.random() * 250);
+}
+
+function botPick(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking') return;
+  const p = playerAtSeat(room, m.pickTurn);
+  if (!p || !p.bot) return;
+  const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
+  if (!free.length) return;
+  doPick(room, m.pickTurn, free[Math.floor(Math.random() * free.length)]);
+}
+
+function doPick(room, seat, idx) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= 55 || m.taken[idx] !== null) return false;
+  if (m.hands[seat].length >= 10) return false;
+  m.taken[idx] = seat;
+  m.hands[seat].push(m.deck[idx]);
+  m.lastEvent = { type: 'pick', seat, count: m.hands[seat].length };
+  broadcast(room, { type: 'sound', sound: 'toc' });
+  const n = seatCountFor(room.settings.mode);
+  let next = -1;
+  for (let k = 1; k <= n; k++) { const s = (seat + k) % n; if (m.hands[s].length < 10) { next = s; break; } }
+  if (next === -1) return finishPicking(room);
+  m.pickTurn = next;
+  pushState(room);
+  schedulePick(room);
+  return true;
+}
+
+function finishPicking(room) {
+  const m = room.match;
+  clearTimeout(m.pickTimer);
+  m.sleeping = m.deck.filter((_, i) => m.taken[i] === null);
+  m.deck = []; m.taken = [];
+  // Cambio de 5+ dobles por dormidas, tras la elección (bots de una vez).
   m.swapOffer = m.hands.map((h, s) => (h.filter(G.isDouble).length >= 5 ? s : -1)).filter((s) => s >= 0);
-  m.forcedTile = null;
+  for (const s of [...m.swapOffer]) {
+    const p = playerAtSeat(room, s);
+    if (p && p.bot) doSwap(room, s);
+  }
   if (m.handNumber === 1) {
     const lead = G.firstLeader(m.hands);
     m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile);
     m.lastEvent = { type: 'firstLead', seat: lead.seat, tile: lead.tile };
   } else {
-    m.leader = leaderSeat;
-    m.lastEvent = { type: 'newHand', seat: leaderSeat, handNumber: m.handNumber, dataDoble: m.dataDoble };
+    m.leader = m.pendingLeader;
+    m.lastEvent = { type: 'newHand', seat: m.pendingLeader, handNumber: m.handNumber, dataDoble: m.dataDoble };
   }
   m.turn = m.leader;
   room.phase = 'playing';
-  // Bots con 5+ dobles cambian de una vez.
-  for (const s of [...m.swapOffer]) {
-    const p = playerAtSeat(room, s);
-    if (p && p.bot) doSwap(room, s);
-  }
   pushState(room);
   scheduleTurn(room);
+  return true;
 }
 
 function doSwap(room, seat) {
@@ -167,21 +230,58 @@ function doSwap(room, seat) {
   m.sleeping = G.shuffle(m.sleeping.concat(doubles));
   m.swapOffer = m.swapOffer.filter((s) => s !== seat);
   m.lastEvent = { type: 'swap', seat, count: doubles.length };
+  // Si la ficha de salida obligada salió en el cambio, se recalcula la salida.
+  if (m.forcedTile && !m.hands[m.leader].some((t) => G.tileId(t) === m.forcedTile)) {
+    const lead = G.firstLeader(m.hands);
+    m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile); m.turn = lead.seat;
+    m.lastEvent = { type: 'firstLead', seat: lead.seat, tile: lead.tile };
+  }
   return true;
+}
+
+// Jugadas que el jugador en turno puede hacer de verdad (con salida obligada).
+function playableMoves(room, seat) {
+  const m = room.match;
+  const moves = G.legalMoves(m.hands[seat], m.ends);
+  return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
 
 function scheduleTurn(room) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
-  clearTimeout(m.timer); clearTimeout(m.botTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
   const p = playerAtSeat(room, m.turn);
   if (!p) return;
+  // Sin ficha que case no se espera a nadie: pase directo con su toc toc.
+  if (!playableMoves(room, m.turn).length) { autoPass(room, m.turn); return; }
   if (room.settings.pace === 'expres') {
     m.timerEnds = Date.now() + 30000;
     m.timer = setTimeout(() => { autoMove(room); }, 30000);
   } else m.timerEnds = null;
   if (p.bot) m.botTimer = setTimeout(() => botTurn(room), 900 + Math.random() * 700);
   pushState(room);
+}
+
+// Pase automático: suena el toc toc, se ve «Pasa» junto a su nombre durante
+// una pausa breve y el turno pasa solo al siguiente jugador.
+function autoPass(room, seat) {
+  const m = room.match;
+  if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
+  if (playableMoves(room, seat).length > 0) return false;
+  m.passingSeat = seat;
+  m.passCounts[seat]++; m.handPasses++;
+  m.lastEvent = { type: 'pass', seat, auto: true };
+  broadcast(room, { type: 'sound', sound: 'toctoc' });
+  pushState(room);
+  m.passTimer = setTimeout(() => {
+    m.passingSeat = null;
+    if (!rooms.has(room.code) || room.phase !== 'playing') return;
+    if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
+    m.turn = (seat + 1) % seatCountFor(room.settings.mode);
+    pushState(room);
+    scheduleTurn(room);
+  }, 1200); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
+  return true;
 }
 
 function autoMove(room) {
@@ -201,7 +301,7 @@ function botTurn(room) {
 
 function playTile(room, seat, idx, end, auto = false) {
   const m = room.match;
-  if (!m || room.phase !== 'playing' || m.turn !== seat) return false;
+  if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
   const hand = m.hands[seat];
   const tile = hand[idx];
   if (!tile) return false;
@@ -223,23 +323,20 @@ function playTile(room, seat, idx, end, auto = false) {
   return true;
 }
 
+// Pase manual (botón): en dominó cubano no se pasa teniendo ficha que casa.
+// Sin jugada, el pase ya lo hace solo el servidor (autoPass); este camino
+// queda como respaldo y respeta la misma regla.
 function passTurn(room, seat, auto = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing' || m.turn !== seat) return false;
-  if (G.legalMoves(m.hands[seat], m.ends).length > 0 && !m.forcedTile) return false;
-  if (m.forcedTile) return false;
-  m.lastEvent = { type: 'pass', seat, auto };
-  broadcast(room, { type: 'sound', sound: 'toctoc' });
-  if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
-  m.turn = (seat + 1) % seatCountFor(room.settings.mode);
-  pushState(room);
-  scheduleTurn(room);
-  return true;
+  if (playableMoves(room, seat).length > 0) return false;
+  return autoPass(room, seat);
 }
 
 function endHand(room, outcome) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer);
+  m.passingSeat = null;
   const mode = room.settings.mode;
   let scored;
   if (outcome.dominoSeat !== undefined) {
@@ -255,20 +352,20 @@ function endHand(room, outcome) {
   const wasDataDoble = m.dataDoble;
   if (scored.tie) {
     m.dataDoble = true;
-    m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', dataDoble: wasDataDoble });
+    m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room) });
     m.lastEvent = { type: 'tie', message: 'Empate en la tranca: la siguiente data cuenta doble.' };
     room.phase = 'handEnd';
     pushState(room);
-    setTimeout(() => { if (rooms.has(room.code)) dealHand(room, m.leader); }, 3500);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, 3500);
     return true;
   }
   m.dataDoble = false;
   // Sumar al primer asiento del bando ganador (el marcador por bando se deriva).
   const sides = G.sidesOf(mode, seatCountFor(mode));
   m.scores[sides[scored.winSide][0]] += scored.points;
-  m.handHistory.push({ hand: m.handNumber, winSide: Number(scored.winSide), points: scored.points, kind: scored.kind, capicua: !!scored.capicua, tranque: !!scored.tranque, dataDoble: wasDataDoble, winnerSeat: scored.winnerSeat });
-  m.lastEvent = { type: 'handEnd', ...scored };
   const ss = sideScores(room);
+  m.handHistory.push({ hand: m.handNumber, winSide: Number(scored.winSide), points: scored.points, kind: scored.kind, capicua: !!scored.capicua, tranque: !!scored.tranque, dataDoble: wasDataDoble, winnerSeat: scored.winnerSeat, passes: m.handPasses, running: ss });
+  m.lastEvent = { type: 'handEnd', ...scored };
   if (Object.values(ss).some((v) => v >= room.settings.target)) return endMatch(room);
   room.phase = 'handEnd';
   pushState(room);
@@ -286,7 +383,7 @@ function endHand(room, outcome) {
       m.saleTimer = setTimeout(() => resolveSaleTu(room, chooserSeat), 15000);
     }
   } else {
-    setTimeout(() => { if (rooms.has(room.code)) dealHand(room, scored.winnerSeat); }, 3500);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, 3500);
   }
   return true;
 }
@@ -297,13 +394,25 @@ function resolveSaleTu(room, leaderSeat) {
   clearTimeout(m.saleTimer);
   m.saleTu = null;
   m.lastEvent = { type: 'saleTu', seat: leaderSeat };
-  dealHand(room, leaderSeat);
+  startPicking(room, leaderSeat);
 }
 
 function endMatch(room) {
   const m = room.match;
   const mode = room.settings.mode;
   const marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, seatCountFor(mode));
+  // Resumen del partido para la pantalla final: datos curiosos verificables
+  // contra el historial mano a mano.
+  const hist = m.handHistory;
+  const best = hist.reduce((b, h) => (h.points > (b ? b.points : -1) ? h : b), null);
+  marks.summary = {
+    handsPlayed: hist.length,
+    totalPasses: m.passCounts.reduce((s, v) => s + v, 0),
+    passesBySeat: m.passCounts.slice(),
+    capicuas: hist.filter((h) => h.capicua).length,
+    bestHand: best ? { hand: best.hand, points: best.points, winnerSeat: best.winnerSeat, winSide: best.winSide } : null,
+    finalScores: marks.sideScores,
+  };
   m.result = marks;
   room.phase = 'matchEnd';
   // Pollona cuenta como dos partidas ganadas.
@@ -400,7 +509,8 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pass': if (me.seat !== null && me.seat !== undefined) passTurn(room, me.seat); break;
-      case 'swap': if (me.seat !== null && me.seat !== undefined && doSwap(room, me.seat)) pushState(room); break;
+      case 'pick': if (me.seat !== null && me.seat !== undefined) doPick(room, me.seat, Number(msg.index)); break;
+      case 'swap': if (me.seat !== null && me.seat !== undefined && doSwap(room, me.seat)) { pushState(room); scheduleTurn(room); } break;
       case 'saleTu': {
         const m = room.match;
         if (m && m.saleTu && m.saleTu.chooserSeat === me.seat && m.saleTu.options.includes(Number(msg.seat))) resolveSaleTu(room, Number(msg.seat));
