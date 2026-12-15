@@ -1,5 +1,15 @@
 // Cliente del dominó cubano multijugador (sin frameworks).
 const $ = (id) => document.getElementById(id);
+
+// Tapete de la bandera cubana: azul por defecto, se recuerda la elección.
+function applyTapete(name) {
+  const t = ['azul', 'rojo', 'blanco'].includes(name) ? name : 'azul';
+  document.body.dataset.tapete = t;
+  localStorage.setItem('dominoTapete', t);
+  document.querySelectorAll('.tapeteBtn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tapete === t)));
+}
+applyTapete(localStorage.getItem('dominoTapete') || 'azul');
+document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
 localStorage.setItem('dominoToken', token);
 let ws, state = null, myId = null, handOrder = [], flipped = {}, selectedTile = null, rotateMode = false, audioCtx = null;
@@ -23,8 +33,17 @@ function connect() {
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 connect();
 
-$('createBtn').onclick = () => send({ type: 'create', name: $('name').value || 'Jugador', token });
-$('joinBtn').onclick = () => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: $('name').value || 'Jugador', token });
+// Nombre obligatorio: se precarga el último usado y no se entra como «Jugador».
+$('name').value = localStorage.getItem('dominoName') || '';
+function myName() {
+  const n = $('name').value.trim();
+  if (!n) { $('homeErr').textContent = 'Escribe tu nombre para jugar.'; $('name').focus(); return null; }
+  localStorage.setItem('dominoName', n);
+  $('homeErr').textContent = '';
+  return n;
+}
+$('createBtn').onclick = () => { const n = myName(); if (n) send({ type: 'create', name: n, token }); };
+$('joinBtn').onclick = () => { const n = myName(); if (n) send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token }); };
 function copyLink(btn) { $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText($('shareLink').value); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = btn.id === 'copyBtn2' ? '📋 Copiar enlace de la sala' : 'Copiar enlace'; }, 2000); }
 $('copyBtn').onclick = () => copyLink($('copyBtn'));
 $('copyBtn2').onclick = () => copyLink($('copyBtn2'));
@@ -72,7 +91,63 @@ function pipFace(value) {
   return '<span class="face" aria-hidden="true">' + cells + '</span>';
 }
 function tileFacesHTML(a, b) {
-  return pipFace(a) + '<span class="sep"></span>' + pipFace(b);
+  // Línea divisoria central con clavito, como en las fichas reales de Renier.
+  return pipFace(a) + '<span class="sep"><span class="rivet"></span></span>' + pipFace(b);
+}
+
+// --- Cadena con posiciones calculadas (unida, giros paralelos) ---
+let lastChain = [];
+function layoutChain() {
+  const chain = $('chain'); if (!chain) return;
+  chain.innerHTML = '';
+  if (!lastChain.length) { chain.style.height = ''; return; }
+  const cs = getComputedStyle(document.documentElement);
+  const L = parseFloat(cs.getPropertyValue('--tileL')) || 64; // largo de ficha acostada
+  const T = parseFloat(cs.getPropertyValue('--tileT')) || 34; // grosor
+  const W = Math.max(chain.clientWidth || 320, L * 3);
+  const rowH = L + 10; // alto de fila: cabe el doble atravesado
+  let row = 0, dir = 1, x = 0; // dir 1: izquierda→derecha; -1: regreso paralelo
+  const pos = [];
+  lastChain.forEach((c) => {
+    const dbl = c.tile[0] === c.tile[1];
+    const w = dbl ? T : L;
+    if (x + w > W && x > 0) { row++; dir = -dir; x = 0; }
+    const px = dir === 1 ? x : W - x - w;
+    const py = row * rowH + (dbl ? (rowH - L) / 2 : (rowH - T) / 2);
+    pos.push({ c, dbl, px, py, dir });
+    x += w; // unida extremo con extremo: sin hueco
+  });
+  chain.style.height = ((row + 1) * rowH) + 'px';
+  pos.forEach(({ c, dbl, px, py, dir }) => {
+    const t = document.createElement('div');
+    t.className = dbl ? 'tile double' : 'tile horiz' + (dir === -1 ? ' rev' : '');
+    t.style.left = px + 'px'; t.style.top = py + 'px';
+    t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
+    // En filas de regreso la ficha se lee al revés: la cara que toca a la
+    // anterior queda pegada a ella.
+    t.innerHTML = (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
+    chain.appendChild(t);
+  });
+}
+window.addEventListener('resize', layoutChain);
+
+// Horizontal obligatorio en móvil: aviso en vertical y mesa girada por CSS si el contenedor no gira.
+function checkOrientation() {
+  const portrait = window.matchMedia('(orientation: portrait)').matches && window.innerWidth <= 900;
+  const inTable = !$('table').classList.contains('hidden');
+  $('rotateNotice').classList.toggle('hidden', !(portrait && inTable && !document.body.classList.contains('girado')));
+  if (!portrait) document.body.classList.remove('girado');
+}
+$('giradoBtn').onclick = () => { document.body.classList.add('girado'); $('rotateNotice').classList.add('hidden'); setTimeout(layoutChain, 60); };
+window.addEventListener('resize', checkOrientation);
+window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 80));
+// Chat colapsable para que no robe pantalla en horizontal.
+$('chatToggle').onclick = () => {
+  const c = $('chatBox').classList.toggle('collapsed');
+  $('chatToggle').textContent = c ? 'Mostrar' : 'Ocultar';
+};
+if (window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
+  $('chatBox').classList.add('collapsed'); $('chatToggle').textContent = 'Mostrar';
 }
 
 function me() { return state && state.players.find((p) => p.id === state.you); }
@@ -86,6 +161,7 @@ function render() {
   $('lobby').classList.toggle('hidden', !inLobby);
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
+  checkOrientation();
 }
 
 function renderLobby() {
@@ -148,19 +224,12 @@ function renderTable() {
     d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
     opp.appendChild(d);
   });
-  // Cadena recta con giros paralelos (filas alternas) y dobles atravesados.
-  const chain = $('chain'); chain.innerHTML = '';
-  m.chain.forEach((c, i) => {
-    const t = document.createElement('div');
-    const dbl = c.tile[0] === c.tile[1];
-    t.className = 'tile horiz' + (dbl ? ' double' : '');
-    if (dbl) t.style.transform = 'rotate(90deg)';
-    t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
-    t.innerHTML = tileFacesHTML(c.placed[0], c.placed[1]);
-    chain.appendChild(t);
-    if ((i + 1) % 9 === 0) { const br = document.createElement('div'); br.style.flexBasis = '100%'; chain.appendChild(br); }
-  });
-  if (!m.chain.length) chain.textContent = 'La mesa espera la salida…';
+  // Cadena recta y unida extremo con extremo, con giros paralelos al llegar
+  // al extremo. Posiciones calculadas: sin huecos ni solapes; los dobles van
+  // atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
+  lastChain = m.chain;
+  layoutChain();
+  if (!m.chain.length) $('chain').textContent = 'La mesa espera la salida…';
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
   $('turnInfo').textContent = state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
     state.phase === 'handEnd' ? handEndText(m) :
@@ -275,6 +344,8 @@ function playSelected(end) {
 
 // ---------- Sonidos (WebAudio) ----------
 function ac() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); return audioCtx; }
+// Desbloquea el audio con el primer toque: así se oyen también los pases del rival.
+window.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} }, { once: false });
 function tone(freq, t0, dur, type = 'sine', vol = 0.15) {
   const ctx = ac(); const o = ctx.createOscillator(); const g = ctx.createGain();
   o.type = type; o.frequency.value = freq;
@@ -293,8 +364,11 @@ function noiseHit(t0, dur, freq, vol) {
 function playSound(kind) {
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
-    if (kind === 'toc') noiseHit(t, 0.07, 900, 0.5);
-    if (kind === 'toctoc') { noiseHit(t, 0.07, 800, 0.5); noiseHit(t + 0.16, 0.07, 800, 0.5); }
+    if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.6); tone(190, t, 0.08, 'sine', 0.25); }
+    if (kind === 'toctoc') {
+      // «Toc toc»: dos golpes secos de nudillos en la mesa.
+      [0, 0.19].forEach((dt) => { noiseHit(t + dt, 0.07, 750, 0.85); tone(165, t + dt, 0.09, 'sine', 0.4); });
+    }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
     if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
     if (kind === 'taconeo') { [0, .14, .28, .42, .6, .78].forEach((dt, i) => noiseHit(t + dt, 0.06, i % 2 ? 1800 : 1200, 0.6)); }
