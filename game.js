@@ -146,6 +146,65 @@ function matchMarks(scores, target, handHistory, mode, seatCount) {
   return { winnerSide: String(winnerSide), sideScores, pollonaSides, zapatoSides, culillo };
 }
 
+// Pantalla final por jugador: la victoria solo le sale al ganador y a
+// cada perdedor su «Perdiste» con la marca que le corresponda (pollona:
+// la gallina para quien quedó a cero; zapato: la bota para quien lo
+// recibe; culillo: «te dieron» a la víctima y «diste» a quien remontó).
+// seat null/undefined = espectador (pantalla neutra).
+function endScreenFor(marks, mode, seatCount, seat) {
+  if (seat === null || seat === undefined) return { kind: 'fin', youWon: null, side: null };
+  const side = String(sideOf(seat, mode));
+  const youWon = side === String(marks.winnerSide);
+  let kind;
+  if (youWon) {
+    kind = marks.culillo ? 'culillo' : (marks.pollonaSides.length ? 'pollona' : 'victoria');
+  } else if (marks.pollonaSides.includes(side)) {
+    kind = 'pollona';
+  } else if (marks.culillo && marks.culillo.victimSide === side) {
+    kind = 'culillo';
+  } else if (marks.zapatoSides.includes(side)) {
+    kind = 'zapato';
+  } else {
+    kind = 'derrota';
+  }
+  return { kind, youWon, side };
+}
+
+// ---------- Elección de fichas: tapete lavado ----------
+// Como en la mesa real al lavarlas: las 55 fichas quedan repartidas por el
+// tapete, mezcladas unas con otras (posiciones y giros aleatorios), no en
+// parrilla ordenada. Por debajo se usa una rejilla de celdas barajada con
+// jitter acotado: así se ve mezclado pero ninguna ficha tapa el centro de
+// otra y todas se pueden tocar. Devuelve [{x, y, rot, z}] en % del tapete.
+const PICK_COLS = 11;
+const PICK_ROWS = 5;
+function makeScatter(count = 55, rnd = Math.random) {
+  const cells = [];
+  for (let r = 0; r < PICK_ROWS; r++) for (let c = 0; c < PICK_COLS; c++) cells.push({ c, r });
+  const shuffledCells = shuffle(cells, rnd);
+  const zs = shuffle(Array.from({ length: count }, (_, i) => i + 1), rnd);
+  return Array.from({ length: count }, (_, i) => {
+    const cell = shuffledCells[i % shuffledCells.length];
+    const jx = (rnd() * 2 - 1) * 0.2; // jitter dentro de la celda (±20%)
+    const jy = (rnd() * 2 - 1) * 0.2;
+    return {
+      x: Math.round(((cell.c + 0.5 + jx) / PICK_COLS) * 1000) / 10,
+      y: Math.round(((cell.r + 0.5 + jy) / PICK_ROWS) * 1000) / 10,
+      rot: Math.round((rnd() * 2 - 1) * 26),
+      z: zs[i],
+    };
+  });
+}
+// Tamaño de la ficha de elección según el tapete: pequeña, para que las 55
+// quepan con aire. El cliente usa esta misma fórmula (duplicada en client.js).
+function pickTileSize(W, H) {
+  const cellW = W / PICK_COLS;
+  const cellH = H / PICK_ROWS;
+  let h = Math.min(cellH * 0.9, cellW * 1.55);
+  h = Math.max(28, Math.min(72, h));
+  return { w: h * 36 / 68, h, cellW, cellH };
+}
+
 // Heurística del bot: puntúa cada jugada legal.
 function botChooseMove(hand, ends) {
   const moves = legalMoves(hand, ends);
@@ -173,4 +232,5 @@ module.exports = {
   buildSet, shuffle, tileId, tileSum, isDouble, handPoints,
   sideOf, sidesOf, legalMoves, applyMove, isBlocked,
   scoreDomino, scoreBlocked, firstLeader, matchMarks, botChooseMove,
+  makeScatter, pickTileSize, PICK_COLS, PICK_ROWS, endScreenFor,
 };
