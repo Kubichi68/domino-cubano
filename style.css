@@ -1,0 +1,98 @@
+*{box-sizing:border-box}
+/* Tapetes de la bandera cubana: azul (defecto), rojo y blanco. Nada de verde. */
+body{--fondo:#001a5e;--barra:#00113d;--tapete:#002a8f;--tapete2:#0038b8;--texto:#fff;--tileSombra:rgba(0,0,0,.45)}
+body[data-tapete="rojo"]{--fondo:#6d0d16;--barra:#4d0810;--tapete:#a4131f;--tapete2:#cf142b;--texto:#fff;--tileSombra:rgba(0,0,0,.5)}
+body[data-tapete="blanco"]{--fondo:#e9e4d8;--barra:#002a8f;--tapete:#f7f3e8;--tapete2:#fffdf4;--texto:#17233b;--tileSombra:rgba(23,35,59,.35)}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--fondo);color:var(--texto)}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--barra);color:#fff}
+.tapetes{display:flex;gap:4px;align-items:center;font-size:12px}
+.tapetes button{padding:5px 9px;border-radius:999px;font-size:12px;background:rgba(255,255,255,.14);border:2px solid transparent}
+.tapetes button[aria-pressed="true"]{border-color:#fff;background:rgba(255,255,255,.3)}
+.tapetes .tAzul{background:#002a8f}.tapetes .tRojo{background:#cf142b}.tapetes .tBlanco{background:#f7f3e8;color:#17233b}
+h1{font-size:20px;margin:0}.conn{font-size:12px;opacity:.8}
+.card{background:#fff;color:#123;margin:12px auto;max-width:640px;padding:16px;border-radius:14px}
+.hidden{display:none!important}
+label{display:block;margin:10px 0}input,select{padding:10px;border:1px solid #bbb;border-radius:8px;font-size:16px;width:100%}
+button{padding:10px 14px;border:0;border-radius:10px;background:#c0392b;color:#fff;font-weight:700;cursor:pointer}
+button.alt{background:#2471a3}button.big{width:100%;margin:8px 0;font-size:18px;padding:14px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row.small{font-size:13px}.row.small button{flex:0 0 auto;padding:6px 10px}
+.hint{opacity:.75;font-size:14px}.err{color:#c0392b;min-height:20px}
+#seats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.seat{border:2px solid #ccc;border-radius:10px;padding:10px;min-height:64px}
+.seat.me{border-color:#002a8f;background:#e8eefc}.seat.empty{opacity:.6;cursor:pointer}
+.seat .tag{font-size:12px;opacity:.7}
+#waitBox{background:#fef9e7;border:2px dashed #d4ac0d;border-radius:10px;padding:12px;margin:12px 0;text-align:center}
+#waitBox p{margin:0 0 8px;font-weight:700}
+button:disabled{background:#999;cursor:not-allowed;opacity:.7}
+#scorebar{background:var(--barra);color:#fff;padding:8px 12px;font-weight:700;text-align:center;line-height:1.5;overflow-wrap:anywhere}
+#opponents{display:flex;justify-content:space-around;gap:8px;padding:8px;flex-wrap:wrap}
+.opp{text-align:center;font-size:13px}.opp.turn{outline:3px solid gold;border-radius:10px}
+.backs{display:flex;gap:2px;justify-content:center;margin-top:4px}
+.back{width:16px;height:30px;border-radius:3px;border:1px solid #d4af37;
+ background:linear-gradient(to bottom,#002a8f 0 20%,#fff 20% 40%,#002a8f 40% 60%,#fff 60% 80%,#002a8f 80% 100%);
+ position:relative;overflow:hidden}
+.back::before{content:"";position:absolute;left:0;top:0;border-style:solid;border-width:15px 0 15px 10px;border-color:transparent transparent transparent #cf142b}
+.back::after{content:"★";position:absolute;left:1px;top:8px;color:#fff;font-size:8px}
+#board{position:relative;background:radial-gradient(ellipse at center,var(--tapete2),var(--tapete) 75%);margin:8px;border-radius:14px;min-height:180px;padding:14px;display:flex;align-items:center;border:3px solid rgba(255,255,255,.25)}
+body[data-tapete="blanco"] #board{border-color:#002a8f}
+#chain .tile{box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07)}
+#turnInfo{color:var(--texto)}
+.opp{color:var(--texto)}
+:root{--tileL:64px;--tileT:34px}
+#chain{position:relative;flex:1;min-height:74px}
+#chain .tile{position:absolute;margin:0}
+.tile.horiz.rev .face{transform:rotate(-90deg)}
+.endBtn{background:gold;color:#123;flex:0 0 auto}
+/* Fichas como las reales de Renier: blancas nacaradas, bordes suaves, sombra ligera */
+.tile{width:34px;height:64px;background:linear-gradient(150deg,#ffffff 0%,#f8f4ec 55%,#efe8da 100%);color:#123;border-radius:8px;border:1px solid #d8d0bf;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;flex:0 0 auto;box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07);position:relative;padding:2px 0}
+body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(--tileSombra),inset 0 1px 0 #fff,inset 0 -2px 3px rgba(0,0,0,.1)}
+/* Línea divisoria central negra con clavito metálico en el centro */
+.tile .sep{width:84%;height:2px;background:#1c1c1c;border-radius:2px;flex:0 0 auto;position:relative}
+.tile .rivet{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffff,#b9b9b9 55%,#6e6e6e);box-shadow:0 0 0 1px rgba(0,0,0,.3),inset 0 -1px 1px rgba(0,0,0,.35)}
+.tile.horiz{width:64px;height:34px;flex-direction:row;padding:0 2px}
+.tile.horiz .sep{width:2px;height:84%}
+#myHand .tile{border-radius:10px}
+#myHand .rivet{width:7px;height:7px}
+.tile.double{flex:0 0 auto}
+/* En fichas acostadas los puntitos giran con la ficha, como en el dominó real */
+.tile.horiz .face{transform:rotate(90deg)}
+/* Puntitos del dominó: rejilla 3x3 por cara, sin números visibles */
+.face{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:30px;height:30px;flex:0 0 auto;padding:1px}
+/* Puntitos negros grandes y redondos, con brillo de ficha real */
+.pip{width:82%;height:82%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#555,#161616 55%,#000);justify-self:center;align-self:center;box-shadow:inset 0 -1px 2px rgba(255,255,255,.18),0 1px 1px rgba(0,0,0,.25)}
+.pip.empty{background:transparent;box-shadow:none}
+.flipBadge{position:absolute;right:1px;bottom:0;font-size:11px;color:#c0392b;font-weight:800;line-height:1}
+#myHandWrap{background:var(--barra);color:#fff;padding:8px}
+#myHand{display:flex;gap:4px;overflow-x:auto;padding:8px 2px;min-height:84px}
+#myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none}
+#myHand .face{width:34px;height:34px}
+#myHand .tile.selected{outline:3px solid gold}
+#turnInfo{text-align:center;padding:6px;font-weight:700;min-height:28px}
+.modal{background:#fff;color:#123;border-radius:12px;padding:14px;margin:10px}
+#chatLog{height:120px;overflow-y:auto;font-size:14px}
+#celebration{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:50;text-align:center;padding:20px}
+#celebration .bigText{font-size:clamp(28px,7vw,64px);font-weight:900;text-shadow:0 3px 0 #000}
+.hen{font-size:110px;animation:dance .5s infinite alternate}
+@keyframes dance{from{transform:rotate(-8deg) translateY(0)}to{transform:rotate(8deg) translateY(-12px)}}
+.boot{font-size:110px;animation:stamp .6s ease-in}
+@keyframes stamp{0%{transform:scale(2.4) rotate(-20deg);opacity:0}60%{transform:scale(.9)}100%{transform:scale(1)}}
+.confetti{font-size:34px;letter-spacing:6px}
+table{width:100%;border-collapse:collapse}td,th{border:1px solid #ddd;padding:6px;text-align:center}
+@media (max-width:600px){:root{--tileL:52px;--tileT:28px}.tile{width:28px;height:52px}.tile.horiz{width:52px;height:28px}.face{width:24px;height:24px}#myHand .tile{width:40px;height:72px}#myHand .face{width:31px;height:31px}}
+/* Partida solo en horizontal (móvil): aviso amable y mesa girada por CSS si hace falta */
+#rotateNotice{position:fixed;inset:0;background:rgba(0,17,61,.94);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+.rotateCard{background:#fff;color:#123;border-radius:16px;padding:22px;text-align:center;max-width:340px}
+#chatToggle{font-size:12px;padding:4px 10px}
+#chatBox.collapsed #chatLog,#chatBox.collapsed .row{display:none}
+@media (orientation:portrait) and (max-width:900px){
+  body:not(.girado) #table{pointer-events:none;filter:saturate(.6)}
+}
+body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;overflow-y:auto;transform:translate(-50%,-50%) rotate(90deg);z-index:40;background:var(--fondo)}
+@media (orientation:landscape) and (max-height:520px){
+  header{padding:4px 10px}h1{font-size:16px}
+  #board{min-height:120px;margin:4px;padding:8px}
+  #opponents{padding:2px}.backs .back{height:20px}
+  #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:27px;height:27px}
+  #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}
+  .card{margin:6px auto;padding:10px}
+}
