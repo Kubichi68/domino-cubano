@@ -93,9 +93,15 @@ function publicState(room, forPlayer) {
       result: m.result || null, forcedTile: m.forcedTile || null,
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
       passCounts: m.passCounts ? m.passCounts.slice() : [],
-      // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento).
-      // Nunca viajan valores de fichas sin elegir ni de manos ajenas.
-      pick: room.phase === 'picking' ? { taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: 10 } : null,
+      // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento),
+      // dónde quedó cada ficha al lavarlas (scatter) y MI cola de apartadas.
+      // Nunca viajan valores de fichas sin elegir ni de manos ajenas, ni las
+      // colas de los demás jugadores.
+      pick: room.phase === 'picking' ? {
+        taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: 10,
+        scatter: m.scatter,
+        yourQueue: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.pickQueues[forPlayer.seat] || []).slice() : [],
+      } : null,
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
       revealedHands: room.phase === 'handEnd' || room.phase === 'matchEnd' ? m.hands : null,
     };
@@ -126,7 +132,7 @@ function startMatch(room) {
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
-    deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null,
+    deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null, scatter: [], pickQueues: [],
     passingSeat: null, passTimer: null, passCounts: Array(n).fill(0), handPasses: 0,
   };
   startPicking(room, null);
@@ -134,14 +140,19 @@ function startMatch(room) {
 }
 
 // Fase de elección de fichas, como en la mesa real: las 55 fichas por el
-// dorso sobre el tapete y cada jugador elige por turnos (orden de asientos)
-// tocando una ficha cada vez hasta completar sus 10. El servidor guarda los
-// valores: nadie ve fichas sin elegir ni manos ajenas.
+// dorso, lavadas y mezcladas sobre el tapete (posiciones y giros aleatorios,
+// fichas pequeñas). Cada jugador elige por turnos (orden de asientos, una
+// ficha por turno) hasta completar sus 10: tocando una a una o deslizando
+// el dedo para apartar varias en su cola; el servidor va cogiendo de su
+// cola cuando le llega el turno. El servidor guarda los valores: nadie ve
+// fichas sin elegir ni manos ajenas.
 function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = seatCountFor(room.settings.mode);
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer);
   m.deck = G.shuffle(G.buildSet());
+  m.scatter = G.makeScatter(55);
+  m.pickQueues = Array.from({ length: n }, () => []);
   m.taken = Array(55).fill(null);
   m.hands = Array.from({ length: n }, () => []);
   m.sleeping = [];
@@ -161,7 +172,68 @@ function schedulePick(room) {
   if (!m || room.phase !== 'picking') return;
   clearTimeout(m.pickTimer);
   const p = playerAtSeat(room, m.pickTurn);
-  if (p && p.bot) m.pickTimer = setTimeout(() => botPick(room), 250 + Math.random() * 250);
+  if (!p) return;
+  if (p.bot) { m.pickTimer = setTimeout(() => botPick(room), 250 + Math.random() * 250); return; }
+  // Humano con fichas apartadas (arrastre): al llegar su turno el servidor
+  // coge la primera libre de su cola, con una pausa breve para que se vea.
+  pruneQueue(room, m.pickTurn);
+  if ((m.pickQueues[m.pickTurn] || []).length) {
+    m.pickTimer = setTimeout(() => pickQueued(room, m.pickTurn), 320);
+  }
+}
+
+// Quita de la cola las fichas que ya no están libres.
+function pruneQueue(room, seat) {
+  const m = room.match;
+  if (!m || !m.pickQueues[seat]) return;
+  m.pickQueues[seat] = m.pickQueues[seat].filter((idx) => m.taken[idx] === null);
+}
+
+function pickQueued(room, seat) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
+  pruneQueue(room, seat);
+  const idx = (m.pickQueues[seat] || [])[0];
+  if (idx === undefined) return false;
+  return doPick(room, seat, idx);
+}
+
+// Apartar fichas deslizando el dedo (o tocando fuera de turno): el servidor
+// valida cada índice (libre, sin repetir, dentro del tapete) y solo guarda
+// las primeras válidas hasta completar las que le faltan al jugador. La
+// cola no salta turnos: cada ficha se coge cuando le toca en orden de
+// asientos. Si es su turno, la primera se coge al instante.
+function queuePicks(room, seat, indices) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking') return false;
+  if (!Number.isInteger(seat) || seat < 0 || seat >= seatCountFor(room.settings.mode)) return false;
+  const p = playerAtSeat(room, seat);
+  if (!p || p.bot) return false;
+  if (!Array.isArray(indices)) return false;
+  pruneQueue(room, seat);
+  const queue = m.pickQueues[seat] || (m.pickQueues[seat] = []);
+  const remaining = 10 - m.hands[seat].length - queue.length;
+  if (remaining <= 0) { pushState(room); return false; }
+  const seen = new Set(queue);
+  const valid = [];
+  for (const raw of indices) {
+    const idx = Number(raw);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= 55) continue;
+    if (m.taken[idx] !== null || seen.has(idx)) continue;
+    seen.add(idx); valid.push(idx);
+    if (valid.length >= remaining) break; // más de las permitidas: solo las primeras
+  }
+  if (!valid.length) { pushState(room); return false; }
+  if (m.pickTurn === seat) {
+    // Su turno: la primera entra ya; el resto queda apartado para sus
+    // siguientes turnos.
+    queue.push(...valid.slice(1));
+    return doPick(room, seat, valid[0]);
+  }
+  queue.push(...valid);
+  m.lastEvent = { type: 'queue', seat, queued: queue.length };
+  pushState(room);
+  return true;
 }
 
 function botPick(room) {
@@ -179,7 +251,10 @@ function doPick(room, seat, idx) {
   if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
   if (!Number.isInteger(idx) || idx < 0 || idx >= 55 || m.taken[idx] !== null) return false;
   if (m.hands[seat].length >= 10) return false;
+  clearTimeout(m.pickTimer);
   m.taken[idx] = seat;
+  // La ficha cogida sale de todas las colas de apartadas.
+  m.pickQueues = m.pickQueues.map((q) => q.filter((x) => x !== idx));
   m.hands[seat].push(m.deck[idx]);
   m.lastEvent = { type: 'pick', seat, count: m.hands[seat].length };
   broadcast(room, { type: 'sound', sound: 'toc' });
@@ -197,7 +272,7 @@ function finishPicking(room) {
   const m = room.match;
   clearTimeout(m.pickTimer);
   m.sleeping = m.deck.filter((_, i) => m.taken[i] === null);
-  m.deck = []; m.taken = [];
+  m.deck = []; m.taken = []; m.scatter = []; m.pickQueues = [];
   // Cambio de 5+ dobles por dormidas, tras la elección (bots de una vez).
   m.swapOffer = m.hands.map((h, s) => (h.filter(G.isDouble).length >= 5 ? s : -1)).filter((s) => s >= 0);
   for (const s of [...m.swapOffer]) {
@@ -423,10 +498,14 @@ function endMatch(room) {
     const p = playerAtSeat(room, seat);
     if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + gain;
   });
-  if (marks.pollonaSides.length) broadcast(room, { type: 'celebrate', kind: 'pollona', marks });
-  if (marks.zapatoSides.length) broadcast(room, { type: 'celebrate', kind: 'zapato', marks });
-  if (marks.culillo) broadcast(room, { type: 'celebrate', kind: 'culillo', marks });
-  broadcast(room, { type: 'celebrate', kind: 'victoria', marks });
+  // Pantallas finales por jugador: la victoria solo le sale al ganador;
+  // a cada perdedor su «Perdiste» con su marca (gallina si quedó a cero,
+  // bota si es zapato, culillo si le remontaron). Nada de celebrar victoria
+  // a quien perdió.
+  for (const p of room.players.values()) {
+    const scr = G.endScreenFor(marks, mode, seatCountFor(mode), p.seat);
+    send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks });
+  }
   m.lastEvent = { type: 'matchEnd', marks };
   pushState(room);
 }
@@ -509,7 +588,8 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pass': if (me.seat !== null && me.seat !== undefined) passTurn(room, me.seat); break;
-      case 'pick': if (me.seat !== null && me.seat !== undefined) doPick(room, me.seat, Number(msg.index)); break;
+      case 'pick': if (me.seat !== null && me.seat !== undefined) queuePicks(room, me.seat, [Number(msg.index)]); break;
+      case 'pickBatch': if (me.seat !== null && me.seat !== undefined) queuePicks(room, me.seat, Array.isArray(msg.indices) ? msg.indices.slice(0, 55) : []); break;
       case 'swap': if (me.seat !== null && me.seat !== undefined && doSwap(room, me.seat)) { pushState(room); scheduleTurn(room); } break;
       case 'saleTu': {
         const m = room.match;
