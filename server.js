@@ -161,10 +161,14 @@ function startPicking(room, leaderSeat) {
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
   m.pickTurn = 0;
+  // Dar agua: 1,3 s de remolino en el cliente antes de poder elegir.
+  m.pickAnimUntil = Date.now() + 1300;
   room.phase = 'picking';
   m.lastEvent = { type: 'picking', handNumber: m.handNumber };
   pushState(room);
   schedulePick(room);
+  // Al terminar el dar agua, un estado fresco para que los clientes elijan.
+  setTimeout(() => { if (rooms.has(room.code) && room.phase === 'picking') { pushState(room); schedulePick(room); } }, 1350);
 }
 
 function schedulePick(room) {
@@ -173,12 +177,14 @@ function schedulePick(room) {
   clearTimeout(m.pickTimer);
   const p = playerAtSeat(room, m.pickTurn);
   if (!p) return;
-  if (p.bot) { m.pickTimer = setTimeout(() => botPick(room), 250 + Math.random() * 250); return; }
+  // Nadie elige hasta que termina el dar agua (remolino de ~1,3 s).
+  const waitAnim = Math.max(0, (m.pickAnimUntil || 0) - Date.now());
+  if (p.bot) { m.pickTimer = setTimeout(() => botPick(room), waitAnim + 250 + Math.random() * 250); return; }
   // Humano con fichas apartadas (arrastre): al llegar su turno el servidor
   // coge la primera libre de su cola, con una pausa breve para que se vea.
   pruneQueue(room, m.pickTurn);
   if ((m.pickQueues[m.pickTurn] || []).length) {
-    m.pickTimer = setTimeout(() => pickQueued(room, m.pickTurn), 320);
+    m.pickTimer = setTimeout(() => pickQueued(room, m.pickTurn), waitAnim + 320);
   }
 }
 
@@ -206,6 +212,7 @@ function pickQueued(room, seat) {
 function queuePicks(room, seat, indices) {
   const m = room.match;
   if (!m || room.phase !== 'picking') return false;
+  if (Date.now() < (m.pickAnimUntil || 0)) return false; // dando agua: aún no se elige
   if (!Number.isInteger(seat) || seat < 0 || seat >= seatCountFor(room.settings.mode)) return false;
   const p = playerAtSeat(room, seat);
   if (!p || p.bot) return false;
@@ -428,7 +435,7 @@ function endHand(room, outcome) {
   if (scored.tie) {
     m.dataDoble = true;
     m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room) });
-    m.lastEvent = { type: 'tie', message: 'Empate en la tranca: la siguiente data cuenta doble.' };
+    m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.' };
     room.phase = 'handEnd';
     pushState(room);
     setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, 3500);
