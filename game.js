@@ -65,7 +65,7 @@ function applyMove(chain, ends, tile, end) {
   return { chain: newChain, ends: newEnds, capicua: capicua && !isDouble(tile) };
 }
 
-// ¿Estaba la mano trancada tras la última jugada? y ¿fue tranque (había alternativa)?
+// ¿Terminó la mano en data tras la última jugada? y ¿fue tranque (había alternativa)?
 function isBlocked(hands, ends) {
   if (!ends) return false;
   return hands.every((h) => legalMoves(h, ends).length === 0);
@@ -81,7 +81,7 @@ function scoreDomino(hands, winnerSeat, mode, capicua, dataDoble) {
   return { winSide, points: pts, capicua: !!capicua, kind: 'domino' };
 }
 
-// Cuenta de mano trancada (cierre/tranque): gana el bando del jugador con menos
+// Cuenta de la data (cierre/tranque): gana el bando del jugador con menos
 // puntos individuales; cobra los tantos que quedan a los perdedores (nunca la
 // diferencia). Empate entre bandos -> data doble en la siguiente mano.
 function scoreBlocked(hands, mode, dataDoble) {
@@ -171,29 +171,87 @@ function endScreenFor(marks, mode, seatCount, seat) {
 }
 
 // ---------- Elección de fichas: tapete lavado ----------
-// Como en la mesa real al lavarlas: las 55 fichas quedan repartidas por el
-// tapete, mezcladas unas con otras (posiciones y giros aleatorios), no en
-// parrilla ordenada. Por debajo se usa una rejilla de celdas barajada con
-// jitter acotado: así se ve mezclado pero ninguna ficha tapa el centro de
-// otra y todas se pueden tocar. Devuelve [{x, y, rot, z}] en % del tapete.
+// Como las fichas reales lavadas de la foto de Renier: las 55 quedan
+// repartidas por todo el tapete en cualquier orientación (giros completos
+// 0–360°), rozándose y solapándose ligeramente por las esquinas, pero el
+// centro de cada ficha queda libre y tocable: ninguna ficha tapa el centro
+// de otra. Se parte de una rejilla barajada con jitter y luego se relaja con
+// empujones aleatorios que solo se aceptan si todos los centros siguen
+// libres tras el recorte del cliente, en varios tamaños de tapete.
+// Devuelve [{x, y, rot, z}] en % del tapete.
 const PICK_COLS = 11;
 const PICK_ROWS = 5;
+// Tamaños de tapete representativos para garantizar centros libres.
+const PICK_TEST_SIZES = [[360, 220], [700, 300], [800, 210], [1024, 340]];
+function placedPick(sc, W, H, size) {
+  const rad = sc.rot * Math.PI / 180;
+  const ex = (size.w * Math.abs(Math.cos(rad)) + size.h * Math.abs(Math.sin(rad))) / 2;
+  const ey = (size.w * Math.abs(Math.sin(rad)) + size.h * Math.abs(Math.cos(rad))) / 2;
+  return {
+    cx: Math.max(ex, Math.min(W - ex, sc.x / 100 * W)),
+    cy: Math.max(ey, Math.min(H - ey, sc.y / 100 * H)),
+    rot: sc.rot,
+  };
+}
+function centerCovered(px, py, tile, size) {
+  const rad = -tile.rot * Math.PI / 180;
+  const dx = px - tile.cx, dy = py - tile.cy;
+  const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+  const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+  // Margen de 1.5 px: el centro debe quedar libre con holgura (el redondeo
+  // a 0,1 % al entregar el lavado mueve los centros unas décimas de px).
+  return Math.abs(lx) <= size.w / 2 + 1.5 && Math.abs(ly) <= size.h / 2 + 1.5;
+}
+function pickCentersFree(pts) {
+  for (const [W, H] of PICK_TEST_SIZES) {
+    const size = pickTileSize(W, H);
+    const placed = pts.map((sc) => placedPick(sc, W, H, size));
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = 0; j < placed.length; j++) {
+        if (i !== j && centerCovered(placed[i].cx, placed[i].cy, placed[j], size)) return false;
+      }
+    }
+  }
+  return true;
+}
 function makeScatter(count = 55, rnd = Math.random) {
   const cells = [];
   for (let r = 0; r < PICK_ROWS; r++) for (let c = 0; c < PICK_COLS; c++) cells.push({ c, r });
   const shuffledCells = shuffle(cells, rnd);
   const zs = shuffle(Array.from({ length: count }, (_, i) => i + 1), rnd);
-  return Array.from({ length: count }, (_, i) => {
+  // Colocación una a una: cada ficha busca sitio en su zona con giro completo
+  // sin tapar el centro de ninguna ya puesta (ni que le tapen el suyo).
+  const pts = [];
+  for (let i = 0; i < count; i++) {
     const cell = shuffledCells[i % shuffledCells.length];
-    const jx = (rnd() * 2 - 1) * 0.2; // jitter dentro de la celda (±20%)
-    const jy = (rnd() * 2 - 1) * 0.2;
-    return {
-      x: Math.round(((cell.c + 0.5 + jx) / PICK_COLS) * 1000) / 10,
-      y: Math.round(((cell.r + 0.5 + jy) / PICK_ROWS) * 1000) / 10,
-      rot: Math.round((rnd() * 2 - 1) * 26),
-      z: zs[i],
+    let placed = null;
+    for (let attempt = 0; attempt < 80 && !placed; attempt++) {
+      const cand = {
+        x: (cell.c + 0.5 + (rnd() * 2 - 1) * 0.22) / PICK_COLS * 100,
+        y: (cell.r + 0.5 + (rnd() * 2 - 1) * 0.22) / PICK_ROWS * 100,
+        rot: Math.floor(rnd() * 360), // giro completo, como al lavarlas
+        z: zs[i],
+      };
+      if (pickCentersFree([...pts, cand])) placed = cand;
+    }
+    // Respaldo seguro: centro de su zona, de pie (nunca tapa un centro).
+    if (!placed) placed = { x: (cell.c + 0.5) / PICK_COLS * 100, y: (cell.r + 0.5) / PICK_ROWS * 100, rot: 0, z: zs[i] };
+    pts.push(placed);
+  }
+  // Relajación: empujones aleatorios para que se vea lavado de verdad
+  // (fichas rozándose), aceptados solo si ningún centro queda tapado.
+  for (let pass = 0; pass < 220; pass++) {
+    const i = Math.floor(rnd() * count);
+    const cand = {
+      x: Math.round(Math.max(2, Math.min(98, pts[i].x + (rnd() * 2 - 1) * 4.5)) * 10) / 10,
+      y: Math.round(Math.max(3, Math.min(97, pts[i].y + (rnd() * 2 - 1) * 7)) * 10) / 10,
+      rot: pts[i].rot,
+      z: pts[i].z,
     };
-  });
+    const trial = pts.slice(); trial[i] = cand;
+    if (pickCentersFree(trial)) pts[i] = cand;
+  }
+  return pts.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, rot: p.rot, z: p.z }));
 }
 // Tamaño de la ficha de elección según el tapete: pequeña, para que las 55
 // quepan con aire. El cliente usa esta misma fórmula (duplicada en client.js).
