@@ -70,8 +70,13 @@ $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textCo
 $('endL').onclick = () => playSelected('L');
 $('endR').onclick = () => playSelected('R');
 
-// Puntitos tradicionales del dominó (pips) para valores 0-9.
-// Rejilla 3x3, índices 0..8 por filas: 0 sup-izq, 1 sup-centro, 2 sup-der,
+// Puntitos tradicionales del dominó (pips) para valores 0-9, con los
+// diseños de las fichas reales de Renier (fotos del doble 8, 6, 7, 6-5 y
+// 8-9): 5 = esquinas + centro, 6 = dos columnas de 3, 7 = 6 + centro,
+// 8 = marco sin centro, 9 = 3x3 completo. La geometría (puntitos grandes,
+// columnas pegadas a los bordes) vive en style.css: centros al 16/50/84%
+// de la cara y puntito del 28.5% de la cara.
+// Índices 0..8 por filas: 0 sup-izq, 1 sup-centro, 2 sup-der,
 // 3 med-izq, 4 centro, 5 med-der, 6 inf-izq, 7 inf-centro, 8 inf-der.
 const PIP_LAYOUTS = {
   0: [],

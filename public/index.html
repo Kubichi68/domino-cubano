@@ -9,6 +9,12 @@
 <body>
 <header>
   <h1>🁢 Dominó Cubano</h1>
+  <div class="tapetes" role="group" aria-label="Color del tapete">
+    <span>Tapete:</span>
+    <button type="button" class="tapeteBtn tAzul" data-tapete="azul" aria-pressed="true">Azul</button>
+    <button type="button" class="tapeteBtn tRojo" data-tapete="rojo" aria-pressed="false">Rojo</button>
+    <button type="button" class="tapeteBtn tBlanco" data-tapete="blanco" aria-pressed="false">Blanco</button>
+  </div>
   <span id="conn" class="conn">conectando…</span>
 </header>
 
@@ -83,8 +89,17 @@
   <div id="resultBox" class="card hidden"></div>
 </section>
 
+<div id="rotateNotice" class="hidden">
+  <div class="rotateCard">
+    <div style="font-size:52px">🔄📱</div>
+    <h2>Gira tu móvil para jugar</h2>
+    <p>La partida se juega en horizontal, como en la mesa de verdad.</p>
+    <button id="giradoBtn" class="big alt">Jugar con la mesa girada</button>
+  </div>
+</div>
+
 <section id="chatBox" class="card hidden">
-  <h3>Chat de la mesa</h3>
+  <h3>Chat de la mesa <button id="chatToggle" type="button">Ocultar</button></h3>
   <div id="chatLog"></div>
   <div class="row"><input id="chatInput" maxlength="300" placeholder="Escribe…"><button id="chatSend">Enviar</button></div>
 </section>
