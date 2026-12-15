@@ -53,16 +53,19 @@ button:disabled{background:#999;cursor:not-allowed;opacity:.7}
   82%{opacity:1}
   100%{transform:translate(-50%,-54%) scale(.98);opacity:0}
 }
-/* Fase de elección: parrilla de 55 dorsos sobre el tapete */
+/* Fase de elección: las 55 fichas pequeñas y mezcladas sobre el tapete,
+   como al lavarlas en la mesa real (posiciones y giros del servidor).
+   Se elige tocando una a una o deslizando el dedo sobre varias. */
 #board.picking{flex-direction:column;align-items:stretch}
-#pickGrid{display:grid;grid-template-columns:repeat(11,1fr);gap:4px;width:100%}
+#pickGrid{position:relative;width:100%;height:clamp(200px,46vh,340px);touch-action:none;user-select:none;-webkit-user-select:none}
 #pickGrid.mine{outline:3px solid gold;outline-offset:4px;border-radius:8px}
-.pickBack{position:relative;aspect-ratio:36/68;padding:0;background:none;border:none;border-radius:4px;cursor:pointer}
+.pickBack{position:absolute;width:calc(var(--pickH,48px)*.529);height:var(--pickH,48px);padding:0;background:none;border:none;border-radius:4px;cursor:pointer;transform:translate(-50%,-50%) rotate(var(--rot,0deg))}
 .pickBack svg{width:100%;height:100%;display:block;border-radius:4px;box-shadow:0 1px 3px var(--tileSombra)}
-.pickBack:not(:disabled):hover{transform:translateY(-2px)}
-.pickBack.taken{opacity:.3;filter:grayscale(.5);cursor:default}
-.pickBack:disabled{cursor:default}
+.pickBack.queued{outline:3px solid gold;outline-offset:1px;border-radius:5px}
+.pickBack.swiping{outline:3px solid #fff;outline-offset:1px;filter:brightness(1.18)}
+.pickBack.taken{opacity:.3;filter:grayscale(.5);cursor:default;pointer-events:none}
 .pickWho{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:0 5px;line-height:1.4}
+.pickWho.mine{background:#b7950b;color:#fff}
 /* Resumen final del partido */
 #resultBox{text-align:left}
 #resultBox h4{margin:12px 0 6px}
@@ -140,7 +143,7 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 @media (orientation:landscape) and (max-height:520px){
   header{padding:4px 10px}h1{font-size:16px}
   #board{min-height:120px;margin:4px;padding:8px}
-  #pickGrid{gap:3px}
+  #pickGrid{height:clamp(150px,50vh,240px)}
   #opponents{padding:2px}.backs .back{width:16px;height:30px}
   #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
   #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}

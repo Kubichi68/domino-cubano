@@ -27,7 +27,7 @@ function connect() {
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChat(msg.name + ': ' + msg.text);
     if (msg.type === 'sound') playSound(msg.sound);
-    if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks);
+    if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon);
   };
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -220,11 +220,15 @@ function layoutChain() {
     t.style.left = px + 'px'; t.style.top = py + 'px';
     t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
     // En filas de regreso la ficha se lee al revés: la cara que toca a la
-    // anterior queda pegada a ella. La de esquina va vertical, cara a cara:
-    // su mitad que casa (placed[0]) contra la cara extrema de la anterior
-    // (arriba si el brazo baja, abajo si el brazo sube).
+    // anterior queda pegada a ella. La de esquina va vertical y SIEMPRE se
+    // dibuja placed[0] arriba y placed[1] abajo: en el brazo derecho su
+    // mitad de arriba (placed[0]) casa contra la cara extrema de la
+    // anterior, y en el brazo izquierdo es su mitad de abajo (placed[1])
+    // la que casa contra la anterior. (Antes el brazo izquierdo invertía
+    // las caras y la esquina mostraba el número equivocado: fallo de Renier
+    // «al girar o doblar, no corresponde con su número».)
     t.innerHTML = corner
-      ? (flip ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]))
+      ? tileFacesHTML(c.placed[0], c.placed[1])
       : (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
     chain.appendChild(t);
   });
@@ -316,23 +320,129 @@ function myPlayable(m) {
   return m.forcedTile ? moves.filter((t) => (t[0] + '-' + t[1]) === m.forcedTile) : moves;
 }
 
-// Parrilla de elección: 55 dorsos «Cuba»; tocar uno en tu turno lo elige.
+// Elección de fichas como al lavarlas en la mesa real: las 55 fichas
+// pequeñas, mezcladas sobre el tapete (el servidor manda las posiciones y
+// giros del lavado, iguales para todos). Se elige tocando una a una o
+// deslizando el dedo sobre varias para apartarlas: el servidor valida cada
+// elección y coge de tu cola cuando te llega el turno (orden de asientos).
 // Los ya tomados se ven apagados con la inicial de quien lo cogió.
+let swipe = null; // arrastre en curso: {id, marked: [idx...]}
+function pickTileSizePx() {
+  const grid = $('pickGrid');
+  const W = grid.clientWidth || 360, H = grid.clientHeight || 220;
+  // Misma fórmula que game.js (pickTileSize): ficha pequeña, 55 con aire.
+  const cellW = W / 11, cellH = H / 5;
+  let h = Math.min(cellH * 0.9, cellW * 1.55);
+  h = Math.max(28, Math.min(72, h));
+  return { w: h * 36 / 68, h };
+}
+function myPickInfo(m, mine) {
+  if (!mine || mine.seat === null || mine.seat === undefined) return null;
+  const hand = (m.pick.counts[mine.seat] || 0);
+  const queued = (m.pick.yourQueue || []).filter((idx) => m.pick.taken[idx] === null);
+  return { seat: mine.seat, hand, queued, remaining: 10 - hand - queued.length, myTurn: m.pick.turn === mine.seat };
+}
 function renderPick(m, mine) {
   const grid = $('pickGrid'); grid.innerHTML = '';
-  const myPickTurn = mine && mine.seat !== null && mine.seat !== undefined && m.pick.turn === mine.seat;
-  grid.classList.toggle('mine', !!myPickTurn);
+  const info = myPickInfo(m, mine);
+  grid.classList.toggle('mine', !!(info && info.myTurn));
+  const size = pickTileSizePx();
+  grid.style.setProperty('--pickH', size.h + 'px');
+  const scatter = m.pick.scatter || [];
   m.pick.taken.forEach((seat, idx) => {
+    const sc = scatter[idx] || { x: 50, y: 50, rot: 0, z: idx + 1 };
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'pickBack' + (seat !== null ? ' taken' : '');
-    b.disabled = seat !== null || !myPickTurn;
-    b.setAttribute('aria-label', seat !== null ? 'Ficha ya elegida' : 'Elegir esta ficha');
-    b.innerHTML = cubaBackSVG() + (seat !== null ? '<span class="pickWho">' + escapeHtml(seatName(seat).slice(0, 1)) + '</span>' : '');
-    if (seat === null && myPickTurn) b.onclick = () => send({ type: 'pick', index: idx });
+    const isQueued = info && info.queued.includes(idx);
+    const isSwiping = swipe && swipe.marked.includes(idx);
+    b.className = 'pickBack' + (seat !== null ? ' taken' : '') + (isQueued ? ' queued' : '') + (isSwiping ? ' swiping' : '');
+    b.dataset.idx = idx;
+    // Centro en % del lavado, recortado para que la ficha girada no se
+    // salga del tapete por los bordes.
+    const W = grid.clientWidth || 360, H = grid.clientHeight || 220;
+    const rad = Math.abs(sc.rot) * Math.PI / 180;
+    const ex = (size.w * Math.cos(rad) + size.h * Math.sin(rad)) / 2;
+    const ey = (size.w * Math.sin(rad) + size.h * Math.cos(rad)) / 2;
+    const px = Math.max(ex, Math.min(W - ex, sc.x / 100 * W));
+    const py = Math.max(ey, Math.min(H - ey, sc.y / 100 * H));
+    b.style.left = px + 'px';
+    b.style.top = py + 'px';
+    b.style.zIndex = sc.z;
+    b.style.setProperty('--rot', sc.rot + 'deg');
+    b.setAttribute('aria-label', seat !== null ? 'Ficha ya elegida por ' + seatName(seat) : isQueued ? 'Ficha apartada para ti' : 'Elegir esta ficha');
+    b.innerHTML = cubaBackSVG() + (seat !== null ? '<span class="pickWho">' + escapeHtml(seatName(seat).slice(0, 1)) + '</span>' : isQueued || isSwiping ? '<span class="pickWho mine">✓</span>' : '');
     grid.appendChild(b);
   });
 }
+// Marca las fichas libres que el dedo va tocando al deslizar: una ficha se
+// marca cuando el dedo pasa cerca de su centro (su centro siempre está
+// libre: ninguna vecina lo tapa).
+function swipeMarkAt(clientX, clientY) {
+  const m = state && state.match; if (!m || !m.pick) return;
+  const info = myPickInfo(m, me()); if (!info) return;
+  const grid = $('pickGrid');
+  const size = pickTileSizePx();
+  const radius = Math.max(size.w, size.h) * 0.62;
+  const already = new Set([...info.queued, ...swipe.marked]);
+  const room = 10 - info.hand - already.size;
+  if (room <= 0) return;
+  const found = [];
+  grid.querySelectorAll('.pickBack').forEach((el) => {
+    const idx = Number(el.dataset.idx);
+    if (m.pick.taken[idx] !== null || already.has(idx)) return;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (Math.hypot(clientX - cx, clientY - cy) <= radius) found.push({ idx, d: Math.hypot(clientX - cx, clientY - cy) });
+  });
+  found.sort((a, b) => a.d - b.d);
+  for (const f of found.slice(0, room)) {
+    swipe.marked.push(f.idx);
+    const el = grid.querySelector('.pickBack[data-idx="' + f.idx + '"]');
+    if (el) { el.classList.add('swiping'); if (!el.querySelector('.pickWho')) el.innerHTML += '<span class="pickWho mine">✓</span>'; }
+  }
+}
+function setupPickSwipe() {
+  const grid = $('pickGrid');
+  grid.addEventListener('pointerdown', (e) => {
+    const m = state && state.match;
+    if (!m || state.phase !== 'picking' || !m.pick) return;
+    const info = myPickInfo(m, me());
+    if (!info || info.remaining <= 0) return;
+    e.preventDefault();
+    swipe = { id: e.pointerId, marked: [] };
+    try { grid.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+    swipeMarkAt(e.clientX, e.clientY);
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    e.preventDefault();
+    swipeMarkAt(e.clientX, e.clientY);
+  });
+  const finish = (e) => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const marked = swipe.marked.slice();
+    swipe = null;
+    // Tocar una a una también pasa por aquí (arrastre de una sola ficha):
+    // el servidor coge la primera al instante si es tu turno y aparta el
+    // resto para tus siguientes turnos.
+    if (marked.length) send({ type: 'pickBatch', indices: marked });
+    else renderPick(state.match, me());
+  };
+  grid.addEventListener('pointerup', finish);
+  grid.addEventListener('pointercancel', finish);
+}
+function pickTurnText(m, mine) {
+  const counts = m.pick.counts.map((c, seat) => seatName(seat) + ' ' + c + '/10').join(' · ');
+  const info = myPickInfo(m, mine);
+  if (!info) return 'Eligiendo fichas… turno de ' + seatName(m.pick.turn) + ' · ' + counts;
+  const apartadas = info.queued.length ? ' · ' + info.queued.length + ' apartadas' : '';
+  if (info.myTurn) return '¡Tu turno de elegir! Toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ') · ' + counts;
+  return 'Turno de ' + seatName(m.pick.turn) + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
+}
+setupPickSwipe();
+window.addEventListener('resize', () => {
+  if (state && state.phase === 'picking' && state.match && state.match.pick) renderPick(state.match, me());
+});
 
 function renderTable() {
   const m = state.match; if (!m) return;
@@ -368,7 +478,7 @@ function renderTable() {
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
   const myMoves = myTurn ? myPlayable(m) : [];
   $('turnInfo').textContent = picking
-    ? (m.pick.turn === (mine && mine.seat) ? 'Elige una ficha tocando un dorso (' + m.pick.counts[mine.seat] + '/10)' : 'Eligiendo fichas… turno de ' + seatName(m.pick.turn))
+    ? pickTurnText(m, mine)
     : state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
     state.phase === 'handEnd' ? handEndText(m) :
     state.phase === 'matchEnd' ? 'Fin del partido' :
@@ -457,7 +567,14 @@ function resultHtml(m) {
   const r = m.result;
   const s = r.summary || {};
   const finalScore = Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ');
-  let h = '<h3>🏆 Ganó ' + sideName(r.winnerSide) + '</h3>';
+  const mine = me();
+  const mySide = mine && mine.seat !== null && mine.seat !== undefined
+    ? String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat) : null;
+  let h = mySide === null
+    ? '<h3>🏆 Ganó ' + sideName(r.winnerSide) + '</h3>'
+    : mySide === String(r.winnerSide)
+      ? '<h3>🏆 ¡Ganaste!</h3>'
+      : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
   h += '<p><b>Marcador final:</b> ' + finalScore + ' (meta ' + m.target + ')</p>';
   if (r.pollonaSides.length) h += '<p>🐔 <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
@@ -651,28 +768,53 @@ function playSound(kind) {
   } catch (e) { /* sin audio */ }
 }
 
-// ---------- Celebraciones ----------
-function celebrate(kind, marks) {
+// ---------- Pantallas finales por jugador ----------
+// La victoria solo le sale al ganador. A cada perdedor: «Perdiste» con su
+// marcador y su marca (gallina si quedó a cero, bota si es zapato, culillo
+// si le remontaron), sin celebración de victoria. Después, el resumen
+// completo se muestra a todos.
+function celebrate(kind, marks, youWon) {
   const c = $('celebration');
   const mine = me();
+  if (youWon === undefined && marks && mine && mine.seat !== null && mine.seat !== undefined) {
+    youWon = marks.winnerSide === String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat);
+  }
+  const scoreLine = marks && marks.sideScores
+    ? '<p><b>Marcador:</b> ' + Object.keys(marks.sideScores).map((sd) => sideName(sd) + ' ' + marks.sideScores[sd]).join(' · ') + '</p>'
+    : '';
+  const winnerLine = marks ? '<p>Ganó ' + sideName(marks.winnerSide) + '.</p>' : '';
   let html = '';
   if (kind === 'pollona') {
-    html = '<div class="hen">🐔</div><div class="bigText">¡POLLONA!</div><p>¡Kikirikí! Cuenta como dos partidas ganadas.</p>';
     const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.85; a.play().catch(() => {});
+    html = '<div class="hen">🐔</div>' + (youWon
+      ? '<div class="bigText">¡POLLONA!</div><p>¡Ganaste! ¡Kikirikí! Tu rival quedó en cero: cuenta como dos partidas ganadas.</p>'
+      : '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>') + scoreLine;
   } else if (kind === 'zapato') {
-    html = '<div class="boot">🥾</div><div class="bigText">¡ZAPATO!</div><p>Solo sumaron en una mano… ¡y la bota se marca su taconeo!</p>';
+    html = '<div class="boot">🥾</div>' + (youWon
+      ? '<div class="bigText">¡Ganaste!</div><p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
+      : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     setTimeout(() => playSound('taconeo'), 500);
   } else if (kind === 'culillo') {
-    const iWon = marks && mine && marks.winnerSide === String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat);
-    html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' + (iWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div><p>Estaban a ' + (marks && marks.culillo ? marks.culillo.needed : '?') + ' tantos de ganar y les remontaron.</p>';
-    [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, ac().currentTime, 0.3, 'sawtooth', 0.1), i * 140));
+    const needed = marks && marks.culillo ? marks.culillo.needed : '?';
+    html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' +
+      (youWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div>' +
+      (youWon
+        ? '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.</p>'
+        : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
+    if (youWon) playSound('victoria');
+    else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
   } else if (kind === 'victoria') {
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡VICTORIA!</div><p>¡Orquesta cubana para los ganadores!</p>';
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
     playSound('victoria');
+  } else if (kind === 'derrota') {
+    html = '<div class="bigText">Perdiste</div>' + winnerLine + scoreLine + '<p>La revancha te espera, campeón.</p>';
+    tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);
+  } else { // 'fin': espectador, pantalla neutra
+    html = '<div class="bigText">Fin del partido</div>' + winnerLine + scoreLine;
   }
-  c.innerHTML = html + '<button onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Seguir</button>';
+  c.innerHTML = html + '<button onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button>';
   c.classList.remove('hidden');
-  setTimeout(() => c.classList.add('hidden'), 7000);
+  setTimeout(() => c.classList.add('hidden'), 9000);
 }
 
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
