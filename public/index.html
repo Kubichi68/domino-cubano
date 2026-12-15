@@ -3,12 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Dominó Cubano Multijugador</title>
+<title>Dominó Cubano — Juega con tu gente</title>
+<meta name="description" content="El dominó cubano de doble 9 entre personas reales: crea tu sala, comparte el enlace y a jugar. Gratis, sin registro.">
+<meta name="theme-color" content="#00113d">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<meta property="og:title" content="Dominó Cubano — Juega con tu gente">
+<meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
+<meta property="og:image" content="assets/logo-512.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>🁢 Dominó Cubano</h1>
+  <h1 class="brand"><img class="brandLogo" src="assets/logo-256.png" alt="" width="42" height="42"> Dominó Cubano</h1>
   <div class="tapetes" role="group" aria-label="Color del tapete">
     <span>Tapete:</span>
     <button type="button" class="tapeteBtn tAzul" data-tapete="azul" aria-pressed="true">Azul</button>
@@ -19,6 +28,7 @@
 </header>
 
 <section id="home" class="card">
+  <div class="heroLogo"><img src="assets/logo-512.png" alt="Logo de Dominó Cubano: la gorda de mármol brillante con laurel dorado" width="190" height="190"></div>
   <h2>Juega con tu gente</h2>
   <label>Tu nombre <input id="name" maxlength="20" placeholder="Renier"></label>
   <button id="createBtn" class="big">Crear sala</button>
@@ -68,7 +78,9 @@
   <div id="opponents"></div>
   <div id="board">
     <button id="endL" class="endBtn hidden">◀ aquí</button>
+    <div id="pickGrid" class="hidden" aria-label="Elige tus fichas"></div>
     <div id="chain"></div>
+    <div id="passSign" class="hidden" aria-live="polite"></div>
     <button id="endR" class="endBtn hidden">aquí ▶</button>
   </div>
   <div id="turnInfo"></div>

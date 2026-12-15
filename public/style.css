@@ -10,6 +10,10 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px;fle
 .tapetes button[aria-pressed="true"]{border-color:#fff;background:rgba(255,255,255,.3)}
 .tapetes .tAzul{background:#002a8f}.tapetes .tRojo{background:#cf142b}.tapetes .tBlanco{background:#f7f3e8;color:#17233b}
 h1{font-size:20px;margin:0}.conn{font-size:12px;opacity:.8}
+.brand{display:flex;align-items:center;gap:9px}
+.brandLogo{border-radius:9px;box-shadow:0 1px 5px rgba(0,0,0,.45);flex:0 0 auto}
+.heroLogo{text-align:center;margin:2px 0 4px}
+.heroLogo img{width:min(190px,52vw);height:auto;border-radius:22px;box-shadow:0 6px 18px rgba(0,17,61,.28)}
 .card{background:#fff;color:#123;margin:12px auto;max-width:640px;padding:16px;border-radius:14px}
 .hidden{display:none!important}
 label{display:block;margin:10px 0}input,select{padding:10px;border:1px solid #bbb;border-radius:8px;font-size:16px;width:100%}
@@ -27,12 +31,45 @@ button:disabled{background:#999;cursor:not-allowed;opacity:.7}
 #scorebar{background:var(--barra);color:#fff;padding:8px 12px;font-weight:700;text-align:center;line-height:1.5;overflow-wrap:anywhere}
 #opponents{display:flex;justify-content:space-around;gap:8px;padding:8px;flex-wrap:wrap}
 .opp{text-align:center;font-size:13px}.opp.turn{outline:3px solid gold;border-radius:10px}
-.backs{display:flex;gap:2px;justify-content:center;margin-top:4px}
-.back{width:16px;height:30px;border-radius:3px;border:1px solid #d4af37;
- background:linear-gradient(to bottom,#002a8f 0 20%,#fff 20% 40%,#002a8f 40% 60%,#fff 60% 80%,#002a8f 80% 100%);
- position:relative;overflow:hidden}
-.back::before{content:"";position:absolute;left:0;top:0;border-style:solid;border-width:15px 0 15px 10px;border-color:transparent transparent transparent #cf142b}
-.back::after{content:"★";position:absolute;left:1px;top:8px;color:#fff;font-size:8px}
+.backs{display:flex;gap:2px;justify-content:center;margin-top:4px;flex-wrap:wrap}
+/* Dorso «Cuba» como el dominó original: SVG con la palabra manuscrita, el
+   triángulo rojo con su estrella y las franjas verticales; el diseño gira
+   con la ficha si el dorso va acostado. */
+.back{width:20px;height:38px;border-radius:3px;position:relative;overflow:hidden;flex:0 0 auto;box-shadow:0 1px 2px var(--tileSombra)}
+.back svg{width:100%;height:100%;display:block}
+.back.horiz{width:38px;height:20px}
+.back.horiz svg{transform:rotate(90deg) scale(1.9)}
+.pasaBadge{background:#c0392b;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:800}
+/* Letrero «¡Me paso!»: breve, centrado sobre la mesa, sin bloquearla.
+   La animación marca los dos golpes del toc toc (0 y 0,19 s). */
+#passSign{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;pointer-events:none;background:rgba(0,17,61,.88);color:#fff;border:3px solid gold;border-radius:14px;padding:10px 22px;font-size:clamp(22px,4.5vw,38px);font-weight:900;letter-spacing:.5px;text-shadow:0 2px 0 #000;white-space:nowrap}
+#passSign.knock{animation:passKnock 1.2s ease-out}
+@keyframes passKnock{
+  0%{transform:translate(-50%,-50%) scale(.7);opacity:0}
+  6%{transform:translate(-50%,-46%) scale(1.08);opacity:1}
+  12%{transform:translate(-50%,-50%) scale(1)}
+  22%{transform:translate(-50%,-46%) scale(1.06)}
+  30%{transform:translate(-50%,-50%) scale(1)}
+  82%{opacity:1}
+  100%{transform:translate(-50%,-54%) scale(.98);opacity:0}
+}
+/* Fase de elección: parrilla de 55 dorsos sobre el tapete */
+#board.picking{flex-direction:column;align-items:stretch}
+#pickGrid{display:grid;grid-template-columns:repeat(11,1fr);gap:4px;width:100%}
+#pickGrid.mine{outline:3px solid gold;outline-offset:4px;border-radius:8px}
+.pickBack{position:relative;aspect-ratio:36/68;padding:0;background:none;border:none;border-radius:4px;cursor:pointer}
+.pickBack svg{width:100%;height:100%;display:block;border-radius:4px;box-shadow:0 1px 3px var(--tileSombra)}
+.pickBack:not(:disabled):hover{transform:translateY(-2px)}
+.pickBack.taken{opacity:.3;filter:grayscale(.5);cursor:default}
+.pickBack:disabled{cursor:default}
+.pickWho{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:0 5px;line-height:1.4}
+/* Resumen final del partido */
+#resultBox{text-align:left}
+#resultBox h4{margin:12px 0 6px}
+.resultTable{font-size:13px}
+.summaryList{margin:4px 0;padding-left:18px;line-height:1.5}
+.resultBtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.resultBtns button{flex:1 1 auto}
 #board{position:relative;background:radial-gradient(ellipse at center,var(--tapete2),var(--tapete) 75%);margin:8px;border-radius:14px;min-height:180px;padding:14px;display:flex;align-items:center;border:3px solid rgba(255,255,255,.25)}
 body[data-tapete="blanco"] #board{border-color:#002a8f}
 #chain .tile{box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07)}
@@ -103,7 +140,8 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 @media (orientation:landscape) and (max-height:520px){
   header{padding:4px 10px}h1{font-size:16px}
   #board{min-height:120px;margin:4px;padding:8px}
-  #opponents{padding:2px}.backs .back{height:20px}
+  #pickGrid{gap:3px}
+  #opponents{padding:2px}.backs .back{width:16px;height:30px}
   #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
   #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}
   .card{margin:6px auto;padding:10px}

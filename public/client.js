@@ -100,37 +100,132 @@ function tileFacesHTML(a, b) {
   return pipFace(a) + '<span class="sep"><span class="rivet"></span></span>' + pipFace(b);
 }
 
+// Dorso como el dominó cubano original de la foto: «Cuba» en letra manuscrita
+// arriba, triángulo rojo con la estrella blanca apuntando hacia abajo y las
+// franjas azules y blancas en vertical hasta el borde inferior, con brillo
+// nacarado y filete dorado. SVG escalable: se lee en la parrilla de elección
+// y la estrella se ve en los dorsos pequeños de los contrarios.
+function cubaBackSVG() {
+  return '<svg viewBox="0 0 36 68" preserveAspectRatio="none" aria-hidden="true">' +
+    '<defs><linearGradient id="nacar" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f8f4ec"/><stop offset="1" stop-color="#efe8da"/></linearGradient></defs>' +
+    '<rect x="0" y="0" width="36" height="68" fill="url(#nacar)"/>' +
+    '<rect x="0" y="25" width="7.2" height="43" fill="#10275c"/><rect x="7.2" y="25" width="7.2" height="43" fill="#ffffff"/>' +
+    '<rect x="14.4" y="25" width="7.2" height="43" fill="#10275c"/><rect x="21.6" y="25" width="7.2" height="43" fill="#ffffff"/>' +
+    '<rect x="28.8" y="25" width="7.2" height="43" fill="#10275c"/>' +
+    '<polygon points="3,17 33,17 18,39" fill="#cf142b"/>' +
+    '<polygon points="18,20.6 19.4,24.6 23.6,24.7 20.3,27.2 21.5,31.2 18,28.8 14.5,31.2 15.7,27.2 12.4,24.7 16.6,24.6" fill="#ffffff"/>' +
+    '<text x="18" y="13.5" text-anchor="middle" font-family="Brush Script MT, Segoe Script, Apple Chancery, cursive" font-size="11" font-weight="700" font-style="italic" fill="#141414">Cuba</text>' +
+    '<rect x="0.7" y="0.7" width="34.6" height="66.6" rx="3" fill="none" stroke="#d4af37" stroke-width="1.3"/>' +
+    '<ellipse cx="10" cy="8" rx="13" ry="5" fill="#ffffff" opacity=".35"/></svg>';
+}
+
 // --- Cadena con posiciones calculadas (unida, giros paralelos) ---
+// La primera ficha sale en el CENTRO de la mesa y la cadena crece desde ahí
+// hacia ambas cabezas: el brazo derecho baja en giros paralelos y el
+// izquierdo sube, así nunca se cruzan. Sin huecos ni solapes; los dobles van
+// atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
 let lastChain = [];
+let anchorKey = null; // ficha de salida de la mano (queda en el centro)
+function tileKey(c) { return Math.min(c.tile[0], c.tile[1]) + '-' + Math.max(c.tile[0], c.tile[1]); }
 function layoutChain() {
   const chain = $('chain'); if (!chain) return;
   chain.innerHTML = '';
-  if (!lastChain.length) { chain.style.height = ''; return; }
+  if (!lastChain.length) { chain.style.height = ''; anchorKey = null; return; }
   const cs = getComputedStyle(document.documentElement);
   const L = parseFloat(cs.getPropertyValue('--tileL')) || 64; // largo de ficha acostada
   const T = parseFloat(cs.getPropertyValue('--tileT')) || 34; // grosor
   const W = Math.max(chain.clientWidth || 320, L * 3);
   const rowH = L + 10; // alto de fila: cabe el doble atravesado
-  let row = 0, dir = 1, x = 0; // dir 1: izquierda→derecha; -1: regreso paralelo
-  const pos = [];
-  lastChain.forEach((c) => {
+  // Ficha ancla: la primera que salió en esta mano. Si se entra a mitad de
+  // mano (recarga), se ancla la del medio para que la cadena nazca centrada.
+  if (lastChain.length === 1) anchorKey = tileKey(lastChain[0]);
+  let anchorIdx = lastChain.findIndex((c) => tileKey(c) === anchorKey);
+  if (anchorIdx < 0) { anchorIdx = Math.floor((lastChain.length - 1) / 2); anchorKey = tileKey(lastChain[anchorIdx]); }
+  const pos = new Array(lastChain.length);
+  const dims = lastChain.map((c) => {
     const dbl = c.tile[0] === c.tile[1];
-    const w = dbl ? T : L;
-    if (x + w > W && x > 0) { row++; dir = -dir; x = 0; }
-    const px = dir === 1 ? x : W - x - w;
-    const py = row * rowH + (dbl ? (rowH - L) / 2 : (rowH - T) / 2);
-    pos.push({ c, dbl, px, py, dir });
-    x += w; // unida extremo con extremo: sin hueco
+    return { c, dbl, w: dbl ? T : L, h: dbl ? L : T };
   });
-  chain.style.height = ((row + 1) * rowH) + 'px';
-  pos.forEach(({ c, dbl, px, py, dir }) => {
+  // Ancla en el centro exacto de la mesa (centroY = 0 de referencia).
+  const a = dims[anchorIdx];
+  pos[anchorIdx] = { ...a, px: (W - a.w) / 2, cy: 0, dir: 1, corner: false };
+  // Cada brazo crece desde el ancla; al llegar al borde, la ficha que gira
+  // se pone de esquina cara a cara, como en la mesa real: perpendicular
+  // junto a la cara extrema de la anterior, con su mitad que casa contra
+  // esa cara, y la cadena sigue en fila paralela pegada (a un largo exacto
+  // de la anterior, también tras un doble). El brazo derecho baja y el
+  // izquierdo sube, así nunca se cruzan ni quedan huecos en los giros.
+  function growArm(indices, armSign, rowStep, startCursor) {
+    let outward = armSign, cursor = startCursor, cy = 0;
+    let prev = pos[anchorIdx];
+    indices.forEach((i) => {
+      const d = dims[i];
+      const fits = outward === 1 ? cursor + d.w <= W : cursor - d.w >= 0;
+      if (!fits) {
+        const besideFits = !prev.corner && (outward === 1 ? prev.px + prev.w + T <= W : prev.px - T >= 0);
+        if (besideFits) {
+          // Esquina cara a cara: la ficha que gira queda perpendicular junto
+          // a la cara extrema de la anterior; su mitad que casa (placed[0])
+          // queda contra esa cara, centrada sobre la línea de la fila.
+          const px = outward === 1 ? prev.px + prev.w : prev.px - T;
+          const top = rowStep === 1 ? prev.cy - T / 2 : prev.cy + T / 2 - L;
+          pos[i] = { ...d, px, cy: top + L / 2, w: T, h: L, dir: armSign * outward, corner: true, flip: rowStep === -1 };
+          cy = prev.cy + rowStep * L; // fila siguiente pegada: a un largo
+          outward = -outward;
+          cursor = outward === 1 ? px : px + T;
+          prev = pos[i];
+          return;
+        }
+        // Sin sitio al lado (la anterior quedó a un grosor del borde):
+        // esquina por debajo, tocando la cara extrema de la anterior.
+        const px = outward === 1 ? prev.px + prev.w - T : prev.px;
+        const top = rowStep === 1 ? prev.cy + prev.h / 2 : prev.cy - prev.h / 2 - L;
+        pos[i] = { ...d, px, cy: top + L / 2, w: T, h: L, dir: armSign * outward, corner: true, flip: rowStep === -1 };
+        cy = rowStep === 1 ? top + L - T / 2 : top + T / 2;
+        outward = -outward;
+        cursor = outward === 1 ? px + T : px;
+        prev = pos[i];
+        return;
+      }
+      if (d.dbl && prev.corner) {
+        // Doble justo tras la esquina: va atravesado bajo la ficha de
+        // esquina, con su cara tocando la cara extrema de la esquina; la
+        // fila continúa desde su centro. (Si se centrara sobre la fila
+        // como un doble normal, se solaparía con la esquina.)
+        const px = prev.px;
+        cy = rowStep === 1 ? prev.cy + prev.h / 2 + L / 2 : prev.cy - prev.h / 2 - L / 2;
+        pos[i] = { ...d, px, cy, dir: armSign * outward, corner: false };
+        cursor = outward === 1 ? px + T : px;
+        prev = pos[i];
+        return;
+      }
+      const px = outward === 1 ? cursor : cursor - d.w;
+      cursor = outward === 1 ? px + d.w : px; // unida extremo con extremo
+      pos[i] = { ...d, px, cy, dir: armSign * outward, corner: false };
+      prev = pos[i];
+    });
+  }
+  const rightIdx = []; for (let i = anchorIdx + 1; i < dims.length; i++) rightIdx.push(i);
+  const leftIdx = []; for (let i = anchorIdx - 1; i >= 0; i--) leftIdx.push(i);
+  growArm(rightIdx, 1, 1, (W + a.w) / 2);
+  growArm(leftIdx, -1, -1, (W - a.w) / 2);
+  const minTop = Math.min(...pos.map((p) => p.cy - p.h / 2));
+  const maxBottom = Math.max(...pos.map((p) => p.cy + p.h / 2));
+  chain.style.height = (maxBottom - minTop) + 'px';
+  pos.forEach(({ c, dbl, px, cy, dir, h, corner, flip }) => {
+    const py = cy - h / 2 - minTop;
     const t = document.createElement('div');
-    t.className = dbl ? 'tile double' : 'tile horiz' + (dir === -1 ? ' rev' : '');
+    t.className = corner ? 'tile corner' : dbl ? 'tile double' : 'tile horiz' + (dir === -1 ? ' rev' : '');
     t.style.left = px + 'px'; t.style.top = py + 'px';
     t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
     // En filas de regreso la ficha se lee al revés: la cara que toca a la
-    // anterior queda pegada a ella.
-    t.innerHTML = (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
+    // anterior queda pegada a ella. La de esquina va vertical, cara a cara:
+    // su mitad que casa (placed[0]) contra la cara extrema de la anterior
+    // (arriba si el brazo baja, abajo si el brazo sube).
+    t.innerHTML = corner
+      ? (flip ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]))
+      : (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
     chain.appendChild(t);
   });
 }
@@ -210,6 +305,34 @@ function sideLabel(seat) {
   if (state.settings.mode === 'parejas') return seat % 2 === 0 ? 'Pareja A' : 'Pareja B';
   return seatName(seat);
 }
+function sideName(sd) {
+  return state.settings.mode === 'parejas' ? (String(sd) === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
+}
+
+// Fichas de mi mano que casan ahora mismo (con salida obligada si la hay).
+function myPlayable(m) {
+  if (!m.yourHand) return [];
+  const moves = m.yourHand.filter((t) => !m.ends || t[0] === m.ends[0] || t[1] === m.ends[0] || t[0] === m.ends[1] || t[1] === m.ends[1]);
+  return m.forcedTile ? moves.filter((t) => (t[0] + '-' + t[1]) === m.forcedTile) : moves;
+}
+
+// Parrilla de elección: 55 dorsos «Cuba»; tocar uno en tu turno lo elige.
+// Los ya tomados se ven apagados con la inicial de quien lo cogió.
+function renderPick(m, mine) {
+  const grid = $('pickGrid'); grid.innerHTML = '';
+  const myPickTurn = mine && mine.seat !== null && mine.seat !== undefined && m.pick.turn === mine.seat;
+  grid.classList.toggle('mine', !!myPickTurn);
+  m.pick.taken.forEach((seat, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pickBack' + (seat !== null ? ' taken' : '');
+    b.disabled = seat !== null || !myPickTurn;
+    b.setAttribute('aria-label', seat !== null ? 'Ficha ya elegida' : 'Elegir esta ficha');
+    b.innerHTML = cubaBackSVG() + (seat !== null ? '<span class="pickWho">' + escapeHtml(seatName(seat).slice(0, 1)) + '</span>' : '');
+    if (seat === null && myPickTurn) b.onclick = () => send({ type: 'pick', index: idx });
+    grid.appendChild(b);
+  });
+}
 
 function renderTable() {
   const m = state.match; if (!m) return;
@@ -220,27 +343,58 @@ function renderTable() {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
     return names + ' ' + ss[sd];
   }).join(' · ') + ' · meta ' + m.target + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
-  // Contrarios: dorsos con bandera y cantidad.
+  // Contrarios: dorsos «Cuba» y cantidad; «Pasa» junto a quien está pasando.
   const opp = $('opponents'); opp.innerHTML = '';
   state.players.filter((p) => p.seat !== null && p.seat !== undefined && (!mine || p.id !== mine.id)).forEach((p) => {
     const d = document.createElement('div');
     d.className = 'opp' + (m.turn === p.seat ? ' turn' : '');
-    const backs = Array.from({ length: p.tileCount || 0 }, () => '<span class="back"></span>').join('');
-    d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
+    const backs = Array.from({ length: p.tileCount || 0 }, () => '<span class="back">' + cubaBackSVG() + '</span>').join('');
+    const pasa = m.passingSeat === p.seat ? ' <span class="pasaBadge">Pasa</span>' : '';
+    d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
     opp.appendChild(d);
   });
+  // Fase de elección: parrilla de dorsos sobre el tapete.
+  const picking = state.phase === 'picking' && m.pick;
+  $('board').classList.toggle('picking', !!picking);
+  $('pickGrid').classList.toggle('hidden', !picking);
+  $('chain').classList.toggle('hidden', !!picking);
+  if (picking) renderPick(m, mine);
   // Cadena recta y unida extremo con extremo, con giros paralelos al llegar
   // al extremo. Posiciones calculadas: sin huecos ni solapes; los dobles van
   // atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
   lastChain = m.chain;
   layoutChain();
-  if (!m.chain.length) $('chain').textContent = 'La mesa espera la salida…';
+  if (!m.chain.length && !picking) $('chain').textContent = 'La mesa espera la salida…';
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
-  $('turnInfo').textContent = state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
+  const myMoves = myTurn ? myPlayable(m) : [];
+  $('turnInfo').textContent = picking
+    ? (m.pick.turn === (mine && mine.seat) ? 'Elige una ficha tocando un dorso (' + m.pick.counts[mine.seat] + '/10)' : 'Eligiendo fichas… turno de ' + seatName(m.pick.turn))
+    : state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
     state.phase === 'handEnd' ? handEndText(m) :
     state.phase === 'matchEnd' ? 'Fin del partido' :
+    m.passingSeat !== null && m.passingSeat !== undefined ? (m.passingSeat === (mine && mine.seat) ? 'No tienes ficha que case: pasas… toc toc' : seatName(m.passingSeat) + ' pasa… toc toc') :
     myTurn ? '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : '') : 'Turno de ' + seatName(m.turn);
-  $('passBtn').disabled = !myTurn;
+  // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
+  // pase es automático con su toc toc, así que el botón nunca hace falta.
+  const pb = $('passBtn');
+  pb.classList.toggle('hidden', !!(myTurn && myMoves.length));
+  pb.disabled = true;
+  pb.textContent = (mine && m.passingSeat === mine.seat) ? 'Pasando…' : 'Pasar';
+  // Letrero breve del pase: «¡Me paso!» con el nombre de quien pasa,
+  // visible durante el intervalo del toc toc; no bloquea la mesa.
+  const sign = $('passSign');
+  if (m.passingSeat !== null && m.passingSeat !== undefined) {
+    const isMe = mine && m.passingSeat === mine.seat;
+    sign.textContent = isMe ? '¡Me paso!' : '¡Me paso! — ' + seatName(m.passingSeat);
+    if (sign.dataset.seat !== String(m.passingSeat) || sign.classList.contains('hidden')) {
+      sign.dataset.seat = String(m.passingSeat);
+      sign.classList.remove('hidden');
+      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+    }
+  } else {
+    sign.classList.add('hidden');
+    sign.dataset.seat = '';
+  }
   const canSwap = mine && m.swapOffer && m.swapOffer.includes(mine.seat);
   $('swapBtn').classList.toggle('hidden', !canSwap);
   renderHand();
@@ -258,15 +412,23 @@ function renderTable() {
       });
     } else btns.textContent = seatName(m.saleTu.chooserSeat) + ' está eligiendo…';
   } else st.classList.add('hidden');
-  // Resultado y análisis
+  // Resultado y resumen del partido
   const rb = $('resultBox');
   if (state.phase === 'matchEnd' && m.result) {
     rb.classList.remove('hidden');
     rb.innerHTML = resultHtml(m);
+    const btns = document.createElement('div'); btns.className = 'resultBtns';
     const rem = document.createElement('button');
-    rem.className = 'big'; rem.textContent = state.settings.campeones ? 'Seguir en la Mesa de los Campeones' : '🔁 Revancha';
+    rem.textContent = state.settings.campeones ? 'Seguir en la Mesa de los Campeones' : '🔁 Revancha';
     rem.onclick = () => send({ type: 'rematch' });
-    rb.appendChild(rem);
+    const copy = document.createElement('button');
+    copy.className = 'alt'; copy.textContent = '📋 Copiar resumen';
+    copy.onclick = () => copySummary(m, copy);
+    const exit = document.createElement('button');
+    exit.className = 'alt'; exit.textContent = 'Salir';
+    exit.onclick = exitToHome;
+    btns.append(rem, copy, exit);
+    rb.appendChild(btns);
   } else rb.classList.add('hidden');
 }
 
@@ -277,19 +439,85 @@ function handEndText(m) {
   return (e.tranque ? '¡TRANQUE!' : '¡Cierre!') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores).';
 }
 
+// Historia del culillo desde el marcador acumulado mano a mano.
+function culilloStory(m) {
+  const r = m.result; if (!r.culillo) return '';
+  const victim = r.culillo.victimSide;
+  let snap = null;
+  for (const x of m.handHistory) {
+    if (!x.running) continue;
+    const ahead = Object.keys(x.running).every((o) => o === victim || x.running[victim] > x.running[o]);
+    if (ahead && m.target - x.running[victim] <= 10 && x.running[victim] < m.target) snap = x;
+  }
+  const marcador = snap ? ' Iban ' + Object.keys(snap.running).map((sd) => sideName(sd) + ' ' + snap.running[sd]).join(' · ') + ' tras la mano ' + snap.hand + '.' : '';
+  return sideName(victim) + ' estaba a ' + r.culillo.needed + ' tantos de ganar y ' + sideName(r.winnerSide) + ' remontó el partido.' + marcador;
+}
+
 function resultHtml(m) {
   const r = m.result;
-  let h = '<h3>🏆 Ganó ' + (state.settings.mode === 'parejas' ? (r.winnerSide === '0' ? 'la Pareja A' : 'la Pareja B') : seatName(Number(r.winnerSide))) + '</h3>';
-  if (r.pollonaSides.length) h += '<p>🐔 <b>¡POLLONA!</b> Cuenta como dos partidas ganadas.</p>';
-  if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> Solo sumaron en una mano.</p>';
-  if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> Estaban a ' + r.culillo.needed + ' tantos de ganar y les remontaron.</p>';
-  h += '<table><tr><th>Mano</th><th>Ganó</th><th>Puntos</th><th>Nota</th></tr>';
+  const s = r.summary || {};
+  const finalScore = Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ');
+  let h = '<h3>🏆 Ganó ' + sideName(r.winnerSide) + '</h3>';
+  h += '<p><b>Marcador final:</b> ' + finalScore + ' (meta ' + m.target + ')</p>';
+  if (r.pollonaSides.length) h += '<p>🐔 <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
+  if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
+  if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
+  h += '<h4>Resumen mano a mano</h4>';
+  h += '<table class="resultTable"><tr><th>Mano</th><th>Ganó</th><th>Puntos</th><th>Nota</th><th>Pases</th></tr>';
   m.handHistory.forEach((x) => {
-    h += '<tr><td>' + x.hand + '</td><td>' + (x.winSide === null ? 'Empate' : sideLabel(x.winnerSeat ?? x.winSide)) + '</td><td>' + x.points + '</td><td>' +
-      (x.capicua ? 'Capicúa ×2' : x.tranque ? 'Tranque' : x.kind === 'blocked' ? 'Cierre' : x.dataDoble ? 'Data doble' : '') + '</td></tr>';
+    h += '<tr><td>' + x.hand + '</td><td>' + (x.winSide === null ? 'Empate' : sideName(x.winSide)) + '</td><td>' + x.points + '</td><td>' +
+      (x.capicua ? 'Capicúa ×2' : x.tranque ? 'Tranque' : x.kind === 'blocked' ? 'Cierre' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
   });
   h += '</table>';
+  h += '<h4>Datos del partido</h4><ul class="summaryList">';
+  h += '<li>Manos jugadas: ' + (s.handsPlayed ?? m.handHistory.length) + '</li>';
+  if (s.bestHand) h += '<li>Mano de más puntos: la ' + s.bestHand.hand + ', ' + s.bestHand.points + ' tantos para ' + sideName(s.bestHand.winSide) + '</li>';
+  h += '<li>Capicúas: ' + (s.capicuas ?? 0) + '</li>';
+  h += '<li>Pases con toc toc: ' + (s.totalPasses ?? 0) + (s.passesBySeat ? ' (' + s.passesBySeat.map((v, seat) => seatName(seat) + ' ' + v).join(' · ') + ')' : '') + '</li>';
+  h += '</ul>';
   return h;
+}
+
+function summaryText(m) {
+  const r = m.result; const s = r.summary || {};
+  const lines = [];
+  lines.push('🁢 Dominó Cubano — Resumen del partido');
+  lines.push('🏆 Ganó ' + sideName(r.winnerSide));
+  lines.push('Marcador final: ' + Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ') + ' (meta ' + m.target + ')');
+  if (r.pollonaSides.length) lines.push('🐔 ¡POLLONA! ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero.');
+  if (r.zapatoSides.length) lines.push('🥾 ¡ZAPATO! ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó en una mano.');
+  if (r.culillo) lines.push('📈 ¡CULILLO! ' + culilloStory(m));
+  lines.push('Manos:');
+  m.handHistory.forEach((x) => {
+    lines.push('· Mano ' + x.hand + ': ' + (x.winSide === null ? 'empate' : sideName(x.winSide) + ' +' + x.points) +
+      (x.capicua ? ' (capicúa ×2)' : x.tranque ? ' (tranque)' : x.kind === 'blocked' ? ' (cierre)' : x.dataDoble ? ' (data doble)' : '') + ' · pases ' + (x.passes || 0));
+  });
+  lines.push('Datos: ' + (s.handsPlayed ?? m.handHistory.length) + ' manos · capicúas ' + (s.capicuas ?? 0) + ' · pases toc toc ' + (s.totalPasses ?? 0) +
+    (s.bestHand ? ' · mano de más puntos: la ' + s.bestHand.hand + ' (' + s.bestHand.points + ')' : ''));
+  return lines.join('\n');
+}
+
+function copySummary(m, btn) {
+  const text = summaryText(m);
+  const done = () => { btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = '📋 Copiar resumen'; }, 2000); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) { /* sin portapapeles */ }
+  ta.remove(); done();
+}
+
+function exitToHome() {
+  send({ type: 'leave' });
+  state = null;
+  $('table').classList.add('hidden');
+  $('lobby').classList.add('hidden');
+  $('chatBox').classList.add('hidden');
+  $('home').classList.remove('hidden');
 }
 
 function renderHand() {
@@ -335,6 +563,7 @@ function onTileClick(id, t) {
   if (fitsL && fitsR) {
     // La elección de lado se indica en las fichas de la mesa.
     $('endL').classList.remove('hidden'); $('endR').classList.remove('hidden');
+    layoutChain(); // el ancho de la mesa cambia con los botones de lado
     $('turnInfo').textContent = 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
   } else if (fitsL) playSelected('L');
   else if (fitsR) playSelected('R');
@@ -345,34 +574,66 @@ function playSelected(end) {
   send({ type: 'play', tileId: selectedTile, end });
   selectedTile = null;
   $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
+  layoutChain();
 }
 
 // ---------- Sonidos (WebAudio) ----------
 function ac() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); return audioCtx; }
+// Bus maestro con compresor: sube la presencia de los golpes (toc toc bien
+// audible en el altavoz del móvil) sin que distorsionen al sumar capas.
+function masterBus() {
+  const ctx = ac();
+  if (!ctx._master) {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 8;
+    comp.attack.value = 0.002; comp.release.value = 0.12;
+    const g = ctx.createGain(); g.gain.value = 1.5;
+    comp.connect(g).connect(ctx.destination);
+    ctx._master = comp;
+  }
+  return ctx._master;
+}
 // Desbloquea el audio con el primer toque: así se oyen también los pases del rival.
 window.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} }, { once: false });
 function tone(freq, t0, dur, type = 'sine', vol = 0.15) {
   const ctx = ac(); const o = ctx.createOscillator(); const g = ctx.createGain();
   o.type = type; o.frequency.value = freq;
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-  o.connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + dur);
+  o.connect(g).connect(masterBus()); o.start(t0); o.stop(t0 + dur);
 }
 function noiseHit(t0, dur, freq, vol) {
   const ctx = ac(); const len = Math.floor(ctx.sampleRate * dur);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate); const d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.1;
   const g = ctx.createGain(); g.gain.value = vol;
-  src.connect(f).connect(g).connect(ctx.destination); src.start(t0);
+  src.connect(f).connect(g).connect(masterBus()); src.start(t0);
+}
+// Golpe de nudillo sobre madera: resonancia grave que cae de tono, como el
+// «toc» seco de la mesa de verdad.
+function woodKnock(t0, vol = 1) {
+  const ctx = ac();
+  const o = ctx.createOscillator(); const g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(240, t0);
+  o.frequency.exponentialRampToValueAtTime(128, t0 + 0.07);
+  g.gain.setValueAtTime(0.55 * vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
+  o.connect(g).connect(masterBus()); o.start(t0); o.stop(t0 + 0.12);
+  noiseHit(t0, 0.055, 950, 0.95 * vol); // ataque seco del nudillo
+  tone(520, t0, 0.035, 'triangle', 0.16 * vol); // brillo breve de la madera
+  noiseHit(t0, 0.025, 2700, 0.22 * vol); // clic agudo
 }
 function playSound(kind) {
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
-    if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.6); tone(190, t, 0.08, 'sine', 0.25); }
+    if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.8); tone(185, t, 0.09, 'sine', 0.4); noiseHit(t, 0.03, 2600, 0.25); }
     if (kind === 'toctoc') {
-      // «Toc toc»: dos golpes secos de nudillos en la mesa.
-      [0, 0.19].forEach((dt) => { noiseHit(t + dt, 0.07, 750, 0.85); tone(165, t + dt, 0.09, 'sine', 0.4); });
+      // «Toc toc» de madera: dos golpes secos de nudillos sobre la mesa,
+      // bien audibles en el móvil; el compresor evita que distorsionen.
+      woodKnock(t, 1);
+      woodKnock(t + 0.19, 1.05);
     }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
     if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
