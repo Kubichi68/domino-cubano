@@ -116,9 +116,10 @@ body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(-
 .flipBadge{position:absolute;right:1px;bottom:0;font-size:11px;color:#c0392b;font-weight:800;line-height:1}
 #myHandWrap{background:var(--barra);color:#fff;padding:8px}
 #myHand{display:flex;gap:4px;overflow-x:auto;padding:8px 2px;min-height:84px}
-#myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none}
+#myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none;transition:transform .15s ease;user-select:none;-webkit-user-select:none}
 #myHand .face{width:38px;height:38px}
 #myHand .tile.selected{outline:3px solid gold}
+#myHand .tile.dragging{transition:none;z-index:5;position:relative;box-shadow:0 8px 18px rgba(0,0,0,.5);outline:3px solid gold}
 #turnInfo{text-align:center;padding:6px;font-weight:700;min-height:28px}
 .modal{background:#fff;color:#123;border-radius:12px;padding:14px;margin:10px}
 #chatLog{height:120px;overflow-y:auto;font-size:14px}

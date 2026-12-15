@@ -67,6 +67,20 @@ function addChat(line) { const d = document.createElement('div'); d.textContent 
 $('passBtn').onclick = () => send({ type: 'pass' });
 $('swapBtn').onclick = () => send({ type: 'swap' });
 $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textContent = rotateMode ? '✅ Listo' : '🔄 Girar fichas'; renderHand(); };
+// «Ordenar»: agrupa la mano uniendo los números iguales (todos los 9 juntos,
+// luego los 8…) con el número mayor arriba, para verla mejor y elegir la data.
+$('sortBtn').onclick = () => {
+  const m = state && state.match; if (!m || !m.yourHand) return;
+  const byId = {}; m.yourHand.forEach((t) => { byId[t[0] + '-' + t[1]] = t; });
+  handOrder.sort((x, y) => {
+    const a = byId[x], b = byId[y];
+    const amax = Math.max(a[0], a[1]), bmax = Math.max(b[0], b[1]);
+    if (bmax !== amax) return bmax - amax;
+    return Math.min(b[0], b[1]) - Math.min(a[0], a[1]);
+  });
+  handOrder.forEach((id) => { const t = byId[id]; flipped[id] = t[0] < t[1]; });
+  renderHand();
+};
 $('endL').onclick = () => playSelected('L');
 $('endR').onclick = () => playSelected('R');
 
@@ -299,7 +313,7 @@ function renderLobby() {
   $('startBtn').disabled = waiting;
   $('startBtn').textContent = waiting ? 'Esperando jugadores…' : '¡A jugar!';
   const specs = state.players.filter((p) => p.spectator && !p.bot);
-  $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100. ' : '') +
+  $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
     (mine && mine.isHost ? ' Toca un asiento libre para elegir tu pareja.' : ' El anfitrión empieza la partida.');
 }
@@ -342,6 +356,20 @@ function myPickInfo(m, mine) {
   const queued = (m.pick.yourQueue || []).filter((idx) => m.pick.taken[idx] === null);
   return { seat: mine.seat, hand, queued, remaining: 10 - hand - queued.length, myTurn: m.pick.turn === mine.seat };
 }
+// Dar agua: al empezar la elección, las 55 fichas se mueven en remolino
+// ~1,2 s y se asientan en sus posiciones mezcladas finales. Durante el
+// remolino no se puede elegir (el servidor también espera).
+let pickAnim = null;
+function swirlTransform(idx, p, px, py, W, H, rot) {
+  const ang = idx * 2.39996 + p * 2.4;
+  const R = Math.min(W, H) * 0.34 * (1 - p);
+  const ringX = W / 2 + Math.cos(ang) * R;
+  const ringY = H / 2 + Math.sin(ang) * R * 0.72;
+  const x = ringX + (px - ringX) * p;
+  const y = ringY + (py - ringY) * p;
+  const r = rot + (1 - p) * 270;
+  return 'translate(-50%,-50%) translate(' + (x - px).toFixed(1) + 'px,' + (y - py).toFixed(1) + 'px) rotate(' + r.toFixed(1) + 'deg)';
+}
 function renderPick(m, mine) {
   const grid = $('pickGrid'); grid.innerHTML = '';
   const info = myPickInfo(m, mine);
@@ -349,6 +377,18 @@ function renderPick(m, mine) {
   const size = pickTileSizePx();
   grid.style.setProperty('--pickH', size.h + 'px');
   const scatter = m.pick.scatter || [];
+  const animKey = m.handNumber + '|' + scatter.map((s) => s.x + ',' + s.y + ',' + s.rot).join(';');
+  if (!pickAnim || pickAnim.key !== animKey) {
+    if (scatter.length && m.pick.taken.every((t) => t === null)) {
+      pickAnim = { key: animKey, start: performance.now(), done: false };
+      darAguaSound();
+      setTimeout(() => { if (pickAnim && pickAnim.key === animKey) { pickAnim.done = true; renderTable(); } }, 1250);
+    } else {
+      pickAnim = { key: animKey, start: 0, done: true };
+    }
+  }
+  const animating = pickAnim && !pickAnim.done;
+  const p0 = animating ? Math.min(1, (performance.now() - pickAnim.start) / 1200) : 1;
   m.pick.taken.forEach((seat, idx) => {
     const sc = scatter[idx] || { x: 50, y: 50, rot: 0, z: idx + 1 };
     const b = document.createElement('button');
@@ -360,9 +400,9 @@ function renderPick(m, mine) {
     // Centro en % del lavado, recortado para que la ficha girada no se
     // salga del tapete por los bordes.
     const W = grid.clientWidth || 360, H = grid.clientHeight || 220;
-    const rad = Math.abs(sc.rot) * Math.PI / 180;
-    const ex = (size.w * Math.cos(rad) + size.h * Math.sin(rad)) / 2;
-    const ey = (size.w * Math.sin(rad) + size.h * Math.cos(rad)) / 2;
+    const rad = sc.rot * Math.PI / 180;
+    const ex = (size.w * Math.abs(Math.cos(rad)) + size.h * Math.abs(Math.sin(rad))) / 2;
+    const ey = (size.w * Math.abs(Math.sin(rad)) + size.h * Math.abs(Math.cos(rad))) / 2;
     const px = Math.max(ex, Math.min(W - ex, sc.x / 100 * W));
     const py = Math.max(ey, Math.min(H - ey, sc.y / 100 * H));
     b.style.left = px + 'px';
@@ -372,6 +412,11 @@ function renderPick(m, mine) {
     b.setAttribute('aria-label', seat !== null ? 'Ficha ya elegida por ' + seatName(seat) : isQueued ? 'Ficha apartada para ti' : 'Elegir esta ficha');
     b.innerHTML = cubaBackSVG() + (seat !== null ? '<span class="pickWho">' + escapeHtml(seatName(seat).slice(0, 1)) + '</span>' : isQueued || isSwiping ? '<span class="pickWho mine">✓</span>' : '');
     grid.appendChild(b);
+    if (animating && seat === null && b.animate) {
+      const frames = [p0, Math.min(1, p0 + (1 - p0) * 0.4), Math.min(1, p0 + (1 - p0) * 0.75), 1]
+        .map((p) => ({ transform: swirlTransform(idx, p, px, py, W, H, sc.rot) }));
+      b.animate(frames, { duration: Math.max(60, (1 - p0) * 1200), easing: 'ease-out' });
+    }
   });
 }
 // Marca las fichas libres que el dedo va tocando al deslizar: una ficha se
@@ -406,6 +451,7 @@ function setupPickSwipe() {
   grid.addEventListener('pointerdown', (e) => {
     const m = state && state.match;
     if (!m || state.phase !== 'picking' || !m.pick) return;
+    if (pickAnim && !pickAnim.done) return; // dando agua: aún no se elige
     const info = myPickInfo(m, me());
     if (!info || info.remaining <= 0) return;
     e.preventDefault();
@@ -433,11 +479,12 @@ function setupPickSwipe() {
 }
 function pickTurnText(m, mine) {
   const counts = m.pick.counts.map((c, seat) => seatName(seat) + ' ' + c + '/10').join(' · ');
+  if (pickAnim && !pickAnim.done) return 'Dando agua… · ' + counts;
   const info = myPickInfo(m, mine);
-  if (!info) return 'Eligiendo fichas… turno de ' + seatName(m.pick.turn) + ' · ' + counts;
+  if (!info) return 'Dando agua… turno de ' + seatName(m.pick.turn) + ' · ' + counts;
   const apartadas = info.queued.length ? ' · ' + info.queued.length + ' apartadas' : '';
-  if (info.myTurn) return '¡Tu turno de elegir! Toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ') · ' + counts;
-  return 'Turno de ' + seatName(m.pick.turn) + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
+  if (info.myTurn) return '¡A dar agua! Tu turno de elegir: toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ') · ' + counts;
+  return 'Dando agua… turno de ' + seatName(m.pick.turn) + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
 }
 setupPickSwipe();
 window.addEventListener('resize', () => {
@@ -452,7 +499,7 @@ function renderTable() {
   $('scorebar').textContent = Object.keys(ss).map((sd) => {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
     return names + ' ' + ss[sd];
-  }).join(' · ') + ' · meta ' + m.target + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
+  }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
   // Contrarios: dorsos «Cuba» y cantidad; «Pasa» junto a quien está pasando.
   const opp = $('opponents'); opp.innerHTML = '';
   state.players.filter((p) => p.seat !== null && p.seat !== undefined && (!mine || p.id !== mine.id)).forEach((p) => {
@@ -544,9 +591,9 @@ function renderTable() {
 
 function handEndText(m) {
   const e = m.lastEvent || {};
-  if (e.type === 'tie') return 'Empate en la tranca: la siguiente data cuenta doble.';
+  if (e.type === 'tie') return '¡Data empatada! La siguiente data cuenta doble.';
   if (e.kind === 'domino') return '¡Dominó' + (e.capicua ? ' y CAPICÚA (cuenta doble)' : '') + '! ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + '.';
-  return (e.tranque ? '¡TRANQUE!' : '¡Cierre!') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores).';
+  return '¡DATA!' + (e.tranque ? ' (tranque)' : ' (cierre)') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores).';
 }
 
 // Historia del culillo desde el marcador acumulado mano a mano.
@@ -575,7 +622,7 @@ function resultHtml(m) {
     : mySide === String(r.winnerSide)
       ? '<h3>🏆 ¡Ganaste!</h3>'
       : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
-  h += '<p><b>Marcador final:</b> ' + finalScore + ' (meta ' + m.target + ')</p>';
+  h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
   if (r.pollonaSides.length) h += '<p>🐔 <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
   if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
@@ -583,7 +630,7 @@ function resultHtml(m) {
   h += '<table class="resultTable"><tr><th>Mano</th><th>Ganó</th><th>Puntos</th><th>Nota</th><th>Pases</th></tr>';
   m.handHistory.forEach((x) => {
     h += '<tr><td>' + x.hand + '</td><td>' + (x.winSide === null ? 'Empate' : sideName(x.winSide)) + '</td><td>' + x.points + '</td><td>' +
-      (x.capicua ? 'Capicúa ×2' : x.tranque ? 'Tranque' : x.kind === 'blocked' ? 'Cierre' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
+      (x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
   });
   h += '</table>';
   h += '<h4>Datos del partido</h4><ul class="summaryList">';
@@ -600,14 +647,14 @@ function summaryText(m) {
   const lines = [];
   lines.push('🁢 Dominó Cubano — Resumen del partido');
   lines.push('🏆 Ganó ' + sideName(r.winnerSide));
-  lines.push('Marcador final: ' + Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ') + ' (meta ' + m.target + ')');
+  lines.push('Marcador final: ' + Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ') + ' (a ' + m.target + ' tantos)');
   if (r.pollonaSides.length) lines.push('🐔 ¡POLLONA! ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero.');
   if (r.zapatoSides.length) lines.push('🥾 ¡ZAPATO! ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó en una mano.');
   if (r.culillo) lines.push('📈 ¡CULILLO! ' + culilloStory(m));
   lines.push('Manos:');
   m.handHistory.forEach((x) => {
     lines.push('· Mano ' + x.hand + ': ' + (x.winSide === null ? 'empate' : sideName(x.winSide) + ' +' + x.points) +
-      (x.capicua ? ' (capicúa ×2)' : x.tranque ? ' (tranque)' : x.kind === 'blocked' ? ' (cierre)' : x.dataDoble ? ' (data doble)' : '') + ' · pases ' + (x.passes || 0));
+      (x.capicua ? ' (capicúa ×2)' : x.tranque ? ' (data · tranque)' : x.kind === 'blocked' ? ' (data · cierre)' : x.dataDoble ? ' (data doble)' : '') + ' · pases ' + (x.passes || 0));
   });
   lines.push('Datos: ' + (s.handsPlayed ?? m.handHistory.length) + ' manos · capicúas ' + (s.capicuas ?? 0) + ' · pases toc toc ' + (s.totalPasses ?? 0) +
     (s.bestHand ? ' · mano de más puntos: la ' + s.bestHand.hand + ' (' + s.bestHand.points + ')' : ''));
@@ -637,6 +684,62 @@ function exitToHome() {
   $('home').classList.remove('hidden');
 }
 
+// Organizar la mano con el dedo: arrastrar una ficha la mueve (las demás se
+// apartan abriendo el hueco) y al soltar el orden queda fijo; un toque corto
+// sigue jugando la ficha (o girándola en modo «Girar fichas»). Umbral de
+// 10 px en horizontal para no jugar por accidente. En modo «mesa girada»
+// (body.girado) el eje de la mano en pantalla es el vertical.
+let handDrag = null;
+function attachHandDrag(d, id, t) {
+  d.addEventListener('pointerdown', (e) => {
+    const from = handOrder.indexOf(id);
+    handDrag = { id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false, from, to: from, centers: null, step: 48 };
+    try { d.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+  });
+  d.addEventListener('pointermove', (e) => {
+    const dr = handDrag;
+    if (!dr || e.pointerId !== dr.pointerId || dr.id !== id) return;
+    const girado = document.body.classList.contains('girado');
+    const dx = girado ? (e.clientY - dr.startY) : (e.clientX - dr.startX);
+    const dy = girado ? -(e.clientX - dr.startX) : (e.clientY - dr.startY);
+    if (!dr.active) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
+      dr.active = true;
+      d.classList.add('dragging');
+      const tiles = [...$('myHand').children];
+      dr.centers = tiles.map((el) => { const r = el.getBoundingClientRect(); return girado ? r.top + r.height / 2 : r.left + r.width / 2; });
+      dr.step = tiles.length > 1 ? Math.abs(dr.centers[1] - dr.centers[0]) : 48;
+    }
+    e.preventDefault();
+    d.style.transform = 'translateX(' + dx + 'px)';
+    const pos = girado ? e.clientY : e.clientX;
+    let to = 0;
+    dr.centers.forEach((c, i) => { if (i !== dr.from && pos > c) to++; });
+    dr.to = to;
+    [...$('myHand').children].forEach((el, i) => {
+      if (i === dr.from) return;
+      let shift = 0;
+      if (dr.from < to && i > dr.from && i <= to) shift = -dr.step;
+      if (dr.from > to && i < dr.from && i >= to) shift = dr.step;
+      el.style.transform = shift ? 'translateX(' + shift + 'px)' : '';
+    });
+  });
+  const finish = (e, cancelled) => {
+    const dr = handDrag;
+    if (!dr || e.pointerId !== dr.pointerId) return;
+    handDrag = null;
+    [...$('myHand').children].forEach((el) => { el.style.transform = ''; el.classList.remove('dragging'); });
+    if (dr.active && !cancelled) {
+      if (dr.to !== dr.from) handOrder.splice(dr.to, 0, handOrder.splice(dr.from, 1)[0]);
+      renderHand();
+    } else if (!cancelled) {
+      onTileClick(id, t);
+    }
+  };
+  d.addEventListener('pointerup', (e) => finish(e, false));
+  d.addEventListener('pointercancel', (e) => finish(e, true));
+}
+
 function renderHand() {
   const m = state.match; const mine = me();
   const wrap = $('myHand'); wrap.innerHTML = '';
@@ -650,20 +753,11 @@ function renderHand() {
     const t = m.yourHand.find((x) => x[0] + '-' + x[1] === id);
     const d = document.createElement('div');
     d.className = 'tile' + (selectedTile === id ? ' selected' : '');
-    d.draggable = true; d.dataset.id = id;
+    d.dataset.id = id;
     const a = flipped[id] ? t[1] : t[0], b = flipped[id] ? t[0] : t[1];
     d.setAttribute('aria-label', 'Ficha ' + a + '-' + b);
     d.innerHTML = tileFacesHTML(a, b) + (rotateMode ? '<span class="flipBadge">↻</span>' : '');
-    d.onclick = () => onTileClick(id, t);
-    d.ondragstart = (e) => e.dataTransfer.setData('text/plain', id);
-    d.ondragover = (e) => e.preventDefault();
-    d.ondrop = (e) => {
-      e.preventDefault();
-      const from = e.dataTransfer.getData('text/plain');
-      const i1 = handOrder.indexOf(from), i2 = handOrder.indexOf(id);
-      handOrder.splice(i2, 0, handOrder.splice(i1, 1)[0]);
-      renderHand();
-    };
+    attachHandDrag(d, id, t);
     wrap.appendChild(d);
   });
 }
@@ -741,6 +835,25 @@ function woodKnock(t0, vol = 1) {
   noiseHit(t0, 0.055, 950, 0.95 * vol); // ataque seco del nudillo
   tone(520, t0, 0.035, 'triangle', 0.16 * vol); // brillo breve de la madera
   noiseHit(t0, 0.025, 2700, 0.22 * vol); // clic agudo
+}
+// Dar agua: fichas de resina/nácar chocando unas con otras al removerlas.
+// Varios «clac» suaves repartidos en ~1,2 s (más seguidos al principio, más
+// espaciados al asentarse) sobre un roce leve de fichas deslizándose.
+// Volumen moderado: acompaña sin tapar el toc toc de los pases.
+function darAguaSound() {
+  try {
+    const ctx = ac(); if (ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.02;
+    noiseHit(t, 1.1, 520, 0.045); // roce de las fichas sobre el tapete
+    noiseHit(t + 0.35, 0.7, 640, 0.03);
+    let dt = 0.02;
+    for (let i = 0; i < 16; i++) {
+      const vol = 0.10 + Math.random() * 0.10;
+      noiseHit(t + dt, 0.035, 2200 + Math.random() * 1200, vol); // clac de resina
+      tone(1050 + Math.random() * 550, t + dt, 0.03, 'triangle', vol * 0.45); // cuerpo de la ficha
+      dt += 0.035 + Math.random() * 0.05 + i * 0.006; // se espacian al asentarse
+    }
+  } catch (e) { /* sin audio: la animación sigue */ }
 }
 function playSound(kind) {
   try {

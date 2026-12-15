@@ -59,13 +59,13 @@
         <option value="solo">Sólo pa' sólo</option>
       </select>
     </label>
-    <label>Meta
+    <label>Partida a tantos
       <select id="targetSel"><option>100</option><option selected>150</option><option>200</option></select>
     </label>
     <label>Ritmo
       <select id="paceSel"><option value="clasica">Clásica</option><option value="expres">Exprés 30s</option></select>
     </label>
-    <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100, el que gana se queda)</label>
+    <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100 tantos, el que gana se queda)</label>
     <label><input type="checkbox" id="sinMaquinasChk" checked> Sin máquinas: esperar jugadores</label>
     <label><input type="checkbox" id="botsChk"> Rellenar con máquinas si faltan jugadores</label>
     <button id="startBtn" class="big">¡A jugar!</button>
@@ -78,7 +78,7 @@
   <div id="opponents"></div>
   <div id="board">
     <button id="endL" class="endBtn hidden">◀ aquí</button>
-    <div id="pickGrid" class="hidden" aria-label="Elige tus fichas"></div>
+    <div id="pickGrid" class="hidden" aria-label="Dar agua: elige tus fichas"></div>
     <div id="chain"></div>
     <div id="passSign" class="hidden" aria-live="polite"></div>
     <button id="endR" class="endBtn hidden">aquí ▶</button>
@@ -87,6 +87,7 @@
   <div id="myHandWrap">
     <div class="row small">
       <span>Tu mano</span>
+      <button id="sortBtn">🔢 Ordenar</button>
       <button id="rotateBtn">🔄 Girar fichas</button>
       <button id="swapBtn" class="hidden">Cambiar dobles</button>
       <button id="passBtn">Pasar</button>
