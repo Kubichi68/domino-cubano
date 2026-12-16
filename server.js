@@ -40,7 +40,7 @@ function newRoom(host) {
   const room = {
     code: makeCode(), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
     settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true },
-    players: new Map(), phase: 'lobby', match: null, wins: {},
+    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null,
   };
   rooms.set(room.code, room);
   return room;
@@ -103,7 +103,7 @@ function publicState(room, forPlayer) {
         yourQueue: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.pickQueues[forPlayer.seat] || []).slice() : [],
       } : null,
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
-      revealedHands: room.phase === 'handEnd' || room.phase === 'matchEnd' ? m.hands : null,
+      revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' ? m.hands : null,
     };
   }
   return state;
@@ -134,6 +134,10 @@ function startMatch(room) {
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
     deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null, scatter: [], pickQueues: [],
     passingSeat: null, passTimer: null, passCounts: Array(n).fill(0), handPasses: 0,
+    // Revancha: sale el ganador del partido anterior (en parejas, quien
+    // ganó la última mano de la pareja ganadora). En el primer partido de
+    // la sala no hay ganador anterior y manda el doble más alto.
+    rematchLeader: room.prevWinnerSeat !== null && room.prevWinnerSeat !== undefined && playerAtSeat(room, room.prevWinnerSeat) ? room.prevWinnerSeat : null,
   };
   startPicking(room, null);
   return {};
@@ -286,7 +290,12 @@ function finishPicking(room) {
     const p = playerAtSeat(room, s);
     if (p && p.bot) doSwap(room, s);
   }
-  if (m.handNumber === 1) {
+  if (m.handNumber === 1 && m.rematchLeader !== null && m.rematchLeader !== undefined) {
+    // Revancha: sale el ganador del partido anterior con la ficha que
+    // quiera (sin salida obligada por el doble más alto).
+    m.leader = m.rematchLeader; m.forcedTile = null;
+    m.lastEvent = { type: 'rematchLead', seat: m.rematchLeader };
+  } else if (m.handNumber === 1) {
     const lead = G.firstLeader(m.hands);
     m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile);
     m.lastEvent = { type: 'firstLead', seat: lead.seat, tile: lead.tile };
@@ -438,7 +447,9 @@ function endHand(room, outcome) {
     m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.' };
     room.phase = 'handEnd';
     pushState(room);
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, 3500);
+    // Pausa de conteo: todos viran sus fichas y se ven los puntos de cada
+    // mano antes de dar agua otra vez.
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, 6000);
     return true;
   }
   m.dataDoble = false;
@@ -451,21 +462,26 @@ function endHand(room, outcome) {
   if (Object.values(ss).some((v) => v >= room.settings.target)) return endMatch(room);
   room.phase = 'handEnd';
   pushState(room);
-  // «Sale tú»: en parejas el bando ganador elige quién sale.
+  // Pausa de conteo (6 s): las fichas de todos viradas boca arriba con
+  // los puntos de cada mano, como en la mesa real, antes de la siguiente.
+  // «Sale tú»: en parejas el bando ganador elige quién sale, tras el conteo.
   if (mode === 'parejas') {
     const chooserSeat = scored.winnerSeat;
-    const chooser = playerAtSeat(room, chooserSeat);
     const partnerSeat = sides[scored.winSide].find((s) => s !== chooserSeat);
-    m.saleTu = { chooserSeat, options: [chooserSeat, partnerSeat] };
-    room.phase = 'saleTu';
-    pushState(room);
-    if (chooser && chooser.bot) {
-      setTimeout(() => resolveSaleTu(room, Math.random() < 0.5 ? chooserSeat : partnerSeat), 1200);
-    } else {
-      m.saleTimer = setTimeout(() => resolveSaleTu(room, chooserSeat), 15000);
-    }
+    setTimeout(() => {
+      if (!rooms.has(room.code) || room.phase !== 'handEnd') return;
+      const chooser = playerAtSeat(room, chooserSeat);
+      m.saleTu = { chooserSeat, options: [chooserSeat, partnerSeat] };
+      room.phase = 'saleTu';
+      pushState(room);
+      if (chooser && chooser.bot) {
+        setTimeout(() => resolveSaleTu(room, Math.random() < 0.5 ? chooserSeat : partnerSeat), 1200);
+      } else {
+        m.saleTimer = setTimeout(() => resolveSaleTu(room, chooserSeat), 15000);
+      }
+    }, 6000);
   } else {
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, 3500);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, 6000);
   }
   return true;
 }
@@ -496,6 +512,11 @@ function endMatch(room) {
     finalScores: marks.sideScores,
   };
   m.result = marks;
+  // Para la revancha: sale el ganador de este partido (quien ganó la
+  // última mano, que es del bando ganador).
+  const lastHand = hist[hist.length - 1];
+  room.prevWinnerSeat = lastHand && lastHand.winnerSeat !== null && lastHand.winnerSeat !== undefined
+    ? lastHand.winnerSeat : G.sidesOf(mode, seatCountFor(mode))[marks.winnerSide][0];
   room.phase = 'matchEnd';
   // Pollona cuenta como dos partidas ganadas.
   const sides = G.sidesOf(mode, seatCountFor(mode));
