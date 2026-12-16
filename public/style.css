@@ -40,6 +40,21 @@ button:disabled{background:#999;cursor:not-allowed;opacity:.7}
 .back.horiz{width:38px;height:20px}
 .back.horiz svg{transform:rotate(90deg) scale(1.9)}
 .pasaBadge{background:#c0392b;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:800}
+/* Conteo al terminar la mano: fichas viradas boca arriba, en miniatura,
+   con los puntos de cada mano junto a su nombre. */
+.tile.mini{width:22px;height:40px;border-radius:4px}
+.tile.mini .face{width:19px;height:19px}
+.tile.mini .rivet{width:4px;height:4px}
+.backs.revealed{gap:3px}
+#countBox{background:rgba(0,17,61,.88);color:#fff;border:2px solid gold;border-radius:12px;margin:6px 8px;padding:8px 10px}
+body[data-tapete="blanco"] #countBox{background:#002a8f}
+.countTitle{font-weight:900;text-align:center;margin-bottom:6px}
+.countRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0;border-top:1px solid rgba(255,255,255,.18)}
+.countRow b{min-width:70px}
+.countTiles{display:flex;gap:3px;flex-wrap:wrap;flex:1}
+.countPts{font-weight:900;color:gold;white-space:nowrap}
+.countEmpty{opacity:.85;font-style:italic}
+.countNote{text-align:center;margin-top:6px;font-weight:700}
 /* Letrero «¡Me paso!»: breve, centrado sobre la mesa, sin bloquearla.
    La animación marca los dos golpes del toc toc (0 y 0,19 s). */
 #passSign{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;pointer-events:none;background:rgba(0,17,61,.88);color:#fff;border:3px solid gold;border-radius:14px;padding:10px 22px;font-size:clamp(22px,4.5vw,38px);font-weight:900;letter-spacing:.5px;text-shadow:0 2px 0 #000;white-space:nowrap}
@@ -148,6 +163,8 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
   #board{min-height:120px;margin:4px;padding:8px}
   #pickGrid{height:clamp(150px,50vh,240px)}
   #opponents{padding:2px}.backs .back{width:16px;height:30px}
+  .tile.mini{width:18px;height:32px}.tile.mini .face{width:15px;height:15px}
+  #countBox{margin:4px;padding:6px 8px;font-size:13px}.countRow b{min-width:56px}
   #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
   #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}
   .card{margin:6px auto;padding:10px}

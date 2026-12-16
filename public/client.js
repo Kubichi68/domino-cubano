@@ -504,15 +504,28 @@ function renderTable() {
     return names + ' ' + ss[sd];
   }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
   // Contrarios: dorsos «Cuba» y cantidad; «Pasa» junto a quien está pasando.
+  // Al terminar la mano todos viran sus fichas para el conteo: se ven las
+  // fichas de cada contrario boca arriba con los puntos que suma su mano.
+  const counting = (state.phase === 'handEnd' || state.phase === 'saleTu' || state.phase === 'matchEnd') && m.revealedHands;
   const opp = $('opponents'); opp.innerHTML = '';
   state.players.filter((p) => p.seat !== null && p.seat !== undefined && (!mine || p.id !== mine.id)).forEach((p) => {
     const d = document.createElement('div');
     d.className = 'opp' + (m.turn === p.seat ? ' turn' : '');
-    const backs = Array.from({ length: p.tileCount || 0 }, () => '<span class="back">' + cubaBackSVG() + '</span>').join('');
     const pasa = m.passingSeat === p.seat ? ' <span class="pasaBadge">Pasa</span>' : '';
-    d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
+    if (counting) {
+      const hand = m.revealedHands[p.seat] || [];
+      const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
+      const faces = hand.map((t) => '<span class="tile mini">' + tileFacesHTML(t[0], t[1]) + '</span>').join('');
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
+        (hand.length ? hand.length + ' fichas · suma <b>' + pts + '</b>' : '¡Dominó! suma <b>0</b>') +
+        '<div class="backs revealed">' + faces + '</div>';
+    } else {
+      const backs = Array.from({ length: p.tileCount || 0 }, () => '<span class="back">' + cubaBackSVG() + '</span>').join('');
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
+    }
     opp.appendChild(d);
   });
+  renderCount(m, counting);
   // Fase de elección: parrilla de dorsos sobre el tapete.
   const picking = state.phase === 'picking' && m.pick;
   $('board').classList.toggle('picking', !!picking);
@@ -533,7 +546,7 @@ function renderTable() {
     state.phase === 'handEnd' ? handEndText(m) :
     state.phase === 'matchEnd' ? 'Fin del partido' :
     m.passingSeat !== null && m.passingSeat !== undefined ? (m.passingSeat === (mine && mine.seat) ? 'No tienes ficha que case: pasas… toc toc' : seatName(m.passingSeat) + ' pasa… toc toc') :
-    myTurn ? '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : '') : 'Turno de ' + seatName(m.turn);
+    myTurn ? '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')) : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
   // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
   // pase es automático con su toc toc, así que el botón nunca hace falta.
   const pb = $('passBtn');
@@ -594,9 +607,37 @@ function renderTable() {
 
 function handEndText(m) {
   const e = m.lastEvent || {};
-  if (e.type === 'tie') return '¡Data empatada! La siguiente data cuenta doble.';
-  if (e.kind === 'domino') return '¡Dominó' + (e.capicua ? ' y CAPICÚA (cuenta doble)' : '') + '! ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + '.';
-  return '¡DATA!' + (e.tranque ? ' (tranque)' : ' (cierre)') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores).';
+  if (e.type === 'tie') return '¡Data empatada! La siguiente data cuenta doble. Virando fichas para el conteo…';
+  if (e.kind === 'domino') return '¡Dominó' + (e.capicua ? ' y CAPICÚA (cuenta doble)' : '') + '! ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + '. Virando fichas para el conteo…';
+  return '¡DATA!' + (e.tranque ? ' (tranque)' : ' (cierre)') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores). Virando fichas para el conteo…';
+}
+
+// Conteo al terminar la mano: cada jugador vira sus fichas y se ve cuánto
+// suma su mano, coherente con los tantos anotados (los perdedores pagan
+// lo que les queda; capicúa y data doble multiplican).
+function renderCount(m, counting) {
+  const box = $('countBox');
+  if (!counting) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const e = m.lastEvent || {};
+  const hist = (m.handHistory || [])[m.handHistory.length - 1] || {};
+  const seats = state.players.filter((p) => p.seat !== null && p.seat !== undefined).sort((a, b) => a.seat - b.seat);
+  let h = '<div class="countTitle">🧮 Conteo de la mano ' + m.handNumber + ' — todos viran sus fichas</div>';
+  seats.forEach((p) => {
+    const hand = m.revealedHands[p.seat] || [];
+    const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
+    const faces = hand.map((t) => '<span class="tile mini">' + tileFacesHTML(t[0], t[1]) + '</span>').join('');
+    h += '<div class="countRow"><b>' + escapeHtml(p.name) + '</b>' +
+      '<span class="countTiles">' + (faces || '<span class="countEmpty">sin fichas ¡dominó!</span>') + '</span>' +
+      '<span class="countPts">suma ' + pts + '</span></div>';
+  });
+  if (e.type === 'tie') {
+    h += '<div class="countNote">Empate: nadie suma; la siguiente data cuenta doble.</div>';
+  } else if (hist.points !== undefined) {
+    const mult = (hist.capicua ? ' ×2 por capicúa' : '') + (hist.dataDoble ? ' ×2 por data doble' : '');
+    h += '<div class="countNote">' + sideLabel(hist.winnerSeat) + ' anota ' + hist.points + ' tantos (lo que les queda a los perdedores' + mult + ').</div>';
+  }
+  box.innerHTML = h;
+  box.classList.remove('hidden');
 }
 
 // Historia del culillo desde el marcador acumulado mano a mano.
