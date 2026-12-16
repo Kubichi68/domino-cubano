@@ -422,7 +422,7 @@ function renderPick(m, mine) {
 // Marca las fichas libres que el dedo va tocando al deslizar: una ficha se
 // marca cuando el dedo pasa cerca de su centro (su centro siempre está
 // libre: ninguna vecina lo tapa).
-function swipeMarkAt(clientX, clientY) {
+function swipeMarkAt(clientX, clientY, single) {
   const m = state && state.match; if (!m || !m.pick) return;
   const info = myPickInfo(m, me()); if (!info) return;
   const grid = $('pickGrid');
@@ -440,7 +440,10 @@ function swipeMarkAt(clientX, clientY) {
     if (Math.hypot(clientX - cx, clientY - cy) <= radius) found.push({ idx, d: Math.hypot(clientX - cx, clientY - cy) });
   });
   found.sort((a, b) => a.d - b.d);
-  for (const f of found.slice(0, room)) {
+  // Al tocar (single) se marca solo la ficha más cercana, para elegir una
+  // a una aunque el montón esté agrupado; al deslizar se marcan todas las
+  // que el dedo va tocando.
+  for (const f of found.slice(0, single ? 1 : room)) {
     swipe.marked.push(f.idx);
     const el = grid.querySelector('.pickBack[data-idx="' + f.idx + '"]');
     if (el) { el.classList.add('swiping'); if (!el.querySelector('.pickWho')) el.innerHTML += '<span class="pickWho mine">✓</span>'; }
@@ -457,7 +460,7 @@ function setupPickSwipe() {
     e.preventDefault();
     swipe = { id: e.pointerId, marked: [] };
     try { grid.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
-    swipeMarkAt(e.clientX, e.clientY);
+    swipeMarkAt(e.clientX, e.clientY, true);
   });
   grid.addEventListener('pointermove', (e) => {
     if (!swipe || e.pointerId !== swipe.id) return;
