@@ -125,8 +125,10 @@ body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(-
 #chatLog{height:120px;overflow-y:auto;font-size:14px}
 #celebration{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:50;text-align:center;padding:20px}
 #celebration .bigText{font-size:clamp(28px,7vw,64px);font-weight:900;text-shadow:0 3px 0 #000}
-.hen{font-size:110px;animation:dance .5s infinite alternate}
-@keyframes dance{from{transform:rotate(-8deg) translateY(0)}to{transform:rotate(8deg) translateY(-12px)}}
+.hen{display:flex;justify-content:center}
+.gallinaGorda{height:min(40vh,240px);width:auto;max-width:60vw;animation:dance .5s infinite alternate ease-in-out;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45))}
+@keyframes dance{from{transform:rotate(-6deg) translateY(0)}to{transform:rotate(6deg) translateY(-14px)}}
+.henMini{width:34px;height:34px;vertical-align:-9px}
 .boot{font-size:110px;animation:stamp .6s ease-in}
 @keyframes stamp{0%{transform:scale(2.4) rotate(-20deg);opacity:0}60%{transform:scale(.9)}100%{transform:scale(1)}}
 .confetti{font-size:34px;letter-spacing:6px}

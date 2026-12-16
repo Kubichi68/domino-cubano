@@ -626,7 +626,7 @@ function resultHtml(m) {
       ? '<h3>🏆 ¡Ganaste!</h3>'
       : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
   h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
-  if (r.pollonaSides.length) h += '<p>🐔 <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
+  if (r.pollonaSides.length) h += '<p><img class="henMini" src="assets/gallina-gorda.svg" alt=""> <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
   if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
   h += '<h4>Resumen mano a mano</h4>';
@@ -902,7 +902,7 @@ function celebrate(kind, marks, youWon) {
   let html = '';
   if (kind === 'pollona') {
     const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.85; a.play().catch(() => {});
-    html = '<div class="hen">🐔</div>' + (youWon
+    html = '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' + (youWon
       ? '<div class="bigText">¡POLLONA!</div><p>¡Ganaste! ¡Kikirikí! Tu rival quedó en cero: cuenta como dos partidas ganadas.</p>'
       : '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>') + scoreLine;
   } else if (kind === 'zapato') {
