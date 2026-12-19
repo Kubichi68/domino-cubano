@@ -22,7 +22,7 @@ function connect() {
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'joined') { myId = msg.id; localStorage.setItem('dominoRoom', msg.code); }
-    if (msg.type === 'state') { state = msg; render(); }
+    if (msg.type === 'state') { state = msg; render(); updateMusic(); }
     if (msg.type === 'error') { $('homeErr').textContent = msg.message; alert(msg.message); }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChat(msg.name + ': ' + msg.text);
@@ -848,23 +848,29 @@ function masterBus() {
   }
   return ctx._master;
 }
-// Desbloquea el audio con el primer toque: así se oyen también los pases del rival.
-window.addEventListener('pointerdown', () => { try { ac(); } catch (e) {} }, { once: false });
-function tone(freq, t0, dur, type = 'sine', vol = 0.15) {
-  const ctx = ac(); const o = ctx.createOscillator(); const g = ctx.createGain();
+// Desbloquea el audio con el primer toque: así se oyen también los pases
+// del rival y arranca la música de sala (los navegadores no dejan sonar
+// nada antes de un gesto del jugador).
+window.addEventListener('pointerdown', () => {
+  try { const c = ac(); if (c.state === 'suspended') c.resume().then(updateMusic); else updateMusic(); } catch (e) {}
+}, { once: false });
+function toneOn(ctx, dest, freq, t0, dur, type = 'sine', vol = 0.15) {
+  const o = ctx.createOscillator(); const g = ctx.createGain();
   o.type = type; o.frequency.value = freq;
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-  o.connect(g).connect(masterBus()); o.start(t0); o.stop(t0 + dur);
+  o.connect(g).connect(dest); o.start(t0); o.stop(t0 + dur);
 }
-function noiseHit(t0, dur, freq, vol) {
-  const ctx = ac(); const len = Math.floor(ctx.sampleRate * dur);
+function tone(freq, t0, dur, type = 'sine', vol = 0.15) { toneOn(ac(), masterBus(), freq, t0, dur, type, vol); }
+function noiseOn(ctx, dest, t0, dur, freq, vol) {
+  const len = Math.floor(ctx.sampleRate * dur);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate); const d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const src = ctx.createBufferSource(); src.buffer = buf;
   const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.1;
   const g = ctx.createGain(); g.gain.value = vol;
-  src.connect(f).connect(g).connect(masterBus()); src.start(t0);
+  src.connect(f).connect(g).connect(dest); src.start(t0);
 }
+function noiseHit(t0, dur, freq, vol) { noiseOn(ac(), masterBus(), t0, dur, freq, vol); }
 // Golpe de nudillo sobre madera: resonancia grave que cae de tono, como el
 // «toc» seco de la mesa de verdad.
 function woodKnock(t0, vol = 1) {
@@ -925,6 +931,108 @@ function playSound(kind) {
   } catch (e) { /* sin audio */ }
 }
 
+// ---------- Música de sala: salsa/son sintetizada, sin derechos ----------
+// Bucle original de 2 compases a 96 bpm, todo generado con WebAudio:
+// clave 3-2, maracas, cáscara de timbal ligera, bajo tumbao y montuno de
+// piano suave. Suena bajito de fondo mientras se configura la mesa
+// (pantalla inicial y sala); al empezar la partida se apaga para no
+// distraer ni tapar el toc toc, y vuelve a la sala al terminar.
+const MUSIC_BPM = 96;
+const MUSIC_STEP_DUR = 60 / MUSIC_BPM / 2; // una corchea
+const MUSIC_STEPS = 16; // 2 compases de 8 corcheas
+const MUSIC_CHORDS = [
+  { root: 110.00, fifth: 164.81, tones: [220.00, 261.63, 329.63] }, // Am
+  { root: 98.00, fifth: 146.83, tones: [196.00, 246.94, 293.66] },  // G
+];
+const MUSIC_CLAVE = [0, 3, 6, 10, 12]; // clave de son 3-2
+const MUSIC_CASCARA = [0, 2, 3, 5, 6, 8, 10, 11, 13, 14];
+const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
+const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true };
+try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
+
+function musicBassOn(ctx, dest, freq, t) {
+  toneOn(ctx, dest, freq, t, 0.30, 'sine', 0.34);
+  toneOn(ctx, dest, freq * 2, t, 0.18, 'triangle', 0.10);
+}
+// Programa una corchea del bucle en el contexto y destino dados (sirve
+// igual para el directo y para renderizar la muestra de audio).
+function musicScheduleStep(ctx, dest, step, t) {
+  const bar = Math.floor(step / 8), pos = step % 8;
+  const ch = MUSIC_CHORDS[bar], next = MUSIC_CHORDS[(bar + 1) % 2];
+  // Maracas: corcheas suaves, acento en los tiempos.
+  noiseOn(ctx, dest, t, 0.045, 6500, pos % 2 === 0 ? 0.075 : 0.045);
+  // Clave 3-2: golpe de madera.
+  if (MUSIC_CLAVE.includes(step)) { noiseOn(ctx, dest, t, 0.05, 2400, 0.26); toneOn(ctx, dest, 880, t, 0.05, 'triangle', 0.10); }
+  // Cáscara de timbal ligera y tono abierto al final del compás.
+  if (MUSIC_CASCARA.includes(step)) noiseOn(ctx, dest, t, 0.04, 1700, 0.11);
+  if (pos === 6) toneOn(ctx, dest, 392, t, 0.16, 'sine', 0.09);
+  // Bajo tumbao: el 2& (pos 3), el 4 con la quinta (pos 6) y la
+  // anticipación de la armonía siguiente en el 4& (pos 7).
+  if (pos === 3) musicBassOn(ctx, dest, ch.root, t);
+  if (pos === 6) musicBassOn(ctx, dest, ch.fifth, t);
+  if (pos === 7) musicBassOn(ctx, dest, next.root, t);
+  // Montuno de piano suave (guajeo), con la octava en el tiempo 3.
+  const note = ch.tones[MUSIC_MONTO[pos]] * (pos === 4 ? 2 : 1);
+  toneOn(ctx, dest, note, t, 0.20, 'triangle', 0.10);
+  if (pos === 0 || pos === 4) toneOn(ctx, dest, ch.tones[0] / 2, t, 0.24, 'sine', 0.05);
+}
+function musicBus() {
+  const ctx = ac();
+  if (!MUSIC.gainNode) {
+    MUSIC.gainNode = ctx.createGain();
+    MUSIC.gainNode.gain.value = 0;
+    MUSIC.gainNode.connect(masterBus());
+  }
+  return MUSIC.gainNode;
+}
+// Solo suena configurando la mesa: pantalla inicial (sin sala) y sala.
+function musicShouldPlay() { return MUSIC.enabled && (!state || state.phase === 'lobby'); }
+function updateMusic() {
+  try {
+    const ctx = ac();
+    if (ctx.state !== 'running') return; // aún sin gesto del jugador
+    const bus = musicBus();
+    const now = ctx.currentTime;
+    if (musicShouldPlay() && !MUSIC.timer) {
+      MUSIC.step = 0; MUSIC.nextTime = now + 0.08;
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(bus.gain.value, now);
+      bus.gain.linearRampToValueAtTime(0.55, now + 1.2); // entra suave
+      MUSIC.timer = setInterval(() => {
+        while (MUSIC.nextTime < ctx.currentTime + 0.35) {
+          musicScheduleStep(ctx, bus, MUSIC.step % MUSIC_STEPS, MUSIC.nextTime);
+          MUSIC.scheduled++; MUSIC.step++; MUSIC.nextTime += MUSIC_STEP_DUR;
+        }
+      }, 100);
+    } else if (!musicShouldPlay() && MUSIC.timer) {
+      clearInterval(MUSIC.timer); MUSIC.timer = null;
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(bus.gain.value, now);
+      bus.gain.linearRampToValueAtTime(0, now + 0.4); // sale suave
+    }
+    updateMusicBtn();
+  } catch (e) { /* sin audio: el juego sigue */ }
+}
+function updateMusicBtn() {
+  const b = $('musicBtn'); if (!b) return;
+  b.textContent = MUSIC.enabled ? '🎵 Música' : '🔇 Sin música';
+  b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
+}
+$('musicBtn').onclick = () => {
+  MUSIC.enabled = !MUSIC.enabled;
+  try { localStorage.setItem('dominoMusica', MUSIC.enabled ? 'on' : 'off'); } catch (e) {}
+  updateMusic();
+};
+updateMusicBtn();
+// Acceso para las comprobaciones automáticas y la muestra de audio.
+window.__dominoMusic = {
+  scheduleStep: musicScheduleStep, stepDur: MUSIC_STEP_DUR, steps: MUSIC_STEPS, update: updateMusic,
+  state: () => ({
+    enabled: MUSIC.enabled, playing: !!MUSIC.timer, scheduled: MUSIC.scheduled,
+    gain: MUSIC.gainNode ? MUSIC.gainNode.gain.value : 0, phase: state ? state.phase : null,
+  }),
+};
+
 // ---------- Pantallas finales por jugador ----------
 // La victoria solo le sale al ganador. A cada perdedor: «Perdiste» con su
 // marcador y su marca (gallina si quedó a cero, bota si es zapato, culillo
@@ -940,12 +1048,22 @@ function celebrate(kind, marks, youWon) {
     ? '<p><b>Marcador:</b> ' + Object.keys(marks.sideScores).map((sd) => sideName(sd) + ' ' + marks.sideScores[sd]).join(' · ') + '</p>'
     : '';
   const winnerLine = marks ? '<p>Ganó ' + sideName(marks.winnerSide) + '.</p>' : '';
+  // Quien dio la pollona celebra VICTORIA (orquesta), nunca la gallina:
+  // la gallina bailando es solo para quien quedó a cero.
+  if (kind === 'pollona' && youWon) kind = 'victoriaPollona';
   let html = '';
-  if (kind === 'pollona') {
+  if (kind === 'victoriaPollona') {
+    const zeros = marks && marks.pollonaSides ? marks.pollonaSides.map(sideName) : [];
+    const zeroText = zeros.length
+      ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
+      : 'Tu rival quedó en cero: ';
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste! ¡Pollona!</div>' +
+      '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
+    playSound('victoria');
+  } else if (kind === 'pollona') {
     const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.85; a.play().catch(() => {});
-    html = '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' + (youWon
-      ? '<div class="bigText">¡POLLONA!</div><p>¡Ganaste! ¡Kikirikí! Tu rival quedó en cero: cuenta como dos partidas ganadas.</p>'
-      : '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>') + scoreLine;
+    html = '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' +
+      '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
     html = '<div class="boot">🥾</div>' + (youWon
       ? '<div class="bigText">¡Ganaste!</div><p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
@@ -956,7 +1074,8 @@ function celebrate(kind, marks, youWon) {
     html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' +
       (youWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div>' +
       (youWon
-        ? '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.</p>'
+        ? '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
+          (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
         : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
     if (youWon) playSound('victoria');
     else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
