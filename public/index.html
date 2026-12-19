@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dominó Cubano — Juega con tu gente</title>
 <meta name="description" content="El dominó cubano de doble 9 entre personas reales: crea tu sala, comparte el enlace y a jugar. Gratis, sin registro.">
-<meta name="theme-color" content="#00113d">
+<meta name="theme-color" content="#002a8f">
+<link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="48x48" href="assets/icon-48.png">
 <link rel="icon" type="image/png" sizes="96x96" href="assets/icon-96.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
@@ -38,6 +39,7 @@
     <button id="joinBtn" class="big alt">Entrar</button>
   </div>
   <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro.</p>
+  <p class="hint"><a href="privacidad.html" target="_blank" rel="noopener">Privacidad y normas de la mesa</a></p>
   <p id="homeErr" class="err"></p>
 </section>
 
@@ -110,6 +112,22 @@
     <h2>Gira tu móvil para jugar</h2>
     <p>La partida se juega en horizontal, como en la mesa de verdad.</p>
     <button id="giradoBtn" class="big alt">Jugar con la mesa girada</button>
+  </div>
+</div>
+
+<div id="normasBox" class="modal hidden">
+  <div class="card normasCard">
+    <h3>🀄 Normas de la mesa</h3>
+    <p>Esta mesa es para jugar dominó con respeto, como en casa:</p>
+    <ul>
+      <li>Sin insultos, racismo, acoso ni contenido sexual.</li>
+      <li>Sin spam ni publicidad.</li>
+      <li>Sin apuestas con dinero: aquí se juega a tantos, no a dinero.</li>
+      <li>El chat tiene filtro de palabras y puedes <strong>reportar</strong> mensajes y <strong>bloquear</strong> a quien no respete.</li>
+      <li>Quien reciba reportes de la mesa puede quedar con el chat silenciado en la sala.</li>
+    </ul>
+    <p>Al aceptar, aceptas estas normas y la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a>.</p>
+    <div class="row"><button id="normasAccept" class="big">Acepto, ¡a jugar!</button><button id="normasCancel" class="big alt">Ahora no</button></div>
   </div>
 </div>
 
