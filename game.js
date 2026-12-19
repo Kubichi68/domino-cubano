@@ -148,8 +148,10 @@ function matchMarks(scores, target, handHistory, mode, seatCount) {
 
 // Pantalla final por jugador: la victoria solo le sale al ganador y a
 // cada perdedor su «Perdiste» con la marca que le corresponda (pollona:
-// la gallina para quien quedó a cero; zapato: la bota para quien lo
-// recibe; culillo: «te dieron» a la víctima y «diste» a quien remontó).
+// la gallina SOLO para quien quedó a cero; quien dio la pollona celebra
+// su victoria con orquesta y el letrero de pollona, sin gallina; zapato:
+// la bota para quien lo recibe; culillo: «te dieron» a la víctima y
+// «diste» a quien remontó).
 // seat null/undefined = espectador (pantalla neutra).
 function endScreenFor(marks, mode, seatCount, seat) {
   if (seat === null || seat === undefined) return { kind: 'fin', youWon: null, side: null };
@@ -157,7 +159,7 @@ function endScreenFor(marks, mode, seatCount, seat) {
   const youWon = side === String(marks.winnerSide);
   let kind;
   if (youWon) {
-    kind = marks.culillo ? 'culillo' : (marks.pollonaSides.length ? 'pollona' : 'victoria');
+    kind = marks.culillo ? 'culillo' : (marks.pollonaSides.length ? 'victoriaPollona' : 'victoria');
   } else if (marks.pollonaSides.includes(side)) {
     kind = 'pollona';
   } else if (marks.culillo && marks.culillo.victimSide === side) {
