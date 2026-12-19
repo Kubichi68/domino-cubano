@@ -14,18 +14,55 @@ const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toStri
 localStorage.setItem('dominoToken', token);
 let ws, state = null, myId = null, handOrder = [], flipped = {}, selectedTile = null, rotateMode = false, audioCtx = null;
 
+// --- DOMINO-ANDROID-APP: servidor fijo y puentes nativos (app Android) ---
+const SERVIDOR = 'domino-cubano-lhuq.onrender.com';
+const ES_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const HOST_LOCAL = ES_APP || !location.host || location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'file:' || location.protocol === 'capacitor:';
+function capPlugin(n) { return ES_APP && window.Capacitor.Plugins ? window.Capacitor.Plugins[n] : null; }
+function vibrar(ms) { try { const H = capPlugin('Haptics'); if (H) H.vibrate({ duration: ms }); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ } }
+let eraMiTurno = false;
+if (ES_APP) {
+  try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
+  try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
+  window.addEventListener('load', () => { try { const sp = capPlugin('SplashScreen'); if (sp) setTimeout(() => sp.hide(), 400); } catch (e) { /* sigue */ } });
+}
+window.addEventListener('offline', () => { $('conn').textContent = 'sin conexión: la mesa necesita internet'; });
+window.addEventListener('online', () => { if (!ws || ws.readyState !== 1) connect(); });
+// --- fin DOMINO-ANDROID-APP ---
+
+// --- DOMINO-ANDROID-APP-2: privacidad fuera de la mesa (solo app) ---
+// En la app, el enlace de privacidad/normas se abre en el navegador del
+// móvil para no tapar ni reiniciar la partida en curso.
+if (ES_APP) {
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest && ev.target.closest('a[href$="privacidad.html"]');
+    if (!a) return;
+    ev.preventDefault();
+    const url = 'https://' + SERVIDOR + '/privacidad.html';
+    const B = capPlugin('Browser');
+    if (B) B.open({ url }); else window.open(url, '_blank');
+  });
+}
+// --- fin DOMINO-ANDROID-APP-2 ---
+
 function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(proto + '://' + location.host);
-  ws.onopen = () => { $('conn').textContent = 'conectado'; const sala = new URLSearchParams(location.search).get('sala'); if (sala) $('code').value = sala.toUpperCase(); };
-  ws.onclose = () => { $('conn').textContent = 'reconectando…'; setTimeout(connect, 1500); };
+  // En la app (Capacitor/file/localhost) no hay host web: se conecta al
+  // servidor público de Render. En la web se usa el host actual, como siempre.
+  const url = HOST_LOCAL ? 'wss://' + SERVIDOR : (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host;
+  if (navigator.onLine === false) { $('conn').textContent = 'sin conexión: la mesa necesita internet'; setTimeout(connect, 3000); return; }
+  $('conn').textContent = 'conectando…';
+  const despertar = setTimeout(() => { if (!ws || ws.readyState !== 1) $('conn').textContent = 'despertando la mesa… (el servidor tarda un poco la primera vez)'; }, 4000);
+  ws = new WebSocket(url);
+  ws.onopen = () => { clearTimeout(despertar); $('conn').textContent = 'conectado'; const sala = new URLSearchParams(location.search).get('sala'); if (sala) $('code').value = sala.toUpperCase(); };
+  ws.onclose = () => { clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'joined') { myId = msg.id; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') { state = msg; render(); updateMusic(); }
     if (msg.type === 'error') { $('homeErr').textContent = msg.message; alert(msg.message); }
     if (msg.type === 'waiting') render();
-    if (msg.type === 'chat') addChat(msg.name + ': ' + msg.text);
+    if (msg.type === 'chat') addChatMsg(msg);
+    if (msg.type === 'chatNotice') addChat('🛡️ ' + msg.text);
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon);
   };
@@ -42,9 +79,27 @@ function myName() {
   $('homeErr').textContent = '';
   return n;
 }
-$('createBtn').onclick = () => { const n = myName(); if (n) send({ type: 'create', name: n, token }); };
-$('joinBtn').onclick = () => { const n = myName(); if (n) send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token }); };
-function copyLink(btn) { $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText($('shareLink').value); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = btn.id === 'copyBtn2' ? '📋 Copiar enlace de la sala' : 'Copiar enlace'; }, 2000); }
+let pendingEntry = null;
+function withNormas(action) {
+  if (localStorage.getItem('dominoNormas') === '1') { action(); return; }
+  pendingEntry = action;
+  $('normasBox').classList.remove('hidden');
+}
+$('normasAccept').onclick = () => {
+  localStorage.setItem('dominoNormas', '1');
+  $('normasBox').classList.add('hidden');
+  if (pendingEntry) { const a = pendingEntry; pendingEntry = null; a(); }
+};
+$('normasCancel').onclick = () => { pendingEntry = null; $('normasBox').classList.add('hidden'); };
+$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token })); };
+$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token })); };
+function copyLink(btn) {
+  const link = $('shareLink').value;
+  const codigo = state && state.code ? state.code : '';
+  const Share = capPlugin('Share');
+  if (Share) { Share.share({ title: 'Dominó Cubano Doble 9', text: 'Entra a mi sala de dominó cubano. Código: ' + codigo, url: link, dialogTitle: 'Compartir la sala' }).catch(() => {}); return; }
+  $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText(link); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = btn.id === 'copyBtn2' ? '📋 Copiar enlace de la sala' : 'Copiar enlace'; }, 2000);
+}
 $('copyBtn').onclick = () => copyLink($('copyBtn'));
 $('copyBtn2').onclick = () => copyLink($('copyBtn2'));
 $('startBtn').onclick = () => send({ type: 'start' });
@@ -63,6 +118,33 @@ $('chatSend').onclick = sendChat;
 $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); $('chatInput').value = ''; } }
 function addChat(line) { const d = document.createElement('div'); d.textContent = line; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6; }
+function blockedNames() { try { return JSON.parse(localStorage.getItem('dominoBloqueados') || '[]'); } catch (e) { return []; } }
+function addChatMsg(msg) {
+  if (msg.fromId && msg.fromId !== myId && blockedNames().includes(msg.name)) return;
+  const d = document.createElement('div'); d.className = 'chatLine';
+  const span = document.createElement('span'); span.textContent = msg.name + ': ' + msg.text; d.appendChild(span);
+  if (msg.fromId && msg.fromId !== myId) {
+    const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'chatMini'; rep.textContent = '⚑ Reportar'; rep.title = 'Reportar este mensaje';
+    rep.onclick = () => reportMsg(msg);
+    const blk = document.createElement('button'); blk.type = 'button'; blk.className = 'chatMini'; blk.textContent = '🚫 Bloquear'; blk.title = 'Bloquear a ' + msg.name;
+    blk.onclick = () => blockUser(msg);
+    d.appendChild(rep); d.appendChild(blk);
+  }
+  $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6;
+}
+function reportMsg(msg) {
+  const reason = prompt('Reportar a ' + msg.name + '. Escribe el motivo: insulto, acoso, sexual o spam', 'insulto');
+  if (reason === null) return;
+  const r = ['insulto', 'acoso', 'sexual', 'spam'].includes(String(reason).trim().toLowerCase()) ? String(reason).trim().toLowerCase() : 'otro';
+  send({ type: 'report', targetId: msg.fromId, chatId: msg.id, text: msg.text, reason: r });
+}
+function blockUser(msg) {
+  if (!confirm('¿Bloquear a ' + msg.name + '? No verás sus mensajes en el chat.')) return;
+  const list = blockedNames(); if (!list.includes(msg.name)) list.push(msg.name);
+  localStorage.setItem('dominoBloqueados', JSON.stringify(list));
+  send({ type: 'block', targetId: msg.fromId });
+  document.querySelectorAll('.chatLine').forEach((el) => { if (el.textContent.startsWith(msg.name + ':')) el.remove(); });
+}
 
 $('passBtn').onclick = () => send({ type: 'pass' });
 $('swapBtn').onclick = () => send({ type: 'swap' });
@@ -284,7 +366,7 @@ function render() {
 
 function renderLobby() {
   $('roomCode').textContent = state.code;
-  $('shareLink').value = location.origin + location.pathname + '?sala=' + state.code;
+  $('shareLink').value = (HOST_LOCAL ? 'https://' + SERVIDOR + '/' : location.origin + location.pathname) + '?sala=' + state.code;
   const mine = me();
   $('hostSettings').classList.toggle('hidden', !(mine && mine.isHost));
   const n = state.settings.mode === '1v1' ? 2 : 4;
@@ -549,6 +631,8 @@ function renderTable() {
     myTurn ? '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')) : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
   // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
   // pase es automático con su toc toc, así que el botón nunca hace falta.
+  if (myTurn && !eraMiTurno) vibrar(120); // aviso en la mano al llegar tu turno
+  eraMiTurno = !!myTurn;
   const pb = $('passBtn');
   pb.classList.toggle('hidden', !!(myTurn && myMoves.length));
   pb.disabled = true;
@@ -914,6 +998,7 @@ function playSound(kind) {
       // bien audibles en el móvil; el compresor evita que distorsionen.
       woodKnock(t, 1);
       woodKnock(t + 0.19, 1.05);
+      vibrar(45); setTimeout(() => vibrar(45), 190); // el toc toc también se siente en la mano
     }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
     if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
