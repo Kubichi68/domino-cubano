@@ -7,7 +7,7 @@ const path = require('path');
 const G = require('./game');
 
 const app = express();
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'allow' }));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
@@ -40,7 +40,7 @@ function newRoom(host) {
   const room = {
     code: makeCode(), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
     settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true },
-    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null,
+    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1,
   };
   rooms.set(room.code, room);
   return room;
@@ -545,7 +545,7 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (msg.type === 'create') {
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false };
+      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false };
       room = newRoom(me);
       room.players.set(me.id, me);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
@@ -562,7 +562,7 @@ wss.on('connection', (ws) => {
         pushState(room);
         return;
       }
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false };
+      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false };
       // Asiento libre si la partida no empezó.
       if (room.phase === 'lobby') {
         const n = seatCountFor(room.settings.mode);
@@ -644,7 +644,42 @@ wss.on('connection', (ws) => {
       }
       case 'chat': {
         const text = censor(msg.text);
-        if (text.trim()) broadcast(room, { type: 'chat', name: me.name, text, seat: me.seat, at: Date.now() });
+        if (!text.trim()) break;
+        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        const chatMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text, seat: me.seat, at: Date.now() };
+        // Cada quien recibe el chat salvo de las personas que haya bloqueado.
+        for (const p of room.players.values()) {
+          if (p.bot) continue;
+          if (p.blocked && p.blocked.has(me.id)) continue;
+          send(p, chatMsg);
+        }
+        break;
+      }
+      case 'report': {
+        // Reporte de un mensaje o de un jugador: se guarda en la sala y, si
+        // dos personas distintas reportan al mismo jugador, su chat se
+        // silencia en esta sala (acción de moderación automática).
+        const target = room.players.get(String(msg.targetId || ''));
+        if (!target || target.bot || target.id === me.id) break;
+        const reason = ['insulto', 'acoso', 'sexual', 'spam', 'otro'].includes(msg.reason) ? msg.reason : 'otro';
+        room.reports.push({ by: me.id, byName: me.name, targetId: target.id, targetName: target.name, chatId: Number(msg.chatId) || null, text: censor(msg.text || '').slice(0, 300), reason, at: Date.now() });
+        if (room.reports.length > 200) room.reports.splice(0, room.reports.length - 200);
+        send(me, { type: 'chatNotice', text: 'Reporte enviado. Gracias por cuidar la mesa.' });
+        const distinctReporters = new Set(room.reports.filter((r) => r.targetId === target.id).map((r) => r.by));
+        if (distinctReporters.size >= 2 && !target.muted) {
+          target.muted = true;
+          send(target, { type: 'chatNotice', text: 'Tu chat quedó silenciado en esta sala por reportes de la mesa. Puedes seguir jugando.' });
+          const host = room.players.get(room.hostId);
+          if (host && host.id !== target.id) send(host, { type: 'chatNotice', text: 'Moderación: el chat de ' + target.name + ' quedó silenciado por reportes.' });
+        }
+        break;
+      }
+      case 'block': {
+        const target = room.players.get(String(msg.targetId || ''));
+        if (!target || target.id === me.id) break;
+        if (!me.blocked) me.blocked = new Set();
+        if (msg.unblock) me.blocked.delete(target.id); else me.blocked.add(target.id);
+        send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes.') });
         break;
       }
       case 'leave': {
