@@ -14,7 +14,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-20-3';
+const BUILD = '2026-12-20-4';
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -90,7 +90,7 @@ function publicState(room, forPlayer) {
     state.match = {
       chain: m.chain, ends: m.ends, turn: m.turn, leader: m.leader,
       scores: m.scores, sideScores: sideScores(room), target: room.settings.target,
-      handNumber: m.handNumber, dataDoble: m.dataDoble,
+      handNumber: m.handNumber, dataDoble: m.dataDoble, matchSeq: room.matchSeq || 1,
       lastEvent: m.lastEvent, handHistory: m.handHistory,
       saleTu: m.saleTu, swapOffer: m.swapOffer, timerEnds: m.timerEnds || null,
       result: m.result || null, forcedTile: m.forcedTile || null,
@@ -166,6 +166,7 @@ function sideScores(room) {
 
 // ---------- Flujo de la partida ----------
 function startMatch(room) {
+  room.matchSeq = (room.matchSeq || 0) + 1;
   removeBots(room);
   // Las máquinas solo rellenan si el anfitrión activó «Rellenar con máquinas»
   // y no está en modo «Sin máquinas: esperar jugadores».
