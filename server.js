@@ -94,6 +94,7 @@ function publicState(room, forPlayer) {
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
       jokeSeat: m.jokeSeat !== undefined ? m.jokeSeat : null,
       thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
+      thinkLevel: m.thinkLevel || null,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
@@ -168,7 +169,7 @@ function startMatch(room) {
     passStreak: Array(n).fill(0), jokeSeat: null,
     // Broma de Renier: si alguien piensa demasiado en su turno (20 s),
     // sale «Juega, que esto no es ajedrez».
-    thinkJokeSeat: null, thinkTimer: null,
+    thinkJokeSeat: null, thinkTimer: null, thinkCount: 0, thinkLevel: null,
     // Broma de Renier en parejas: si tu compañero mata tu ficha (cambia
     // una cabeza que tú tenías) y luego te pasas, sale «Estoy jugando
     // contra 2 contrarios y un enemigo». Una vez por jugador y mano.
@@ -249,7 +250,7 @@ function startPicking(room, leaderSeat) {
   m.pendingLeader = leaderSeat;
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
-  m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.thinkJokeSeat = null;
+  m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null;
   m.lastPlayBySeat = [null, null, null, null]; m.enemyJoke = null; m.enemyJokeUsed = [false, false, false, false];
   m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; m.drillLevel = null; clearTimeout(m.drillTimer);
   m.botaCount = [0, 0, 0, 0]; m.botaUsed = [false, false, false, false]; m.botaSeat = null; clearTimeout(m.botaTimer);
@@ -479,10 +480,14 @@ function scheduleTurn(room) {
   } else m.timerEnds = null;
   if (p.bot) m.botTimer = setTimeout(() => botTurn(room), 900 + Math.random() * 700);
   else {
-    // Broma de Renier: a los 20 s pensando sale «Juega, que esto no es ajedrez».
+    // Bromas de Renier: a los 20 s pensando sale una frase que rota
+    // en el partido para no repetirse: el ajedrez, Martí, el mañana
+    // y los 15 de Yaquelin.
     const thinkingSeat = m.turn;
     m.thinkTimer = setTimeout(() => {
       if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
+      m.thinkCount = (m.thinkCount || 0) + 1;
+      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin'][(m.thinkCount - 1) % 4];
       m.thinkJokeSeat = thinkingSeat;
       pushState(room);
     }, 20000);
@@ -711,7 +716,7 @@ function passTurn(room, seat, auto = false) {
 function endHand(room, outcome) {
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
-  m.passingSeat = null; m.thinkJokeSeat = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
+  m.passingSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
   const mode = room.settings.mode;
   let scored;
   if (outcome.dominoSeat !== undefined) {
