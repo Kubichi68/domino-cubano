@@ -24,7 +24,7 @@ let eraMiTurno = false;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-20-4';
+const CLIENT_BUILD = '2026-12-20-5';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -704,7 +704,7 @@ function renderTable() {
     if (sign.dataset.seat !== signKey || sign.classList.contains('hidden')) {
       sign.dataset.seat = signKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('jokeIn'); sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     }
   } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || sign.dataset.seat === 'think-' + (m.thinkSeq || 0))) {
     // Bromas de Renier: quien piensa demasiado oye una de cuatro
@@ -729,7 +729,7 @@ function renderTable() {
       if (thinkSeq) shownJokes.think = thinkSeq;
       sign.dataset.seat = thinkKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === thinkKey) {
       sign.classList.remove('hidden');
     }
@@ -753,7 +753,7 @@ function renderTable() {
       shownJokes.nueve = m.nueveSeq;
       sign.dataset.seat = nueveKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === nueveKey) {
       sign.classList.remove('hidden');
     }
@@ -773,7 +773,7 @@ function renderTable() {
       shownJokes.ocho = m.ochoSeq;
       sign.dataset.seat = ochoKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === ochoKey) {
       sign.classList.remove('hidden');
     }
@@ -794,7 +794,7 @@ function renderTable() {
       shownJokes.siete = m.sieteSeq;
       sign.dataset.seat = sieteKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === sieteKey) {
       sign.classList.remove('hidden');
     }
@@ -816,7 +816,7 @@ function renderTable() {
       shownJokes.loco = m.locoSeq;
       sign.dataset.seat = locoKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === locoKey) {
       sign.classList.remove('hidden');
     }
@@ -838,7 +838,7 @@ function renderTable() {
       shownJokes.comer = m.comerSeq;
       sign.dataset.seat = comerKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === comerKey) {
       sign.classList.remove('hidden');
     }
@@ -861,7 +861,7 @@ function renderTable() {
       shownJokes.cuarto = m.cuartoSeq;
       sign.dataset.seat = cuartoKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === cuartoKey) {
       sign.classList.remove('hidden');
     }
@@ -885,7 +885,7 @@ function renderTable() {
       shownJokes.tribi = m.tribiSeq;
       sign.dataset.seat = tribiKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === tribiKey) {
       sign.classList.remove('hidden');
     }
@@ -906,7 +906,7 @@ function renderTable() {
       shownJokes.dulce = m.dulceSeq;
       sign.dataset.seat = dulceKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === dulceKey) {
       sign.classList.remove('hidden');
     }
@@ -927,7 +927,7 @@ function renderTable() {
       shownJokes.pulla = m.pullaSeq;
       sign.dataset.seat = pullaKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === pullaKey) {
       sign.classList.remove('hidden');
     }
@@ -948,7 +948,7 @@ function renderTable() {
       shownJokes.blanco = m.blancoSeq;
       sign.dataset.seat = blancoKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === blancoKey) {
       sign.classList.remove('hidden');
     }
@@ -963,7 +963,7 @@ function renderTable() {
       shownJokes.bota = m.botaSeq;
       sign.dataset.seat = botaKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === botaKey) {
       sign.classList.remove('hidden');
     }
@@ -985,7 +985,7 @@ function renderTable() {
       shownJokes.drill = m.drillSeq;
       sign.dataset.seat = drillKey;
       sign.classList.remove('hidden');
-      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === drillKey) {
       sign.classList.remove('hidden');
     }

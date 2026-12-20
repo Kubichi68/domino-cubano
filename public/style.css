@@ -62,14 +62,21 @@ body[data-tapete="blanco"] #countBox{background:#002a8f}
 #passSign{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;pointer-events:none;background:rgba(0,17,61,.88);color:#fff;border:3px solid gold;border-radius:14px;padding:10px 22px;font-size:clamp(22px,4.5vw,38px);font-weight:900;letter-spacing:.5px;text-shadow:0 2px 0 #000;white-space:nowrap}
 #passSign.knock{animation:passKnock 1.2s ease-out}
 #passSign.joke{font-size:clamp(16px,3.4vw,28px);max-width:92vw;text-align:center;line-height:1.25}
+/* Entrada de las bromas: una sola vez, suave y sin desaparecer. La
+   animación anterior terminaba en opacity 0 y al acabar el letrero
+   volvía a verse: parecía que el mensaje se repetía. */
+#passSign.jokeIn{animation:jokeIn .35s ease-out both}
+@keyframes jokeIn{
+  0%{transform:translate(-50%,-50%) scale(.85);opacity:0}
+  100%{transform:translate(-50%,-50%) scale(1);opacity:1}
+}
 @keyframes passKnock{
   0%{transform:translate(-50%,-50%) scale(.7);opacity:0}
   6%{transform:translate(-50%,-46%) scale(1.08);opacity:1}
   12%{transform:translate(-50%,-50%) scale(1)}
   22%{transform:translate(-50%,-46%) scale(1.06)}
   30%{transform:translate(-50%,-50%) scale(1)}
-  82%{opacity:1}
-  100%{transform:translate(-50%,-54%) scale(.98);opacity:0}
+  100%{transform:translate(-50%,-50%) scale(1);opacity:1}
 }
 /* Fase de elección: las 55 fichas pequeñas y mezcladas sobre el tapete,
    como al lavarlas en la mesa real (posiciones y giros del servidor).
