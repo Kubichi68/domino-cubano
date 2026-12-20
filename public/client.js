@@ -663,7 +663,18 @@ function renderTable() {
   // Letrero breve del pase: «¡Me paso!» con el nombre de quien pasa,
   // visible durante el intervalo del toc toc; no bloquea la mesa.
   const sign = $('passSign');
-  if (!m.drillSeq && !m.botaSeq && !m.blancoSeq && !m.nueveSeq) shownJokes = {}; // partido nuevo: las bromas vuelven a contar
+  // Cada broma se anuncia una sola vez por su número de secuencia. Si una
+  // secuencia baja respecto a lo ya mostrado es un partido nuevo (revancha)
+  // y esa broma vuelve a contar desde cero. Nunca se borra lo mostrado a
+  // mitad de partido: si el primer doble que sale es el 4, su letrero no
+  // puede repetirse aunque otro letrero lo interrumpa.
+  const jokeSeqs = {
+    think: m.thinkSeq || 0, drill: m.drillSeq || 0, bota: m.botaSeq || 0,
+    blanco: m.blancoSeq || 0, pulla: m.pullaSeq || 0, dulce: m.dulceSeq || 0,
+    tribi: m.tribiSeq || 0, cuarto: m.cuartoSeq || 0, comer: m.comerSeq || 0,
+    loco: m.locoSeq || 0, siete: m.sieteSeq || 0, ocho: m.ochoSeq || 0, nueve: m.nueveSeq || 0,
+  };
+  Object.keys(jokeSeqs).forEach((k) => { if (jokeSeqs[k] < (shownJokes[k] || 0)) shownJokes[k] = 0; });
   if (m.passingSeat !== null && m.passingSeat !== undefined) {
     const isMe = mine && m.passingSeat === mine.seat;
     // Broma de Renier: al tercer pase seguido sale «¿Qué cogiste, números o letras?»
@@ -682,7 +693,7 @@ function renderTable() {
       sign.classList.remove('hidden');
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
     }
-  } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined) {
+  } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || sign.dataset.seat === 'think-' + (m.thinkSeq || 0))) {
     // Bromas de Renier: quien piensa demasiado oye una de cuatro
     // frases que rotan en el partido para no repetirse.
     const thinkTxt = {
@@ -694,13 +705,22 @@ function renderTable() {
     const isMe = mine && m.thinkJokeSeat === mine.seat;
     sign.textContent = isMe ? '😂 ' + thinkTxt : '😂 ' + seatName(m.thinkJokeSeat) + ': ' + thinkTxt;
     sign.classList.add('joke');
-    const thinkKey = 'think-' + m.thinkJokeSeat + '-' + m.thinkLevel;
-    if (sign.dataset.seat !== thinkKey || sign.classList.contains('hidden')) {
+    // Con número de secuencia (servidor nuevo) cada frase se anuncia una
+    // sola vez; sin número (servidor anterior) se usa la clave clásica.
+    const thinkSeq = m.thinkSeq || 0;
+    const thinkKey = thinkSeq ? 'think-' + thinkSeq : 'think-' + m.thinkJokeSeat + '-' + m.thinkLevel;
+    const thinkNew = thinkSeq
+      ? (sign.dataset.seat !== thinkKey && thinkSeq > (shownJokes.think || 0))
+      : (sign.dataset.seat !== thinkKey || sign.classList.contains('hidden'));
+    if (thinkNew) {
+      if (thinkSeq) shownJokes.think = thinkSeq;
       sign.dataset.seat = thinkKey;
       sign.classList.remove('hidden');
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+    } else if (sign.dataset.seat === thinkKey) {
+      sign.classList.remove('hidden');
     }
-  } else if (m.nueveSeat !== null && m.nueveSeat !== undefined) {
+  } else if (m.nueveSeat !== null && m.nueveSeat !== undefined && ((m.nueveSeq || 0) > (shownJokes.nueve || 0) || sign.dataset.seat === 'nueve-' + (m.nueveSeq || 0))) {
     // Broma de Renier: el doble 9 tiene siete nombres que rotan.
     const nueveTxt = {
       pesa9: '¡La que menos pesa!',
@@ -723,7 +743,7 @@ function renderTable() {
     } else if (sign.dataset.seat === nueveKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.ochoSeat !== null && m.ochoSeat !== undefined) {
+  } else if (m.ochoSeat !== null && m.ochoSeat !== undefined && ((m.ochoSeq || 0) > (shownJokes.ocho || 0) || sign.dataset.seat === 'ocho-' + (m.ochoSeq || 0))) {
     // Broma de Renier: el doble 8 tiene tres nombres que rotan.
     const ochoTxt = {
       ochoa: '¡Ochoa Mendieta!',
@@ -742,7 +762,7 @@ function renderTable() {
     } else if (sign.dataset.seat === ochoKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.sieteSeat !== null && m.sieteSeat !== undefined) {
+  } else if (m.sieteSeat !== null && m.sieteSeat !== undefined && ((m.sieteSeq || 0) > (shownJokes.siete || 0) || sign.dataset.seat === 'siete-' + (m.sieteSeq || 0))) {
     // Broma de Renier: el doble 7 tiene cuatro nombres que rotan.
     const sieteTxt = {
       septiembre: '¡Septiembre, el mes de las calabazas!',
@@ -762,7 +782,7 @@ function renderTable() {
     } else if (sign.dataset.seat === sieteKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.locoSeat !== null && m.locoSeat !== undefined) {
+  } else if (m.locoSeat !== null && m.locoSeat !== undefined && ((m.locoSeq || 0) > (shownJokes.loco || 0) || sign.dataset.seat === 'loco-' + (m.locoSeq || 0))) {
     // Broma de Renier: el doble 6 tiene cinco nombres que rotan.
     const locoTxt = {
       loco: '¡Se hizo el loco!',
@@ -783,7 +803,7 @@ function renderTable() {
     } else if (sign.dataset.seat === locoKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.comerSeat !== null && m.comerSeat !== undefined) {
+  } else if (m.comerSeat !== null && m.comerSeat !== undefined && ((m.comerSeq || 0) > (shownJokes.comer || 0) || sign.dataset.seat === 'comer-' + (m.comerSeq || 0))) {
     // Broma de Renier: el doble 5 tiene cinco nombres que rotan.
     const comerTxt = {
       comer: '¡Sin comer no se puede vivir!',
@@ -804,7 +824,7 @@ function renderTable() {
     } else if (sign.dataset.seat === comerKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.cuartoSeat !== null && m.cuartoSeat !== undefined) {
+  } else if (m.cuartoSeat !== null && m.cuartoSeat !== undefined && ((m.cuartoSeq || 0) > (shownJokes.cuarto || 0) || sign.dataset.seat === 'cuarto-' + (m.cuartoSeq || 0))) {
     // Broma de Renier: el doble 4 tiene seis nombres que rotan.
     const cuartoTxt = {
       tula: '¡El cuarto de Tula!',
@@ -826,7 +846,7 @@ function renderTable() {
     } else if (sign.dataset.seat === cuartoKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.tribiSeat !== null && m.tribiSeat !== undefined) {
+  } else if (m.tribiSeat !== null && m.tribiSeat !== undefined && ((m.tribiSeq || 0) > (shownJokes.tribi || 0) || sign.dataset.seat === 'tribi-' + (m.tribiSeq || 0))) {
     // Broma de Renier: el doble 3 tiene siete nombres que rotan.
     const tribiTxt = {
       tribilin: '¡Tribilín Candela!',
@@ -849,7 +869,7 @@ function renderTable() {
     } else if (sign.dataset.seat === tribiKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.dulceSeat !== null && m.dulceSeat !== undefined) {
+  } else if (m.dulceSeat !== null && m.dulceSeat !== undefined && ((m.dulceSeq || 0) > (shownJokes.dulce || 0) || sign.dataset.seat === 'dulce-' + (m.dulceSeq || 0))) {
     // Broma de Renier: el doble 2 tiene cuatro nombres que rotan.
     const dulceTxt = {
       dulce: '¡El dulce pa\' los muchachos!',
@@ -869,7 +889,7 @@ function renderTable() {
     } else if (sign.dataset.seat === dulceKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.pullaSeat !== null && m.pullaSeat !== undefined) {
+  } else if (m.pullaSeat !== null && m.pullaSeat !== undefined && ((m.pullaSeq || 0) > (shownJokes.pulla || 0) || sign.dataset.seat === 'pulla-' + (m.pullaSeq || 0))) {
     // Broma de Renier: el doble 1 tiene cuatro nombres que rotan.
     const pullaTxt = {
       lunar: '¡El lunar de Lola!',
@@ -889,7 +909,7 @@ function renderTable() {
     } else if (sign.dataset.seat === pullaKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.blancoSeat !== null && m.blancoSeat !== undefined) {
+  } else if (m.blancoSeat !== null && m.blancoSeat !== undefined && ((m.blancoSeq || 0) > (shownJokes.blanco || 0) || sign.dataset.seat === 'blanco-' + (m.blancoSeq || 0))) {
     // Broma de Renier: el doble blanco tiene cuatro nombres que rotan.
     const blancoTxt = {
       blanquizal: '¡Blanquizal de Jaruco!',
@@ -909,7 +929,7 @@ function renderTable() {
     } else if (sign.dataset.seat === blancoKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.botaSeat !== null && m.botaSeat !== undefined) {
+  } else if (m.botaSeat !== null && m.botaSeat !== undefined && ((m.botaSeq || 0) > (shownJokes.bota || 0) || sign.dataset.seat === 'bota-' + (m.botaSeq || 0))) {
     // Broma de Renier: siempre tirar fichas altas sin mirar es ser un bota gorda.
     const isMeB = mine && m.botaSeat === mine.seat;
     sign.textContent = isMeB ? '😂 ¡Tremendo bota gorda!' : '😂 ' + seatName(m.botaSeat) + ', ¡tremendo bota gorda!';
@@ -923,7 +943,7 @@ function renderTable() {
     } else if (sign.dataset.seat === botaKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.drillSeat !== null && m.drillSeat !== undefined) {
+  } else if (m.drillSeat !== null && m.drillSeat !== undefined && ((m.drillSeq || 0) > (shownJokes.drill || 0) || sign.dataset.seat === 'drill-' + (m.drillSeq || 0))) {
     // Broma de Renier: 6 turnos seguidos jugando sin pasarse, con tres
     // frases que rotan: el taladro, la lata de pintura y la botica.
     const drillTxt = m.drillLevel === 'pintura' ? '¿Tienes una lata de pintura y un pincel?'
