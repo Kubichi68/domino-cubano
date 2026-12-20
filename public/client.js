@@ -882,9 +882,11 @@ function renderTable() {
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
     }
   } else if (m.drillSeat !== null && m.drillSeat !== undefined) {
-    // Broma de Renier: 6 turnos seguidos jugando sin pasarse, con dos
-    // frases que rotan: el taladro y la lata de pintura con su pincel.
-    const drillTxt = m.drillLevel === 'pintura' ? '¿Tienes una lata de pintura y un pincel?' : '¿Tienes un taladro o qué?';
+    // Broma de Renier: 6 turnos seguidos jugando sin pasarse, con tres
+    // frases que rotan: el taladro, la lata de pintura y la botica.
+    const drillTxt = m.drillLevel === 'pintura' ? '¿Tienes una lata de pintura y un pincel?'
+      : m.drillLevel === 'botica' ? '¡Llevas de todo como en botica!'
+      : '¿Tienes un taladro o qué?';
     const isMe = mine && m.drillSeat === mine.seat;
     sign.textContent = isMe ? '😂 ' + drillTxt : '😂 ' + seatName(m.drillSeat) + ', ' + drillTxt.charAt(1).toLowerCase() + drillTxt.slice(2);
     sign.classList.add('joke');
