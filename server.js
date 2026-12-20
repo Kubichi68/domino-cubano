@@ -92,6 +92,8 @@ function publicState(room, forPlayer) {
       saleTu: m.saleTu, swapOffer: m.swapOffer, timerEnds: m.timerEnds || null,
       result: m.result || null, forcedTile: m.forcedTile || null,
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
+      jokeSeat: m.jokeSeat !== undefined ? m.jokeSeat : null,
+      thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
       passCounts: m.passCounts ? m.passCounts.slice() : [],
       // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento),
       // dónde quedó cada ficha al lavarlas (scatter) y MI cola de apartadas.
@@ -134,6 +136,12 @@ function startMatch(room) {
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
     deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null, scatter: [], pickQueues: [],
     passingSeat: null, passTimer: null, passCounts: Array(n).fill(0), handPasses: 0,
+    // Broma de mesa de Renier: al tercer pase seguido del mismo jugador
+    // sale el letrero «¿Qué cogiste, números o letras?».
+    passStreak: Array(n).fill(0), jokeSeat: null,
+    // Broma de Renier: si alguien piensa demasiado en su turno (20 s),
+    // sale «Juega, que esto no es ajedrez».
+    thinkJokeSeat: null, thinkTimer: null,
     // Revancha: sale el ganador del partido anterior (en parejas, quien
     // ganó la última mano de la pareja ganadora). En el primer partido de
     // la sala no hay ganador anterior y manda el doble más alto.
@@ -153,7 +161,7 @@ function startMatch(room) {
 function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = seatCountFor(room.settings.mode);
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
   m.deck = G.shuffle(G.buildSet());
   m.scatter = G.makeScatter(55);
   m.pickQueues = Array.from({ length: n }, () => []);
@@ -164,6 +172,7 @@ function startPicking(room, leaderSeat) {
   m.pendingLeader = leaderSeat;
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
+  m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.thinkJokeSeat = null;
   m.pickTurn = 0;
   // Dar agua: 1,3 s de remolino en el cliente antes de poder elegir.
   m.pickAnimUntil = Date.now() + 1300;
@@ -340,7 +349,8 @@ function playableMoves(room, seat) {
 function scheduleTurn(room) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
+  m.thinkJokeSeat = null;
   const p = playerAtSeat(room, m.turn);
   if (!p) return;
   // Sin ficha que case no se espera a nadie: pase directo con su toc toc.
@@ -350,6 +360,15 @@ function scheduleTurn(room) {
     m.timer = setTimeout(() => { autoMove(room); }, 30000);
   } else m.timerEnds = null;
   if (p.bot) m.botTimer = setTimeout(() => botTurn(room), 900 + Math.random() * 700);
+  else {
+    // Broma de Renier: a los 20 s pensando sale «Juega, que esto no es ajedrez».
+    const thinkingSeat = m.turn;
+    m.thinkTimer = setTimeout(() => {
+      if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
+      m.thinkJokeSeat = thinkingSeat;
+      pushState(room);
+    }, 20000);
+  }
   pushState(room);
 }
 
@@ -361,17 +380,22 @@ function autoPass(room, seat) {
   if (playableMoves(room, seat).length > 0) return false;
   m.passingSeat = seat;
   m.passCounts[seat]++; m.handPasses++;
-  m.lastEvent = { type: 'pass', seat, auto: true };
+  // Broma de Renier: tercer pase seguido del mismo jugador → letrero
+  // «¿Qué cogiste, números o letras?» y pausa un poco más larga para leerlo.
+  m.passStreak[seat] = (m.passStreak[seat] || 0) + 1;
+  const joke = m.passStreak[seat] >= 3;
+  if (joke) { m.jokeSeat = seat; m.passStreak[seat] = 0; }
+  m.lastEvent = { type: 'pass', seat, auto: true, joke };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
   m.passTimer = setTimeout(() => {
-    m.passingSeat = null;
+    m.passingSeat = null; m.jokeSeat = null;
     if (!rooms.has(room.code) || room.phase !== 'playing') return;
     if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
     m.turn = (seat + 1) % seatCountFor(room.settings.mode);
     pushState(room);
     scheduleTurn(room);
-  }, 1200); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
+  }, joke ? 2600 : 1200); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
   return true;
 }
 
@@ -401,6 +425,8 @@ function playTile(room, seat, idx, end, auto = false) {
   const res = G.applyMove(m.chain, m.ends, tile, end || 'L');
   if (!res) return false;
   hand.splice(idx, 1);
+  if (m.passStreak) m.passStreak[seat] = 0; // jugar corta la racha de pases
+  clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
   m.chain = res.chain; m.ends = res.ends; m.forcedTile = null;
   m.swapOffer = [];
   m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
@@ -426,8 +452,8 @@ function passTurn(room, seat, auto = false) {
 
 function endHand(room, outcome) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer);
-  m.passingSeat = null;
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.thinkTimer);
+  m.passingSeat = null; m.thinkJokeSeat = null;
   const mode = room.settings.mode;
   let scored;
   if (outcome.dominoSeat !== undefined) {
