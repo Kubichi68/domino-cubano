@@ -681,11 +681,18 @@ function renderTable() {
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
     }
   } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined) {
-    // Broma de Renier: quien piensa demasiado oye «Juega, que esto no es ajedrez».
+    // Bromas de Renier: quien piensa demasiado oye una de cuatro
+    // frases que rotan en el partido para no repetirse.
+    const thinkTxt = {
+      ajedrez: 'Juega, que esto no es ajedrez',
+      marti: 'No pienses tanto, que el único que pensó fue Martí y lo mataron en Dos Ríos',
+      manana: 'Piensas como si no hubiera un mañana',
+      yaquelin: 'Juega ya, ¿hasta cuándo son los 15 de Yaquelin?',
+    }[m.thinkLevel] || 'Juega, que esto no es ajedrez';
     const isMe = mine && m.thinkJokeSeat === mine.seat;
-    sign.textContent = isMe ? '😂 Juega, que esto no es ajedrez' : '😂 ' + seatName(m.thinkJokeSeat) + ', juega, que esto no es ajedrez';
+    sign.textContent = isMe ? '😂 ' + thinkTxt : '😂 ' + seatName(m.thinkJokeSeat) + ': ' + thinkTxt;
     sign.classList.add('joke');
-    const thinkKey = 'think-' + m.thinkJokeSeat;
+    const thinkKey = 'think-' + m.thinkJokeSeat + '-' + m.thinkLevel;
     if (sign.dataset.seat !== thinkKey || sign.classList.contains('hidden')) {
       sign.dataset.seat = thinkKey;
       sign.classList.remove('hidden');
