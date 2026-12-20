@@ -642,9 +642,26 @@ function renderTable() {
   const sign = $('passSign');
   if (m.passingSeat !== null && m.passingSeat !== undefined) {
     const isMe = mine && m.passingSeat === mine.seat;
-    sign.textContent = isMe ? '¡Me paso!' : '¡Me paso! — ' + seatName(m.passingSeat);
-    if (sign.dataset.seat !== String(m.passingSeat) || sign.classList.contains('hidden')) {
-      sign.dataset.seat = String(m.passingSeat);
+    // Broma de Renier: al tercer pase seguido sale «¿Qué cogiste, números o letras?»
+    const joke = m.jokeSeat !== null && m.jokeSeat !== undefined && m.jokeSeat === m.passingSeat;
+    sign.textContent = joke
+      ? (isMe ? '😂 ¿Qué cogiste, números o letras?' : '😂 ' + seatName(m.passingSeat) + ', ¿qué cogiste, números o letras?')
+      : (isMe ? '¡Me paso!' : '¡Me paso! — ' + seatName(m.passingSeat));
+    sign.classList.toggle('joke', !!joke);
+    const signKey = String(m.passingSeat) + (joke ? '-joke' : '');
+    if (sign.dataset.seat !== signKey || sign.classList.contains('hidden')) {
+      sign.dataset.seat = signKey;
+      sign.classList.remove('hidden');
+      sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
+    }
+  } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined) {
+    // Broma de Renier: quien piensa demasiado oye «Juega, que esto no es ajedrez».
+    const isMe = mine && m.thinkJokeSeat === mine.seat;
+    sign.textContent = isMe ? '😂 Juega, que esto no es ajedrez' : '😂 ' + seatName(m.thinkJokeSeat) + ', juega, que esto no es ajedrez';
+    sign.classList.add('joke');
+    const thinkKey = 'think-' + m.thinkJokeSeat;
+    if (sign.dataset.seat !== thinkKey || sign.classList.contains('hidden')) {
+      sign.dataset.seat = thinkKey;
       sign.classList.remove('hidden');
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
     }
