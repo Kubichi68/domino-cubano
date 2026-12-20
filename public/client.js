@@ -568,10 +568,32 @@ function pickTurnText(m, mine) {
   const info = myPickInfo(m, mine);
   if (!info) return 'Dando agua… turno de ' + seatName(m.pick.turn) + ' · ' + counts;
   const apartadas = info.queued.length ? ' · ' + info.queued.length + ' apartadas' : '';
-  if (info.myTurn) return '¡A dar agua! Tu turno de elegir: toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ') · ' + counts;
-  return 'Dando agua… turno de ' + seatName(m.pick.turn) + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
+  if (info.myTurn) {
+    // Si te tardas, el sistema completa tus fichas: contador a la vista.
+    let aviso = '';
+    if (m.pick.autoAt) {
+      const secs = Math.max(0, Math.ceil((m.pick.autoAt - Date.now()) / 1000));
+      aviso = ' · ⏱ el sistema coge por ti en ' + secs + ' s';
+    }
+    return '¡A dar agua! Tu turno de elegir: toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ')' + aviso + ' · ' + counts;
+  }
+  // Si quien tiene el turno se tarda, la mesa entera ve cuándo el
+  // sistema coge por él, para que nadie se pregunte de dónde salió la ficha.
+  let avisoOtro = '';
+  if (m.pick.autoAt) {
+    const secsOtro = Math.max(0, Math.ceil((m.pick.autoAt - Date.now()) / 1000));
+    avisoOtro = ' · ⏱ el sistema coge por ' + seatName(m.pick.turn) + ' en ' + secsOtro + ' s';
+  }
+  return 'Dando agua… turno de ' + seatName(m.pick.turn) + avisoOtro + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
 }
 setupPickSwipe();
+// Contador de la elección: refresca el texto cada medio segundo para
+// que se vean bajar los segundos antes de que el sistema coja por ti.
+setInterval(() => {
+  if (state && state.phase === 'picking' && state.match && state.match.pick) {
+    $('turnInfo').textContent = pickTurnText(state.match, me());
+  }
+}, 500);
 window.addEventListener('resize', () => {
   if (state && state.phase === 'picking' && state.match && state.match.pick) renderPick(state.match, me());
 });
@@ -860,11 +882,13 @@ function renderTable() {
       sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');
     }
   } else if (m.drillSeat !== null && m.drillSeat !== undefined) {
-    // Broma de Renier: 4 turnos seguidos jugando sin pasarse es tener un taladro.
+    // Broma de Renier: 6 turnos seguidos jugando sin pasarse, con dos
+    // frases que rotan: el taladro y la lata de pintura con su pincel.
+    const drillTxt = m.drillLevel === 'pintura' ? '¿Tienes una lata de pintura y un pincel?' : '¿Tienes un taladro o qué?';
     const isMe = mine && m.drillSeat === mine.seat;
-    sign.textContent = isMe ? '😂 ¿Tienes un taladro o qué?' : '😂 ' + seatName(m.drillSeat) + ', ¿tienes un taladro o qué?';
+    sign.textContent = isMe ? '😂 ' + drillTxt : '😂 ' + seatName(m.drillSeat) + ', ' + drillTxt.charAt(1).toLowerCase() + drillTxt.slice(2);
     sign.classList.add('joke');
-    const drillKey = 'drill-' + m.drillSeat + '-' + (m.chain ? m.chain.length : 0);
+    const drillKey = 'drill-' + m.drillSeat + '-' + m.drillLevel + '-' + (m.chain ? m.chain.length : 0);
     if (sign.dataset.seat !== drillKey || sign.classList.contains('hidden')) {
       sign.dataset.seat = drillKey;
       sign.classList.remove('hidden');
@@ -1285,13 +1309,16 @@ function playSound(kind) {
   } catch (e) { /* sin audio */ }
 }
 
-// ---------- Música de sala: salsa/son sintetizada, sin derechos ----------
-// Bucle original de 2 compases a 96 bpm, todo generado con WebAudio:
-// clave 3-2, maracas, cáscara de timbal ligera, bajo tumbao y montuno de
-// piano suave. Suena bajito de fondo mientras se configura la mesa
-// (pantalla inicial y sala); al empezar la partida se apaga para no
-// distraer ni tapar el toc toc, y vuelve a la sala al terminar.
-const MUSIC_BPM = 96;
+// ---------- Música de sala: timba cubana sintetizada, sin derechos ----------
+// Bucle original de 2 compases a 122 bpm, todo generado con WebAudio:
+// clave 3-2, bombo y caja de timba, campana, conga (slap y tonos
+// abiertos), cáscara de timbal, maracas, bajo tumbao y montuno de
+// piano agresivo; el segundo compás entra en «presión» con el bombo
+// marcando los tiempos. Renier eligió timba cubana (2026-12-20).
+// Suena de fondo mientras se configura la mesa (pantalla inicial y
+// sala); al empezar la partida se apaga para no distraer ni tapar
+// el toc toc, y vuelve a la sala al terminar.
+const MUSIC_BPM = 122;
 const MUSIC_STEP_DUR = 60 / MUSIC_BPM / 2; // una corchea
 const MUSIC_STEPS = 16; // 2 compases de 8 corcheas
 const MUSIC_CHORDS = [
@@ -1300,6 +1327,15 @@ const MUSIC_CHORDS = [
 ];
 const MUSIC_CLAVE = [0, 3, 6, 10, 12]; // clave de son 3-2
 const MUSIC_CASCARA = [0, 2, 3, 5, 6, 8, 10, 11, 13, 14];
+// Campana: el patrón que manda en el coro, con su acento en el 4&.
+const MUSIC_CAMPANA = [0, 2, 4, 6, 7, 8, 10, 12, 14, 15];
+// Conga: slap en el 2 y el 4, tonos abiertos en el tumbao.
+const MUSIC_CONGA_SLAP = [2, 6, 10, 14];
+const MUSIC_CONGA_OPEN = [3, 7, 11, 15];
+// Timba: bombo en el 1 y el 3 del primer compás; en el segundo
+// («presión») marca los cuatro tiempos y la caja repica en el 2 y 4.
+const MUSIC_BOMBO = [0, 4, 8, 10, 12, 14];
+const MUSIC_CAJA = [4, 12];
 const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
 const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
@@ -1313,22 +1349,41 @@ function musicBassOn(ctx, dest, freq, t) {
 function musicScheduleStep(ctx, dest, step, t) {
   const bar = Math.floor(step / 8), pos = step % 8;
   const ch = MUSIC_CHORDS[bar], next = MUSIC_CHORDS[(bar + 1) % 2];
-  // Maracas: corcheas suaves, acento en los tiempos.
-  noiseOn(ctx, dest, t, 0.045, 6500, pos % 2 === 0 ? 0.075 : 0.045);
-  // Clave 3-2: golpe de madera.
-  if (MUSIC_CLAVE.includes(step)) { noiseOn(ctx, dest, t, 0.05, 2400, 0.26); toneOn(ctx, dest, 880, t, 0.05, 'triangle', 0.10); }
-  // Cáscara de timbal ligera y tono abierto al final del compás.
-  if (MUSIC_CASCARA.includes(step)) noiseOn(ctx, dest, t, 0.04, 1700, 0.11);
-  if (pos === 6) toneOn(ctx, dest, 392, t, 0.16, 'sine', 0.09);
-  // Bajo tumbao: el 2& (pos 3), el 4 con la quinta (pos 6) y la
-  // anticipación de la armonía siguiente en el 4& (pos 7).
+  // Maracas: corcheas con acento en los tiempos.
+  noiseOn(ctx, dest, t, 0.045, 6500, pos % 2 === 0 ? 0.10 : 0.06);
+  // Güiro: raspado en los tiempos 1 y 3, con su coletilla.
+  if (pos === 0 || pos === 4) { noiseOn(ctx, dest, t, 0.09, 4200, 0.07); noiseOn(ctx, dest, t + 0.05, 0.05, 4200, 0.045); }
+  // Clave 3-2: golpe de madera con cuerpo.
+  if (MUSIC_CLAVE.includes(step)) { noiseOn(ctx, dest, t, 0.05, 2400, 0.32); toneOn(ctx, dest, 880, t, 0.05, 'triangle', 0.13); }
+  // Bombo de timba: golpe grave que empuja; en el segundo compás
+  // («presión») marca los cuatro tiempos.
+  if (MUSIC_BOMBO.includes(step)) { toneOn(ctx, dest, 58, t, 0.22, 'sine', 0.5); toneOn(ctx, dest, 116, t, 0.08, 'sine', 0.18); }
+  // Caja: repique seco en el 2 y el 4.
+  if (MUSIC_CAJA.includes(step)) { noiseOn(ctx, dest, t, 0.07, 1900, 0.22); toneOn(ctx, dest, 210, t, 0.05, 'triangle', 0.08); }
+  // Campana: metal brillante marcando el patrón del coro.
+  if (MUSIC_CAMPANA.includes(step)) { toneOn(ctx, dest, 1568, t, 0.09, 'square', 0.055); toneOn(ctx, dest, 2093, t, 0.05, 'square', 0.03); }
+  // Conga: slap seco y tonos abiertos que empujan el tumbao.
+  if (MUSIC_CONGA_SLAP.includes(step)) { noiseOn(ctx, dest, t, 0.05, 900, 0.20); toneOn(ctx, dest, 240, t, 0.06, 'sine', 0.10); }
+  if (MUSIC_CONGA_OPEN.includes(step)) toneOn(ctx, dest, 196, t, 0.14, 'sine', 0.16);
+  // Cáscara de timbal y abanico al cerrar el segundo compás.
+  if (MUSIC_CASCARA.includes(step)) noiseOn(ctx, dest, t, 0.04, 1700, 0.13);
+  if (pos === 6) toneOn(ctx, dest, 392, t, 0.16, 'sine', 0.10);
+  if (step === 15) { noiseOn(ctx, dest, t, 0.06, 1700, 0.16); noiseOn(ctx, dest, t + 0.07, 0.06, 1700, 0.13); }
+  // Bajo tumbao timbero: el 2& (pos 3), el 4 con la quinta (pos 6),
+  // la anticipación en el 4& (pos 7) y un empuje extra en el 1& de
+  // la presión.
   if (pos === 3) musicBassOn(ctx, dest, ch.root, t);
   if (pos === 6) musicBassOn(ctx, dest, ch.fifth, t);
   if (pos === 7) musicBassOn(ctx, dest, next.root, t);
-  // Montuno de piano suave (guajeo), con la octava en el tiempo 3.
+  if (step === 9) musicBassOn(ctx, dest, ch.root, t);
+  // Montuno de piano timbero: agresivo, con la octava arriba,
+  // acentos en las contras y un repique a contratiempo en la presión.
+  const sincopa = (pos === 1 || pos === 3 || pos === 7) ? 1.4 : 1;
   const note = ch.tones[MUSIC_MONTO[pos]] * (pos === 4 ? 2 : 1);
-  toneOn(ctx, dest, note, t, 0.20, 'triangle', 0.10);
-  if (pos === 0 || pos === 4) toneOn(ctx, dest, ch.tones[0] / 2, t, 0.24, 'sine', 0.05);
+  toneOn(ctx, dest, note, t, 0.18, 'triangle', 0.12 * sincopa);
+  toneOn(ctx, dest, note * 2, t, 0.08, 'triangle', 0.04 * sincopa);
+  if (pos === 0 || pos === 4) toneOn(ctx, dest, ch.tones[0] / 2, t, 0.24, 'sine', 0.06);
+  if (bar === 1 && (pos === 2 || pos === 5)) toneOn(ctx, dest, note * 1.5, t + MUSIC_STEP_DUR / 2, 0.08, 'triangle', 0.07);
 }
 function musicBus() {
   const ctx = ac();
@@ -1351,7 +1406,7 @@ function updateMusic() {
       MUSIC.step = 0; MUSIC.nextTime = now + 0.08;
       bus.gain.cancelScheduledValues(now);
       bus.gain.setValueAtTime(bus.gain.value, now);
-      bus.gain.linearRampToValueAtTime(0.55, now + 1.2); // entra suave
+      bus.gain.linearRampToValueAtTime(0.72, now + 1.2); // entra suave, un pelín más alto
       MUSIC.timer = setInterval(() => {
         while (MUSIC.nextTime < ctx.currentTime + 0.35) {
           musicScheduleStep(ctx, bus, MUSIC.step % MUSIC_STEPS, MUSIC.nextTime);
