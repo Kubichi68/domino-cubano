@@ -95,6 +95,7 @@ function publicState(room, forPlayer) {
       jokeSeat: m.jokeSeat !== undefined ? m.jokeSeat : null,
       thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
       thinkLevel: m.thinkLevel || null,
+      thinkSeq: m.thinkCount || 0,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
