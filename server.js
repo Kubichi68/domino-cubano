@@ -96,6 +96,7 @@ function publicState(room, forPlayer) {
       thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
+      drillLevel: m.drillLevel || null,
       botaSeat: m.botaSeat !== undefined ? m.botaSeat : null,
       blancoSeat: m.blancoSeat !== undefined ? m.blancoSeat : null,
       blancoLevel: m.blancoLevel || null,
@@ -124,6 +125,9 @@ function publicState(room, forPlayer) {
       // colas de los demás jugadores.
       pick: room.phase === 'picking' ? {
         taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: 10,
+        // Si quien elige se tarda, el sistema coge por él: instante en
+        // que cogerá la siguiente ficha (para el contador en pantalla).
+        autoAt: m.pickAutoAt || null,
         scatter: m.scatter,
         yourQueue: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.pickQueues[forPlayer.seat] || []).slice() : [],
       } : null,
@@ -174,7 +178,7 @@ function startMatch(room) {
     playaCount: [0, 0, 0, 0],
     // Broma de Renier: quien juega 4 turnos seguidos sin pasarse tiene
     // un taladro: «¿Tienes un taladro o qué?».
-    playStreak: [0, 0, 0, 0], drillSeat: null, drillTimer: null,
+    playStreak: [0, 0, 0, 0], drillSeat: null, drillTimer: null, drillCount: 0, drillLevel: null,
     // Broma de Renier: quien siempre tira fichas altas pudiendo tirar
     // más bajas es un «bota gorda».
     botaCount: [0, 0, 0, 0], botaUsed: [false, false, false, false], botaSeat: null, botaTimer: null,
@@ -247,7 +251,7 @@ function startPicking(room, leaderSeat) {
   m.passingSeat = null; m.handPasses = 0;
   m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.thinkJokeSeat = null;
   m.lastPlayBySeat = [null, null, null, null]; m.enemyJoke = null; m.enemyJokeUsed = [false, false, false, false];
-  m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; clearTimeout(m.drillTimer);
+  m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; m.drillLevel = null; clearTimeout(m.drillTimer);
   m.botaCount = [0, 0, 0, 0]; m.botaUsed = [false, false, false, false]; m.botaSeat = null; clearTimeout(m.botaTimer);
   m.blancoSeat = null; m.blancoLevel = null; clearTimeout(m.blancoTimer);
   m.pullaSeat = null; m.pullaLevel = null; clearTimeout(m.pullaTimer);
@@ -260,6 +264,9 @@ function startPicking(room, leaderSeat) {
   m.ochoSeat = null; m.ochoLevel = null; clearTimeout(m.ochoTimer);
   m.nueveSeat = null; m.nueveLevel = null; clearTimeout(m.nueveTimer);
   m.pickTurn = 0;
+  // La tardanza se cuenta por jugador: quien se tarda pasa a recibir
+  // fichas cada 4 s, pero a los demás les siguen contando sus 20 s.
+  m.pickStalled = {}; m.pickAutoAt = null;
   // Dar agua: 1,3 s de remolino en el cliente antes de poder elegir.
   m.pickAnimUntil = Date.now() + 1300;
   room.phase = 'picking';
@@ -283,8 +290,31 @@ function schedulePick(room) {
   // coge la primera libre de su cola, con una pausa breve para que se vea.
   pruneQueue(room, m.pickTurn);
   if ((m.pickQueues[m.pickTurn] || []).length) {
+    m.pickAutoAt = null;
     m.pickTimer = setTimeout(() => pickQueued(room, m.pickTurn), waitAnim + 320);
+    return;
   }
+  // Petición de Renier: si alguien se tarda en coger sus fichas, el
+  // sistema las completa por él. 20 s sin coger en su turno y el sistema
+  // coge una ficha libre al azar; si ese mismo jugador sigue sin coger,
+  // las siguientes le llegan cada 4 s hasta completar su mano. La
+  // tardanza es por jugador: que uno se tarde no le acorta la espera a
+  // los demás. Coger a mano (o apartar con el dedo) reinicia su espera.
+  const idleWait = waitAnim + (m.pickStalled[m.pickTurn] ? 4000 : 20000);
+  m.pickAutoAt = Date.now() + idleWait;
+  const seat = m.pickTurn;
+  m.pickTimer = setTimeout(() => autoPick(room, seat), idleWait);
+}
+
+// El sistema coge una ficha libre al azar por quien se tardó eligiendo.
+function autoPick(room, seat) {
+  const m = room.match;
+  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return;
+  const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
+  if (!free.length) return;
+  m.pickStalled[seat] = true; // este jugador sigue tardando: las próximas le llegan cada 4 s
+  m.lastEvent = { type: 'autoPick', seat, count: m.hands[seat].length + 1 };
+  doPick(room, seat, free[Math.floor(Math.random() * free.length)]);
 }
 
 // Quita de la cola las fichas que ya no están libres.
@@ -330,6 +360,7 @@ function queuePicks(room, seat, indices) {
     if (valid.length >= remaining) break; // más de las permitidas: solo las primeras
   }
   if (!valid.length) { pushState(room); return false; }
+  m.pickStalled[seat] = false; // este jugador está eligiendo: se reinicia su espera del sistema
   if (m.pickTurn === seat) {
     // Su turno: la primera entra ya; el resto queda apartado para sus
     // siguientes turnos.
@@ -358,6 +389,7 @@ function doPick(room, seat, idx) {
   if (!Number.isInteger(idx) || idx < 0 || idx >= 55 || m.taken[idx] !== null) return false;
   if (m.hands[seat].length >= 10) return false;
   clearTimeout(m.pickTimer);
+  m.pickAutoAt = null;
   m.taken[idx] = seat;
   // La ficha cogida sale de todas las colas de apartadas.
   m.pickQueues = m.pickQueues.map((q) => q.filter((x) => x !== idx));
@@ -535,14 +567,19 @@ function playTile(room, seat, idx, end, auto = false) {
   if (m.lastPlayBySeat) m.lastPlayBySeat[seat] = { endsBefore, endsAfter: res.ends ? res.ends.slice() : null };
   if (m.passStreak) m.passStreak[seat] = 0; // jugar corta la racha de pases
   clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
-  // Broma del taladro: 4 turnos seguidos jugando sin pasarse.
+  // Broma del taladro: 6 turnos seguidos jugando sin pasarse
+  // (Renier lo subió de 4 a 6 el 2026-12-20), con dos frases que
+  // rotan en el partido para no repetirse: el taladro y la lata de
+  // pintura con su pincel.
   if (m.playStreak) {
     m.playStreak[seat] = (m.playStreak[seat] || 0) + 1;
-    if (m.playStreak[seat] >= 4) {
+    if (m.playStreak[seat] >= 6) {
       m.playStreak[seat] = 0;
+      m.drillCount = (m.drillCount || 0) + 1;
+      m.drillLevel = m.drillCount % 2 === 1 ? 'taladro' : 'pintura';
       m.drillSeat = seat;
       clearTimeout(m.drillTimer);
-      m.drillTimer = setTimeout(() => { m.drillSeat = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+      m.drillTimer = setTimeout(() => { m.drillSeat = null; m.drillLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
     }
   }
   // Broma del bota gorda: tirar una ficha alta (12+) pudiendo tirar una
@@ -674,7 +711,7 @@ function passTurn(room, seat, auto = false) {
 function endHand(room, outcome) {
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
-  m.passingSeat = null; m.thinkJokeSeat = null; m.drillSeat = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
+  m.passingSeat = null; m.thinkJokeSeat = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
   const mode = room.settings.mode;
   let scored;
   if (outcome.dominoSeat !== undefined) {
