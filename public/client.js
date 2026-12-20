@@ -1019,7 +1019,16 @@ function playSound(kind) {
     }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
     if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
-    if (kind === 'taconeo') { [0, .14, .28, .42, .6, .78].forEach((dt, i) => noiseHit(t + dt, 0.06, i % 2 ? 1800 : 1200, 0.6)); }
+    if (kind === 'taconeo') {
+      // Zapato de Renier: «tantarstantan tan tan» — cuatro golpes rápidos,
+      // pausa, tan TAN final con redoble de cierre.
+      const golpe = (dt, f, vol, dur) => { tone(f, t + dt, dur || 0.16, 'sine', vol); noiseHit(t + dt, 0.07, 750, vol * 0.7); };
+      [0, .16, .32, .48].forEach((dt) => golpe(dt, 120, 0.55));
+      golpe(.85, 110, 0.6);
+      golpe(1.15, 85, 0.85, 0.32);
+      vibrar(70); setTimeout(() => vibrar(90), 1150);
+      for (let i = 0; i < 6; i++) golpe(1.5 + i * 0.09, 140, 0.22, 0.08); // redoble de cierre
+    }
     if (kind === 'victoria') {
       // Trompetas cubanas (fraseo son) + claves 3-2 + timbales + maracas.
       const notes = [523, 659, 784, 659, 880, 784, 1046, 880, 784, 659, 523];
