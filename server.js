@@ -12,6 +12,9 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 const PORT = process.env.PORT || 3000;
+// Versión del cliente: si una pestaña abierta tiene una versión anterior,
+// se recarga sola al recibir el estado para no jugar con código viejo.
+const BUILD = '2026-12-20-3';
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -80,7 +83,7 @@ function publicState(room, forPlayer) {
     isHost: p.id === room.hostId,
   }));
   const state = {
-    type: 'state', code: room.code, phase: room.phase, settings: room.settings,
+    type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings,
     players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
