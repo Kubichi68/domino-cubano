@@ -568,15 +568,15 @@ function playTile(room, seat, idx, end, auto = false) {
   if (m.passStreak) m.passStreak[seat] = 0; // jugar corta la racha de pases
   clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
   // Broma del taladro: 6 turnos seguidos jugando sin pasarse
-  // (Renier lo subió de 4 a 6 el 2026-12-20), con dos frases que
-  // rotan en el partido para no repetirse: el taladro y la lata de
-  // pintura con su pincel.
+  // (Renier lo subió de 4 a 6 el 2026-12-20), con tres frases que
+  // rotan en el partido para no repetirse: el taladro, la lata de
+  // pintura con su pincel y llevar de todo como en botica.
   if (m.playStreak) {
     m.playStreak[seat] = (m.playStreak[seat] || 0) + 1;
     if (m.playStreak[seat] >= 6) {
       m.playStreak[seat] = 0;
       m.drillCount = (m.drillCount || 0) + 1;
-      m.drillLevel = m.drillCount % 2 === 1 ? 'taladro' : 'pintura';
+      m.drillLevel = ['taladro', 'pintura', 'botica'][(m.drillCount - 1) % 3];
       m.drillSeat = seat;
       clearTimeout(m.drillTimer);
       m.drillTimer = setTimeout(() => { m.drillSeat = null; m.drillLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
