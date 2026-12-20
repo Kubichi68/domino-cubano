@@ -98,27 +98,39 @@ function publicState(room, forPlayer) {
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
+      drillSeq: m.drillCount || 0,
       botaSeat: m.botaSeat !== undefined ? m.botaSeat : null,
+      botaSeq: m.botaSeq || 0,
       blancoSeat: m.blancoSeat !== undefined ? m.blancoSeat : null,
       blancoLevel: m.blancoLevel || null,
+      blancoSeq: m.blancoCount || 0,
       pullaSeat: m.pullaSeat !== undefined ? m.pullaSeat : null,
       pullaLevel: m.pullaLevel || null,
+      pullaSeq: m.pullaCount || 0,
       dulceSeat: m.dulceSeat !== undefined ? m.dulceSeat : null,
       dulceLevel: m.dulceLevel || null,
+      dulceSeq: m.dulceCount || 0,
       tribiSeat: m.tribiSeat !== undefined ? m.tribiSeat : null,
       tribiLevel: m.tribiLevel || null,
+      tribiSeq: m.tribiCount || 0,
       cuartoSeat: m.cuartoSeat !== undefined ? m.cuartoSeat : null,
       cuartoLevel: m.cuartoLevel || null,
+      cuartoSeq: m.cuartoCount || 0,
       comerSeat: m.comerSeat !== undefined ? m.comerSeat : null,
       comerLevel: m.comerLevel || null,
+      comerSeq: m.comerCount || 0,
       locoSeat: m.locoSeat !== undefined ? m.locoSeat : null,
       locoLevel: m.locoLevel || null,
+      locoSeq: m.locoCount || 0,
       sieteSeat: m.sieteSeat !== undefined ? m.sieteSeat : null,
       sieteLevel: m.sieteLevel || null,
+      sieteSeq: m.sieteCount || 0,
       ochoSeat: m.ochoSeat !== undefined ? m.ochoSeat : null,
       ochoLevel: m.ochoLevel || null,
+      ochoSeq: m.ochoCount || 0,
       nueveSeat: m.nueveSeat !== undefined ? m.nueveSeat : null,
       nueveLevel: m.nueveLevel || null,
+      nueveSeq: m.nueveCount || 0,
       passCounts: m.passCounts ? m.passCounts.slice() : [],
       // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento),
       // dónde quedó cada ficha al lavarlas (scatter) y MI cola de apartadas.
@@ -593,6 +605,7 @@ function playTile(room, seat, idx, end, auto = false) {
     if (botaHigh) {
       m.botaCount[seat] = (m.botaCount[seat] || 0) + 1;
       if (m.botaCount[seat] >= 3) {
+        m.botaSeq = (m.botaSeq || 0) + 1;
         m.botaUsed[seat] = true;
         m.botaSeat = seat;
         clearTimeout(m.botaTimer);
