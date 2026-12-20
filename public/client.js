@@ -22,6 +22,7 @@ function capPlugin(n) { return ES_APP && window.Capacitor.Plugins ? window.Capac
 function vibrar(ms) { try { const H = capPlugin('Haptics'); if (H) H.vibrate({ duration: ms }); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ } }
 let eraMiTurno = false;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
+const CLIENT_BUILD = '2026-12-20-3';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -59,7 +60,16 @@ function connect() {
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'joined') { myId = msg.id; localStorage.setItem('dominoRoom', msg.code); }
-    if (msg.type === 'state') { state = msg; render(); updateMusic(); }
+    if (msg.type === 'state') {
+      // Si esta pestaña cargó una versión anterior del juego, se recarga
+      // sola una vez para jugar con el código nuevo.
+      if (msg.build && msg.build !== CLIENT_BUILD && !sessionStorage.getItem('build-' + msg.build)) {
+        sessionStorage.setItem('build-' + msg.build, '1');
+        location.reload();
+        return;
+      }
+      state = msg; render(); updateMusic();
+    }
     if (msg.type === 'error') { $('homeErr').textContent = msg.message; alert(msg.message); }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
