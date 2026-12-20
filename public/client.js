@@ -1021,13 +1021,14 @@ function playSound(kind) {
     if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
     if (kind === 'taconeo') {
       // Zapato de Renier: «tantarstantan tan tan» — cuatro golpes rápidos,
-      // pausa, tan TAN final con redoble de cierre.
-      const golpe = (dt, f, vol, dur) => { tone(f, t + dt, dur || 0.16, 'sine', vol); noiseHit(t + dt, 0.07, 750, vol * 0.7); };
-      [0, .16, .32, .48].forEach((dt) => golpe(dt, 120, 0.55));
-      golpe(.85, 110, 0.6);
-      golpe(1.15, 85, 0.85, 0.32);
-      vibrar(70); setTimeout(() => vibrar(90), 1150);
-      for (let i = 0; i < 6; i++) golpe(1.5 + i * 0.09, 140, 0.22, 0.08); // redoble de cierre
+      // pausa, tan TAN final con redoble de cierre. Ritmo acelerado ×0,78
+      // según su oído en la prueba de un toque (2026-12-20), y más alto.
+      const golpe = (dt, f, vol, dur) => { tone(f, t + dt, dur || 0.16, 'sine', vol); noiseHit(t + dt, 0.07, 750, vol * 0.85); };
+      [0, .125, .25, .375].forEach((dt) => golpe(dt, 120, 0.85));
+      golpe(.66, 110, 0.9);
+      golpe(.9, 85, 1.15, 0.32);
+      vibrar(70); setTimeout(() => vibrar(90), 900);
+      for (let i = 0; i < 6; i++) golpe(1.17 + i * 0.07, 140, 0.38, 0.08); // redoble de cierre
     }
     if (kind === 'victoria') {
       // Trompetas cubanas (fraseo son) + claves 3-2 + timbales + maracas.
