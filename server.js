@@ -14,7 +14,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-20-7';
+const BUILD = '2026-12-21-1';
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -38,6 +38,24 @@ function makeCode() {
 }
 
 function seatCountFor(mode) { return mode === '1v1' ? 2 : 4; }
+// Carga Tasajo (modalidad de Renier, 2026-12-21): 2 a 4 jugadores sin
+// completar la mesa, 4 fichas cada uno, salida discutida con una ficha
+// del resto, robar hasta llevar y, si se acaban las de la mesa, robarle
+// a ciegas al de la derecha. Sin tantos y sin celebración: el último pierde.
+function isTasajo(room) { return room.settings.mode === 'tasajo'; }
+function handTarget(room) { return isTasajo(room) ? 4 : 10; }
+function matchCount(room) { return room.match && room.match.n ? room.match.n : seatCountFor(room.settings.mode); }
+function tasajoActive(room, seat) { const m = room.match; return m && !m.exited.includes(seat); }
+function nextActiveSeat(room, from) {
+  const m = room.match; const n = matchCount(room);
+  for (let k = 1; k <= n; k++) { const s = (from + k) % n; if (!m.exited.includes(s)) return s; }
+  return from;
+}
+function tasajoStealVictim(room, seat) {
+  // Al que está debajo de él, a su derecha: el siguiente jugador activo.
+  const v = nextActiveSeat(room, seat);
+  return v === seat ? null : v;
+}
 
 function newRoom(host) {
   const room = {
@@ -47,6 +65,27 @@ function newRoom(host) {
   };
   rooms.set(room.code, room);
   return room;
+}
+
+function tasajoCountdownCheck(room) {
+  if (!isTasajo(room) || room.phase !== 'lobby') return;
+  const seated = seatedPlayers(room).filter((p) => !p.bot).length;
+  const ready = room.settings.fillBots && !room.settings.sinMaquinas ? seated >= 1 : seated >= 2;
+  if (!ready) {
+    if (room.tasajoStartAt) { room.tasajoStartAt = null; clearTimeout(room.tasajoTimer); pushState(room); }
+    return;
+  }
+  if (!room.tasajoStartAt) {
+    room.tasajoStartAt = Date.now() + 15000;
+    clearTimeout(room.tasajoTimer);
+    room.tasajoTimer = setTimeout(() => {
+      room.tasajoStartAt = null;
+      if (!rooms.has(room.code) || room.phase !== 'lobby') return;
+      const r = startMatch(room);
+      if (r.waiting) pushState(room);
+    }, 15000);
+    pushState(room);
+  }
 }
 
 function seatedPlayers(room) {
@@ -83,7 +122,7 @@ function publicState(room, forPlayer) {
     isHost: p.id === room.hostId,
   }));
   const state = {
-    type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings,
+    type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null,
     players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
@@ -141,15 +180,22 @@ function publicState(room, forPlayer) {
       // Nunca viajan valores de fichas sin elegir ni de manos ajenas, ni las
       // colas de los demás jugadores.
       pick: room.phase === 'picking' ? {
-        taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: 10,
+        taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: handTarget(room),
         // Si quien elige se tarda, el sistema coge por él: instante en
         // que cogerá la siguiente ficha (para el contador en pantalla).
         autoAt: m.pickAutoAt || null,
         scatter: m.scatter,
         yourQueue: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.pickQueues[forPlayer.seat] || []).slice() : [],
       } : null,
+      tasajo: isTasajo(room) ? {
+        boneyard: m.sleeping.length,
+        exited: m.exited.slice(),
+        salida: m.salida || null,
+        stealVictim: room.phase === 'playing' && !m.sleeping.length && !tasajoCanPlay(room, m.turn) ? tasajoStealVictim(room, m.turn) : null,
+        canDraw: room.phase === 'playing' && m.sleeping.length > 0 && !tasajoCanPlay(room, m.turn),
+      } : null,
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
-      revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' ? m.hands : null,
+      revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida' ? m.hands : null,
     };
   }
   return state;
@@ -172,9 +218,16 @@ function startMatch(room) {
   // y no está en modo «Sin máquinas: esperar jugadores».
   const fill = room.settings.fillBots && !room.settings.sinMaquinas;
   if (fill) addBots(room);
-  const n = seatCountFor(room.settings.mode);
-  if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
+  let n = seatCountFor(room.settings.mode);
+  if (isTasajo(room)) {
+    // Carga Tasajo: no hay que completar la mesa; con 2 ya se juega.
+    const seated = seatedPlayers(room);
+    if (seated.length < 2) return { waiting: true, missing: 2 - seated.length };
+    seated.forEach((p, i) => { p.seat = i; });
+    n = seated.length;
+  } else if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
   room.match = {
+    n, exited: [], salida: null,
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
@@ -255,7 +308,7 @@ function startMatch(room) {
 // fichas sin elegir ni manos ajenas.
 function startPicking(room, leaderSeat) {
   const m = room.match;
-  const n = seatCountFor(room.settings.mode);
+  const n = matchCount(room);
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
   m.deck = G.shuffle(G.buildSet());
   m.scatter = G.makeScatter(55);
@@ -366,7 +419,7 @@ function queuePicks(room, seat, indices) {
   if (!Array.isArray(indices)) return false;
   pruneQueue(room, seat);
   const queue = m.pickQueues[seat] || (m.pickQueues[seat] = []);
-  const remaining = 10 - m.hands[seat].length - queue.length;
+  const remaining = handTarget(room) - m.hands[seat].length - queue.length;
   if (remaining <= 0) { pushState(room); return false; }
   const seen = new Set(queue);
   const valid = [];
@@ -405,7 +458,7 @@ function doPick(room, seat, idx) {
   const m = room.match;
   if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
   if (!Number.isInteger(idx) || idx < 0 || idx >= 55 || m.taken[idx] !== null) return false;
-  if (m.hands[seat].length >= 10) return false;
+  if (m.hands[seat].length >= handTarget(room)) return false;
   clearTimeout(m.pickTimer);
   m.pickAutoAt = null;
   m.taken[idx] = seat;
@@ -414,9 +467,9 @@ function doPick(room, seat, idx) {
   m.hands[seat].push(m.deck[idx]);
   m.lastEvent = { type: 'pick', seat, count: m.hands[seat].length };
   broadcast(room, { type: 'sound', sound: 'toc' });
-  const n = seatCountFor(room.settings.mode);
+  const n = matchCount(room);
   let next = -1;
-  for (let k = 1; k <= n; k++) { const s = (seat + k) % n; if (m.hands[s].length < 10) { next = s; break; } }
+  for (let k = 1; k <= n; k++) { const s = (seat + k) % n; if (m.hands[s].length < handTarget(room)) { next = s; break; } }
   if (next === -1) return finishPicking(room);
   m.pickTurn = next;
   pushState(room);
@@ -429,6 +482,7 @@ function finishPicking(room) {
   clearTimeout(m.pickTimer);
   m.sleeping = m.deck.filter((_, i) => m.taken[i] === null);
   m.deck = []; m.taken = []; m.scatter = []; m.pickQueues = [];
+  if (isTasajo(room)) return tasajoSalida(room);
   // Cambio de 5+ dobles por dormidas, tras la elección (bots de una vez).
   m.swapOffer = m.hands.map((h, s) => (h.filter(G.isDouble).length >= 5 ? s : -1)).filter((s) => s >= 0);
   for (const s of [...m.swapOffer]) {
@@ -453,6 +507,136 @@ function finishPicking(room) {
   pushState(room);
   scheduleTurn(room);
   return true;
+}
+
+// Carga Tasajo: cada cual elige una ficha del resto para discutir la
+// salida; sale el que saque la ficha más alta. Las fichas de la discusión
+// vuelven a la mesa (se barajan con las demás).
+function tasajoSalida(room) {
+  const m = room.match;
+  const n = matchCount(room);
+  let contenders = Array.from({ length: n }, (_, s) => s);
+  let draws = [];
+  for (let round = 0; round < 20; round++) {
+    // Cada cual elige una ficha del resto para discutir la salida: se
+    // mira sin quedársela (las fichas de la discusión siguen en la mesa).
+    m.sleeping = G.shuffle(m.sleeping);
+    draws = contenders.map((seat, i) => ({ seat, tile: m.sleeping.length ? m.sleeping[i % m.sleeping.length] : [0, 0] }));
+    const best = Math.max(...draws.map((d) => G.tileSum(d.tile) * 10 + Math.max(d.tile[0], d.tile[1])));
+    const winners = draws.filter((d) => G.tileSum(d.tile) * 10 + Math.max(d.tile[0], d.tile[1]) === best);
+    if (winners.length === 1) { contenders = [winners[0].seat]; break; }
+    contenders = winners.map((d) => d.seat);
+  }
+  m.sleeping = G.shuffle(m.sleeping);
+  m.leader = contenders[0]; m.turn = m.leader; m.forcedTile = null;
+  m.salida = { draws, winner: m.leader };
+  m.lastEvent = { type: 'salida', seat: m.leader, draws };
+  room.phase = 'salida';
+  pushState(room);
+  setTimeout(() => {
+    if (!rooms.has(room.code) || room.phase !== 'salida') return;
+    room.phase = 'playing';
+    m.salida = null;
+    pushState(room);
+    scheduleTurn(room);
+  }, 3200);
+  return true;
+}
+
+function tasajoCanPlay(room, seat) { return G.legalMoves(room.match.hands[seat], room.match.ends).length > 0; }
+
+function tasajoExit(room, seat, reason) {
+  const m = room.match;
+  if (!m.exited.includes(seat)) m.exited.push(seat);
+  m.lastEvent = { type: 'tasajoExit', seat, reason, place: m.exited.length };
+  const remaining = [];
+  for (let s = 0; s < matchCount(room); s++) if (!m.exited.includes(s)) remaining.push(s);
+  if (remaining.length <= 1) return endTasajo(room, remaining[0]);
+  return false;
+}
+
+function endTasajo(room, loserSeat) {
+  const m = room.match;
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
+  const placements = m.exited.slice();
+  m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice() };
+  room.prevWinnerSeat = placements[0] !== undefined ? placements[0] : null;
+  room.phase = 'matchEnd';
+  placements.forEach((seat) => {
+    const p = playerAtSeat(room, seat);
+    if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + 1;
+  });
+  for (const p of room.players.values()) {
+    // Pantallas por puesto (Renier): al ganador su celebración de
+    // ganador; al segundo «Segundo Lugar»; al tercero «Tercer Lugar».
+    const place = p.seat !== null && p.seat !== undefined ? placements.indexOf(p.seat) : -1;
+    const youWon = p.seat !== null && p.seat !== undefined ? place >= 0 : null;
+    const kind = place === 0 ? 'tasajoWin' : place === 1 ? 'tasajoSegundo' : place === 2 ? 'tasajoTercero' : 'tasajoLose';
+    send(p, { type: 'celebrate', kind, youWon, marks: m.result });
+  }
+  m.lastEvent = { type: 'matchEnd', tasajo: true, loserSeat, placements };
+  pushState(room);
+  return true;
+}
+
+// Robar una ficha de la mesa (con el sonido del pase, su toc toc).
+function tasajoDraw(room, seat) {
+  const m = room.match;
+  if (!isTasajo(room) || room.phase !== 'playing' || m.turn !== seat) return false;
+  if (tasajoCanPlay(room, seat) || !m.sleeping.length) return false;
+  m.hands[seat].push(m.sleeping.shift());
+  m.lastEvent = { type: 'draw', seat, count: m.hands[seat].length, boneyard: m.sleeping.length };
+  broadcast(room, { type: 'sound', sound: 'toctoc' });
+  pushState(room);
+  scheduleTurn(room);
+  return true;
+}
+
+// Robarle una ficha a ciegas al de la derecha cuando la mesa se acabó.
+function tasajoSteal(room, seat, idx) {
+  const m = room.match;
+  if (!isTasajo(room) || room.phase !== 'playing' || m.turn !== seat) return false;
+  if (tasajoCanPlay(room, seat) || m.sleeping.length) return false;
+  const victim = tasajoStealVictim(room, seat);
+  if (victim === null || !m.hands[victim].length) return false;
+  const i = Number.isInteger(idx) && idx >= 0 && idx < m.hands[victim].length ? idx : Math.floor(Math.random() * m.hands[victim].length);
+  const tile = m.hands[victim].splice(i, 1)[0];
+  m.hands[seat].push(tile);
+  m.lastEvent = { type: 'steal', seat, victim, count: m.hands[seat].length };
+  broadcast(room, { type: 'sound', sound: 'toctoc' });
+  if (!m.hands[victim].length) {
+    // Lo dejaste sin fichas: ya ganó y sale; sigues robando al siguiente.
+    if (tasajoExit(room, victim, 'robado')) return true;
+  }
+  pushState(room);
+  scheduleTurn(room);
+  return true;
+}
+
+// Red de seguridad: bloqueo total rarísimo (las dos cabezas agotadas en la
+// cadena). Renier: «no existe tranque»; si pasara, pierde el más cargado.
+function tasajoDeadlocked(room) {
+  const m = room.match;
+  if (m.sleeping.length) return false;
+  for (let s = 0; s < matchCount(room); s++) {
+    if (!m.exited.includes(s) && tasajoCanPlay(room, s)) return false;
+  }
+  return true;
+}
+
+function tasajoBotStep(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'playing') return;
+  const seat = m.turn;
+  const p = playerAtSeat(room, seat);
+  if (!p || !p.bot) return;
+  if (tasajoCanPlay(room, seat)) {
+    const mv = G.botChooseMove(m.hands[seat], m.ends);
+    if (mv) playTile(room, seat, mv.idx, mv.end, true);
+    return;
+  }
+  if (m.sleeping.length) tasajoDraw(room, seat);
+  else tasajoSteal(room, seat, -1);
 }
 
 function doSwap(room, seat) {
@@ -489,6 +673,27 @@ function scheduleTurn(room) {
   m.thinkJokeSeat = null;
   const p = playerAtSeat(room, m.turn);
   if (!p) return;
+  if (isTasajo(room)) {
+    if (tasajoDeadlocked(room)) {
+      let loser = m.turn; let most = -1;
+      for (let s = 0; s < matchCount(room); s++) {
+        if (!m.exited.includes(s) && m.hands[s].length > most) { most = m.hands[s].length; loser = s; }
+      }
+      // Los demás activos ganan: salen antes que el más cargado.
+      for (let s = 0; s < matchCount(room); s++) {
+        if (s !== loser && !m.exited.includes(s)) m.exited.push(s);
+      }
+      endTasajo(room, loser);
+      return;
+    }
+    if (room.settings.pace === 'expres') {
+      m.timerEnds = Date.now() + 30000;
+      m.timer = setTimeout(() => { tasajoAuto(room); }, 30000);
+    } else m.timerEnds = null;
+    if (p.bot) m.botTimer = setTimeout(() => tasajoBotStep(room), 800 + Math.random() * 600);
+    pushState(room);
+    return;
+  }
   // Sin ficha que case no se espera a nadie: pase directo con su toc toc.
   if (!playableMoves(room, m.turn).length) { autoPass(room, m.turn); return; }
   if (room.settings.pace === 'expres') {
@@ -556,6 +761,19 @@ function autoPass(room, seat) {
   return true;
 }
 
+function tasajoAuto(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'playing') return;
+  let guard = 0;
+  while (!tasajoCanPlay(room, m.turn) && guard++ < 80) {
+    if (m.sleeping.length) { if (!tasajoDraw(room, m.turn)) break; }
+    else if (!tasajoSteal(room, m.turn, -1)) break;
+    if (room.phase !== 'playing') return;
+  }
+  const mv = G.botChooseMove(m.hands[m.turn], m.ends);
+  if (mv) playTile(room, m.turn, mv.idx, mv.end, true);
+}
+
 function autoMove(room) {
   const m = room.match;
   const move = G.botChooseMove(m.hands[m.turn], m.ends);
@@ -579,6 +797,27 @@ function playTile(room, seat, idx, end, auto = false) {
   if (!tile) return false;
   if (m.forcedTile && G.tileId(tile) !== m.forcedTile) return false;
   const movesBefore = G.legalMoves(hand, m.ends);
+  if (isTasajo(room)) {
+    const resT = G.applyMove(m.chain, m.ends, tile, end || 'L');
+    if (!resT) return false;
+    hand.splice(idx, 1);
+    clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
+    m.chain = resT.chain; m.ends = resT.ends; m.forcedTile = null; m.swapOffer = [];
+    m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
+    m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
+    broadcast(room, { type: 'sound', sound: 'toc' });
+    if (hand.length === 0) {
+      if (tasajoExit(room, seat, 'domino')) return true;
+      m.turn = nextActiveSeat(room, seat);
+      pushState(room);
+      scheduleTurn(room);
+      return true;
+    }
+    m.turn = nextActiveSeat(room, seat);
+    pushState(room);
+    scheduleTurn(room);
+    return true;
+  }
   // Bota gorda: ficha alta (12+) tirada pudiendo tirar una más baja.
   const tileSum = tile[0] + tile[1];
   const botaHigh = tileSum >= 12 && movesBefore.some((mv) => hand[mv.idx] && (hand[mv.idx][0] + hand[mv.idx][1]) < tileSum);
@@ -897,6 +1136,7 @@ wss.on('connection', (ws) => {
       room.players.set(me.id, me);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
       pushState(room);
+      tasajoCountdownCheck(room);
       return;
     }
     if (!me || !room) return;
@@ -905,7 +1145,7 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'settings':
         if (!isHost || room.phase !== 'lobby') break;
-        room.settings.mode = ['parejas', '1v1', 'solo'].includes(msg.mode) ? msg.mode : room.settings.mode;
+        room.settings.mode = ['parejas', '1v1', 'solo', 'tasajo'].includes(msg.mode) ? msg.mode : room.settings.mode;
         room.settings.target = room.settings.campeones ? 100 : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
         room.settings.pace = msg.pace === 'expres' ? 'expres' : 'clasica';
         // «Sin máquinas» manda: con él activo los bots nunca rellenan.
@@ -916,6 +1156,7 @@ wss.on('connection', (ws) => {
         { const n = seatCountFor(room.settings.mode);
           for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
         pushState(room);
+        tasajoCountdownCheck(room);
         break;
       case 'chooseSeat': {
         if (room.phase !== 'lobby') break;
@@ -925,6 +1166,7 @@ wss.on('connection', (ws) => {
         if (occupant && occupant.bot) room.players.delete(occupant.id);
         me.seat = seat;
         pushState(room);
+        tasajoCountdownCheck(room);
         break;
       }
       case 'start': {
@@ -942,6 +1184,8 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pass': if (me.seat !== null && me.seat !== undefined) passTurn(room, me.seat); break;
+      case 'draw': if (me.seat !== null && me.seat !== undefined) tasajoDraw(room, me.seat); break;
+      case 'steal': if (me.seat !== null && me.seat !== undefined) tasajoSteal(room, me.seat, Number(msg.index)); break;
       case 'pick': if (me.seat !== null && me.seat !== undefined) queuePicks(room, me.seat, [Number(msg.index)]); break;
       case 'pickBatch': if (me.seat !== null && me.seat !== undefined) queuePicks(room, me.seat, Array.isArray(msg.indices) ? msg.indices.slice(0, 55) : []); break;
       case 'swap': if (me.seat !== null && me.seat !== undefined && doSwap(room, me.seat)) { pushState(room); scheduleTurn(room); } break;
