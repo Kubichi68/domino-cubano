@@ -1,5 +1,4 @@
-[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.mrkubichi.dominocubano","sha256_cert_fingerprints":["AB:AA:99:A0:90:0D:B2:52:C2:52:BF:94:3E:98:E4:BD:91:37:A4:D8:00:07:1A:D8:10:9E:EC:25:80:55:C4:36"]}}]
-a[{
+[{
   "relation": ["delegate_permission/common.handle_all_urls"],
   "target": {
     "namespace": "android_app",
