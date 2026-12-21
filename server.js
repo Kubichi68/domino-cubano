@@ -14,7 +14,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-21-6';
+const BUILD = '2026-12-21-7';
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -110,6 +110,18 @@ function removeBots(room) {
   for (const p of [...room.players.values()]) if (p.bot) room.players.delete(p.id);
 }
 
+// Cierre de sala sin humanos: se paran sus relojes y se borra.
+function deleteRoom(room) {
+  clearTimeout(room.tasajoTimer);
+  const m = room.match;
+  if (m) {
+    clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
+    clearTimeout(m.thinkTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer);
+    clearTimeout(m.salidaTimer);
+  }
+  rooms.delete(room.code);
+}
+
 function send(p, obj) { if (p && p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(obj)); }
 function broadcast(room, obj) { for (const p of room.players.values()) send(p, obj); }
 
@@ -190,6 +202,13 @@ function publicState(room, forPlayer) {
       tasajo: isTasajo(room) ? {
         boneyard: m.sleeping.length,
         exited: m.exited.slice(),
+        // Nombres por asiento al empezar la partida: quien gana su
+        // puesto queda libre y puede irse de la sala, pero su nombre
+        // sigue saliendo en «ya ganaron» y en el resultado final.
+        names: m.seatNames || [],
+        // Mi puesto si ya gané y quedé libre (1 = primero), o null.
+        yourPlace: forPlayer && forPlayer.freedSeat !== null && forPlayer.freedSeat !== undefined && m.exited.includes(forPlayer.freedSeat)
+          ? m.exited.indexOf(forPlayer.freedSeat) + 1 : null,
         salida: m.salida ? {
           round: m.salida.round,
           contenders: m.salida.contenders.slice(),
@@ -235,8 +254,13 @@ function startMatch(room) {
     seated.forEach((p, i) => { p.seat = i; });
     n = seated.length;
   } else if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
+  // Nadie arrastra la libertad de la partida anterior: al empezar,
+  // todos los sentados vuelven a estar dentro del juego.
+  for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; }
   room.match = {
     n, exited: [], salida: null,
+    seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
+    winsCounted: [], celebrated: [],
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
@@ -625,13 +649,50 @@ function tasajoSalidaReveal(room) {
 
 function tasajoCanPlay(room, seat) { return G.legalMoves(room.match.hands[seat], room.match.ends).length > 0; }
 
+function tasajoKindForPlace(place) {
+  return place === 0 ? 'tasajoWin' : place === 1 ? 'tasajoSegundo' : place === 2 ? 'tasajoTercero' : 'tasajoLose';
+}
+// La victoria se cuenta en el momento de ganar el puesto: quien queda
+// libre puede irse de la sala sin esperar al final y su triunfo ya
+// quedó anotado. winsCounted evita contarla dos veces al cerrar.
+function tasajoCountWin(room, seat) {
+  const m = room.match;
+  if (m.winsCounted.includes(seat)) return;
+  m.winsCounted.push(seat);
+  const p = playerAtSeat(room, seat);
+  if (p && p.bot) return;
+  const name = (m.seatNames && m.seatNames[seat]) || (p ? p.name : null);
+  if (name) room.wins[name] = (room.wins[name] || 0) + 1;
+}
+
 function tasajoExit(room, seat, reason) {
   const m = room.match;
   if (!m.exited.includes(seat)) m.exited.push(seat);
+  const place = m.exited.length - 1;
   m.lastEvent = { type: 'tasajoExit', seat, reason, place: m.exited.length };
   const remaining = [];
   for (let s = 0; s < matchCount(room); s++) if (!m.exited.includes(s)) remaining.push(s);
   if (remaining.length <= 1) return endTasajo(room, remaining[0]);
+  // Renier (2026-12-21): «cuando gane el primer jugador: que salga
+  // celebracion y el quede libre de la partida (afuera) para que no
+  // este castigado esperando a que termine la partida y pueda seguir
+  // jugando, cuando gane el segundo jugador lo mismo, y ya en la
+  // mesa quedarian los dos ultimos siguen jugando». Al ganar su
+  // puesto, el jugador celebra al momento, su asiento se libera y
+  // puede irse a otra mesa sin esperar; la partida sigue con los
+  // activos que quedan hasta que solo quede uno: el perdedor.
+  tasajoCountWin(room, seat);
+  m.celebrated.push(seat);
+  const p = playerAtSeat(room, seat);
+  if (p && p.bot) {
+    room.players.delete(p.id); // la máquina ganadora sale de la mesa
+  } else if (p) {
+    p.freedSeat = seat; p.tasajoFree = true; p.seat = null;
+    send(p, {
+      type: 'celebrate', kind: tasajoKindForPlace(place), youWon: true, free: true, place: place + 1,
+      marks: { tasajo: true, placements: m.exited.slice(), names: m.seatNames || [], loserSeat: null },
+    });
+  }
   return false;
 }
 
@@ -639,19 +700,24 @@ function endTasajo(room, loserSeat) {
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
   const placements = m.exited.slice();
-  m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice() };
+  m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice(), names: m.seatNames || [] };
   room.prevWinnerSeat = placements[0] !== undefined ? placements[0] : null;
   room.phase = 'matchEnd';
-  placements.forEach((seat) => {
-    const p = playerAtSeat(room, seat);
-    if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + 1;
-  });
+  // Quien quedó libre ya contó su victoria al salir; aquí solo se
+  // cuenta a quien gana su puesto con el cierre de la mesa.
+  placements.forEach((seat) => tasajoCountWin(room, seat));
   for (const p of room.players.values()) {
     // Pantallas por puesto (Renier): al ganador su celebración de
-    // ganador; al segundo «Segundo Lugar»; al tercero «Tercer Lugar».
-    const place = p.seat !== null && p.seat !== undefined ? placements.indexOf(p.seat) : -1;
-    const youWon = p.seat !== null && p.seat !== undefined ? place >= 0 : null;
-    const kind = place === 0 ? 'tasajoWin' : place === 1 ? 'tasajoSegundo' : place === 2 ? 'tasajoTercero' : 'tasajoLose';
+    // ganador; al segundo «Segundo Lugar»; al tercero «Tercer Lugar»;
+    // al último «Perdiste». Quien quedó libre ya celebró al salir y
+    // no se le repite; el espectador ve el fin neutro.
+    const seat = p.seat !== null && p.seat !== undefined ? p.seat
+      : (p.freedSeat !== null && p.freedSeat !== undefined ? p.freedSeat : null);
+    if (seat !== null && m.celebrated.includes(seat)) continue;
+    const place = seat !== null ? placements.indexOf(seat) : -1;
+    const isLoser = seat !== null && seat === loserSeat;
+    const youWon = seat !== null ? place >= 0 : null;
+    const kind = isLoser ? 'tasajoLose' : place >= 0 ? tasajoKindForPlace(place) : 'fin';
     send(p, { type: 'celebrate', kind, youWon, marks: m.result });
   }
   m.lastEvent = { type: 'matchEnd', tasajo: true, loserSeat, placements };
@@ -1285,6 +1351,14 @@ wss.on('connection', (ws) => {
       }
       case 'rematch': {
         if (room.phase !== 'matchEnd') break;
+        // Carga Tasajo: quien quedó libre y se quedó mirando vuelve a
+        // sentarse si hay revancha; quien se fue a otra mesa ya no
+        // está y la nueva partida arranca con los presentes.
+        if (isTasajo(room)) {
+          for (const p of room.players.values()) {
+            if (!p.bot && p.freedSeat !== null && p.freedSeat !== undefined) { p.seat = p.freedSeat; p.freedSeat = null; p.tasajoFree = false; }
+          }
+        }
         if (room.settings.campeones) {
           // Mesa de los Campeones: el que gana se queda; los perdedores salen a la grada.
           const marks = room.match.result;
@@ -1347,13 +1421,28 @@ wss.on('connection', (ws) => {
           const next = [...room.players.values()].find((p) => !p.bot);
           if (next) room.hostId = next.id;
         }
+        // Si ya no queda ningún humano, la sala se cierra (las
+        // máquinas solas no sostienen una mesa).
+        if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); break; }
         pushState(room);
         break;
       }
     }
   });
   ws.on('close', () => {
-    if (me) { me.connected = false; me.ws = null; if (room) pushState(room); }
+    if (!me || !room) return;
+    me.connected = false; me.ws = null;
+    // Quien ya ganó su puesto en Carga Tasajo está fuera de la
+    // partida: si se desconecta, sale de la sala y no la bloquea.
+    if (me.tasajoFree) {
+      room.players.delete(me.id);
+      if (room.hostId === me.id) {
+        const next = [...room.players.values()].find((p) => !p.bot);
+        if (next) room.hostId = next.id;
+      }
+      if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); return; }
+    }
+    pushState(room);
   });
 });
 
