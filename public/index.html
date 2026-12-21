@@ -26,6 +26,7 @@
     <button type="button" class="tapeteBtn tBlanco" data-tapete="blanco" aria-pressed="false">Blanco</button>
   </div>
   <button type="button" id="musicBtn" class="musicBtn" aria-pressed="true">🎵 Música</button>
+  <button type="button" id="pullaChip" class="pullaChip hidden" title="Tu Pulla: calendario, tienda y tabla de la casa"><img src="assets/pulla.png" alt="Pulla" width="26" height="26"> <span id="pullaBalance">0</span><span id="pullaDot" class="pullaDot hidden" title="Tienes pullas por reclamar">●</span></button>
   <span id="conn" class="conn">conectando…</span>
 </header>
 
@@ -89,6 +90,7 @@
     <button id="endR" class="endBtn hidden">aquí ▶</button>
   </div>
   <div id="turnInfo"></div>
+  <div id="abandonInfo" class="hidden" aria-live="polite"></div>
   <div id="tasajoFreeBar" class="hidden"></div>
   <div id="countBox" class="hidden" aria-live="polite"></div>
   <div id="myHandWrap">
@@ -121,7 +123,7 @@
 
 <div id="normasBox" class="modal hidden">
   <div class="card normasCard">
-    <h3>🀄 Normas de la mesa</h3>
+    <h3>🇨🇺 Normas de la mesa</h3>
     <p>Esta mesa es para jugar dominó con respeto, como en casa:</p>
     <ul>
       <li>Sin insultos, racismo, acoso ni contenido sexual.</li>
@@ -140,6 +142,40 @@
   <div id="chatLog"></div>
   <div class="row"><input id="chatInput" maxlength="300" placeholder="Escribe…"><button id="chatSend">Enviar</button></div>
 </section>
+
+<div id="pullaBox" class="modal hidden">
+  <div class="card pullaCard">
+    <div class="pullaHead">
+      <img class="pullaCoinBig" src="assets/pulla.png" alt="Moneda Pulla de Dominó Cubano" width="74" height="74">
+      <div>
+        <h3>Tu Pulla</h3>
+        <p class="pullaSaldoLine">Saldo: <b id="pullaSaldo">0</b> pullas · <span id="pullaRank"></span></p>
+        <div class="rankBarWrap"><div id="pullaRankBar"></div></div>
+        <p id="pullaRankNext" class="hint"></p>
+      </div>
+      <button id="pullaClose" type="button" class="pullaCloseBtn">Cerrar</button>
+    </div>
+    <p class="hint">La Pulla es la moneda de la casa: no vale dinero, se gana jugando. Entra cada día, quédate en la mesa y gana partidos para llenar tu bolsillo.</p>
+    <h4>📅 Calendario de la casa</h4>
+    <p id="pullaStreak"></p>
+    <div id="pullaCal" class="pullaCal"></div>
+    <button id="pullaClaimBtn" class="big">Reclamar</button>
+    <h4>🏆 Soportes de fichas</h4>
+    <p class="hint">Tu soporte se ve bajo tus fichas y tu gente lo ve en la mesa. El de madera es el de la casa; los demás se compran con pullas.</p>
+    <div id="pullaShop" class="pullaShop"></div>
+    <h4>🇨🇺 Tabla de la casa</h4>
+    <p id="pullaPos" class="hint"></p>
+    <table class="pullaTable"><thead><tr><th>#</th><th>Jugador</th><th>Rango</th><th>Pullas de por vida</th></tr></thead><tbody id="pullaTable"></tbody></table>
+    <h4>Cómo se gana</h4>
+    <ul class="pullaHow">
+      <li>📅 Entrar cada día: el calendario sube con tu racha; el día 30 es el gordo del mes (300).</li>
+      <li>⏱️ Tiempo en la mesa: 2 pullas por minuto jugando, hasta 60 al día.</li>
+      <li>🏆 Ganar partidos: 25 pullas; pollona +25, zapato +15 y Culillo +25 de extra. En Carga Tasajo: 1.º 25, 2.º 15, 3.º 10.</li>
+    </ul>
+  </div>
+</div>
+
+<div id="pullaToast" class="hidden" aria-live="polite"></div>
 
 <div id="celebration" class="hidden"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>

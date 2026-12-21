@@ -140,7 +140,45 @@ body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(-
 .face .pip:nth-child(9){left:84%;top:84%}
 .flipBadge{position:absolute;right:1px;bottom:0;font-size:11px;color:#c0392b;font-weight:800;line-height:1}
 #myHandWrap{background:var(--barra);color:#fff;padding:8px}
-#myHand{display:flex;gap:4px;overflow-x:auto;padding:8px 2px;min-height:84px}
+/* Soporte de fichas (Renier, 2026-12-21): las fichas de la mano se
+   colocan de pie sobre su soporte, como en la mesa de verdad. La
+   base de madera con su carril sostiene las fichas por abajo. */
+#myHand{display:flex;gap:4px;overflow-x:auto;align-items:flex-end;padding:10px 8px 16px;min-height:96px;border-radius:10px;
+  box-shadow:inset 0 -3px 0 rgba(0,0,0,.35),inset 0 2px 0 rgba(255,255,255,.25),0 4px 10px rgba(0,0,0,.35)}
+/* Soportes por niveles (La Pulla): la base bajo las fichas cambia
+   según el material que luzca cada jugador. */
+#myHand.rack-madera,.rackPreview.rack-madera{background:
+  linear-gradient(to bottom, rgba(255,235,190,.28), rgba(255,235,190,0) 3px),
+  linear-gradient(to bottom, #8a5a2b, #6e451d 55%, #54330f);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-zinc,.rackPreview.rack-zinc{background:
+  linear-gradient(to bottom, rgba(255,255,255,.5), rgba(255,255,255,0) 3px),
+  linear-gradient(to bottom, #b9c4cc, #8fa0ab 55%, #6d7f8a);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-plata,.rackPreview.rack-plata{background:
+  linear-gradient(to bottom, rgba(255,255,255,.85), rgba(255,255,255,0) 3px),
+  linear-gradient(to bottom, #f4f7fa, #c9d4dd 45%, #93a7b8 75%, #dfe8ef);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-oro,.rackPreview.rack-oro{background:
+  linear-gradient(to bottom, rgba(255,246,200,.95), rgba(255,246,200,0) 3px),
+  linear-gradient(to bottom, #ffe98a, #f2c230 45%, #b8860b 78%, #ffd54d);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-marmol,.rackPreview.rack-marmol{background:
+  linear-gradient(to bottom, rgba(255,255,255,.95), rgba(255,255,255,0) 3px),
+  linear-gradient(100deg, #fdfbf6 0%, #f3ead9 30%, #e9dcc3 48%, #fbf6ea 62%, #d9c8a3 100%);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left;
+  box-shadow:inset 0 -3px 0 rgba(160,120,40,.55),inset 0 2px 0 rgba(255,255,255,.9),0 4px 12px rgba(0,0,0,.4)}
+.oppRack{height:8px;border-radius:4px;margin-top:3px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.3)}
+.oppRack.rack-madera{background:linear-gradient(to bottom,#8a5a2b,#54330f)}
+.oppRack.rack-zinc{background:linear-gradient(to bottom,#b9c4cc,#6d7f8a)}
+.oppRack.rack-plata{background:linear-gradient(to bottom,#f4f7fa,#93a7b8)}
+.oppRack.rack-oro{background:linear-gradient(to bottom,#ffe98a,#b8860b)}
+.oppRack.rack-marmol{background:linear-gradient(100deg,#fdfbf6,#d9c8a3)}
+.oppRank{font-size:11px;opacity:.85}
+.rankTag{background:#002a8f;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}
+.rackTag{background:#b71c1c;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}
+#myHand .tile{box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#abandonInfo{text-align:center;padding:6px 8px;font-weight:800;color:#7a1f1f;background:#ffe9a8;border:2px solid #d9a514;border-radius:10px;margin:4px 8px}
 #myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none;transition:transform .15s ease;user-select:none;-webkit-user-select:none}
 #myHand .face{width:38px;height:38px}
 #myHand .tile.selected{outline:3px solid gold}
@@ -211,3 +249,44 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 .salidaDraws { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .salidaDraw.win { outline: 3px solid #ffd54d; border-radius: 8px; padding: 2px 6px; }
 .salidaMsg { margin: 6px 0; font-weight: 600; }
+
+/* La Pulla: moneda de la casa (Renier, 2026-12-21) */
+.pullaChip{display:inline-flex;align-items:center;gap:5px;background:#fff;color:#123;border:2px solid #d9a514;border-radius:999px;padding:3px 12px 3px 4px;font-weight:900;cursor:pointer}
+.pullaChip.canClaim{box-shadow:0 0 0 3px rgba(255,213,77,.55)}
+.pullaChip img{border-radius:50%}
+.pullaDot{color:#b71c1c;font-size:12px}
+#pullaBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:80;overflow:auto}
+#pullaBox.hidden{display:none}
+.pullaCard{max-width:640px;margin:4vh auto;text-align:left}
+.pullaHead{display:flex;gap:12px;align-items:flex-start}
+.pullaCoinBig{border-radius:50%;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.pullaHead h3{margin:2px 0}
+.pullaSaldoLine{margin:2px 0;font-size:17px}
+.rankBarWrap{background:#e6ecf5;border-radius:999px;height:10px;overflow:hidden;margin:6px 0}
+#pullaRankBar{height:100%;background:linear-gradient(to right,#002a8f,#b71c1c);width:0%}
+.pullaCloseBtn{margin-left:auto}
+.pullaCal{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:10px 0}
+.calDay{border:2px solid #cfd8e3;border-radius:10px;padding:6px 2px;text-align:center;background:#fff}
+.calDay .calNum{display:block;font-size:11px;color:#567}
+.calDay .calReward{display:block;font-weight:900;font-size:15px}
+.calDay .calTag{display:block;font-size:10px;color:#b71c1c;font-weight:700}
+.calDay.claimed{background:#e8f5e9;border-color:#2e7d32;color:#1b5e20}
+.calDay.today{border-color:#d9a514;background:#fff8e1;box-shadow:0 0 0 3px rgba(255,213,77,.5)}
+.calDay.gordo{border-color:#d9a514;background:linear-gradient(to bottom,#fff8e1,#ffe082)}
+#pullaClaimBtn{margin:4px 0 10px}
+.pullaShop{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.rackCard{border:2px solid #cfd8e3;border-radius:12px;padding:10px;text-align:center;background:#fff}
+.rackCard.using{border-color:#d9a514;box-shadow:0 0 0 3px rgba(255,213,77,.45)}
+.rackPreview{height:34px;border-radius:8px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;margin-bottom:8px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.25)}
+.rackTiles{font-size:16px;letter-spacing:3px;color:#123;text-shadow:0 1px 0 #fff}
+.rackCard p{font-size:12px;color:#345;margin:4px 0 8px}
+.rackBtn{background:#002a8f;color:#fff;border:0;border-radius:999px;padding:7px 14px;font-weight:800;cursor:pointer}
+.rackBtn.buy{background:#b71c1c}
+.rackBtn:disabled{opacity:.45;cursor:not-allowed}
+.coinMini{width:16px;height:16px;vertical-align:-3px;border-radius:50%}
+.rackState{font-weight:900;color:#1b5e20}
+.pullaTable{margin:8px 0}
+.pullaTable .meRow{background:#fff8e1;font-weight:800}
+.pullaHow{margin:6px 0 6px 18px;padding:0;font-size:14px}
+#pullaToast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#123;color:#fff;border:2px solid #ffd54d;border-radius:999px;padding:8px 18px;font-weight:800;z-index:90;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+#pullaToast.hidden{display:none}

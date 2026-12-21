@@ -12,6 +12,16 @@ applyTapete(localStorage.getItem('dominoTapete') || 'azul');
 document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
 localStorage.setItem('dominoToken', token);
+// La Pulla (Renier, 2026-12-21): moneda de la casa sin valor
+// monetario. Tu identificador estable guarda tu cartera en el
+// servidor; la copia de respaldo vive en este navegador por si el
+// servidor pierde su disco (Render Free).
+const pid = localStorage.getItem('dominoPid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+localStorage.setItem('dominoPid', pid);
+function pullaBackup() { try { return JSON.parse(localStorage.getItem('dominoPulla') || 'null'); } catch (e) { return null; } }
+let pulla = null; // cartera que manda el servidor
+let pullaAutoShown = false;
+const RACK_NAMES = { madera: 'Soporte de madera', zinc: 'Soporte de zinc', plata: 'Soporte de plata', oro: 'Soporte de oro', marmol: 'Mármol nacarado con laurel' };
 let ws, state = null, myId = null, handOrder = [], flipped = {}, selectedTile = null, rotateMode = false, audioCtx = null;
 
 // --- DOMINO-ANDROID-APP: servidor fijo y puentes nativos (app Android) ---
@@ -25,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-21-7';
+const CLIENT_BUILD = '2026-12-21-9';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -50,6 +60,9 @@ if (ES_APP) {
 }
 // --- fin DOMINO-ANDROID-APP-2 ---
 
+// ¿Quiero volver a mi sala al conectar? Sí mientras no salga a
+// propósito con «Salir» ni la sala haya dejado de existir.
+let wantRejoin = !!localStorage.getItem('dominoRoom');
 function connect() {
   // En la app (Capacitor/file/localhost) no hay host web: se conecta al
   // servidor público de Render. En la web se usa el host actual, como siempre.
@@ -58,11 +71,24 @@ function connect() {
   $('conn').textContent = 'conectando…';
   const despertar = setTimeout(() => { if (!ws || ws.readyState !== 1) $('conn').textContent = 'despertando la mesa… (el servidor tarda un poco la primera vez)'; }, 4000);
   ws = new WebSocket(url);
-  ws.onopen = () => { clearTimeout(despertar); $('conn').textContent = 'conectado'; const sala = new URLSearchParams(location.search).get('sala'); if (sala) $('code').value = sala.toUpperCase(); };
+  ws.onopen = () => {
+    clearTimeout(despertar); $('conn').textContent = 'conectado';
+    const sala = new URLSearchParams(location.search).get('sala');
+    if (sala) $('code').value = sala.toUpperCase();
+    // Reincorporación automática (Renier, 2026-12-21): si saliste sin
+    // querer con el móvil, al volver la app te sienta otra vez en tu
+    // partida con tu mismo asiento y tu mano, sin teclear el código.
+    const guardada = (sala ? sala.toUpperCase() : localStorage.getItem('dominoRoom')) || '';
+    const nombre = localStorage.getItem('dominoName') || '';
+    if (guardada && nombre && localStorage.getItem('dominoNormas') === '1' && wantRejoin) {
+      $('code').value = guardada;
+      send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup() });
+    }
+  };
   ws.onclose = () => { clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === 'joined') { myId = msg.id; localStorage.setItem('dominoRoom', msg.code); }
+    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') {
       // Si esta pestaña cargó una versión anterior del juego, se recarga
       // sola una vez para jugar con el código nuevo.
@@ -73,12 +99,18 @@ function connect() {
       }
       state = msg; render(); updateMusic();
     }
-    if (msg.type === 'error') { $('homeErr').textContent = msg.message; alert(msg.message); }
+    if (msg.type === 'error') {
+      // La sala guardada ya no existe: no insistir en volver a ella.
+      if (/no existe/i.test(msg.message || '')) { wantRejoin = false; localStorage.removeItem('dominoRoom'); }
+      $('homeErr').textContent = msg.message; alert(msg.message);
+    }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
     if (msg.type === 'chatNotice') addChat('🛡️ ' + msg.text);
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
+    if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
+    if (msg.type === 'pullaReward') pullaToast('+' + msg.amount + ' pullas · ' + msg.reason);
   };
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -105,8 +137,97 @@ $('normasAccept').onclick = () => {
   if (pendingEntry) { const a = pendingEntry; pendingEntry = null; a(); }
 };
 $('normasCancel').onclick = () => { pendingEntry = null; $('normasBox').classList.add('hidden'); };
-$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token })); };
-$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token })); };
+$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup() })); };
+$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token, pid, pullaBackup: pullaBackup() })); };
+
+// ---------- La Pulla: saldo, calendario, tienda y tabla de la casa ----------
+// El soporte de cada contrario se ve bajo sus dorsos, con su rango.
+function rackBarHTML(p) {
+  if (p.bot) return '';
+  const rack = p.rack || 'madera';
+  return '<div class="oppRack rack-' + rack + '" title="' + escapeHtml(RACK_NAMES[rack] || RACK_NAMES.madera) + '"></div>' +
+    (p.rank ? '<div class="oppRank">' + escapeHtml(p.rank) + '</div>' : '');
+}
+function pullaToast(text) {
+  const t = $('pullaToast');
+  t.textContent = text;
+  t.classList.remove('hidden');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+function maybeAutoPulla() {
+  // Al entrar, si hoy toca reclamar, el calendario se abre solo una
+  // vez (nunca en mitad de una partida en curso).
+  if (pullaAutoShown || !pulla || !pulla.canClaim) return;
+  const active = state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase);
+  if (active) return;
+  pullaAutoShown = true;
+  openPulla();
+}
+function openPulla() { $('pullaBox').classList.remove('hidden'); renderPulla(); send({ type: 'pullaRefresh' }); }
+function closePulla() { $('pullaBox').classList.add('hidden'); }
+$('pullaChip').onclick = openPulla;
+$('pullaClose').onclick = closePulla;
+$('pullaClaimBtn').onclick = () => send({ type: 'claimDaily' });
+function renderPulla() {
+  const chip = $('pullaChip');
+  if (!pulla) { chip.classList.add('hidden'); return; }
+  chip.classList.remove('hidden');
+  $('pullaBalance').textContent = pulla.balance;
+  chip.classList.toggle('canClaim', !!pulla.canClaim);
+  $('pullaDot').classList.toggle('hidden', !pulla.canClaim);
+  // Panel
+  $('pullaSaldo').textContent = pulla.balance;
+  const rk = pulla.rank || {};
+  $('pullaRank').textContent = rk.name || '';
+  $('pullaRankNext').textContent = rk.next
+    ? 'Te faltan ' + Math.max(0, rk.nextMin - pulla.lifetime) + ' pullas ganadas para ser ' + rk.next + ' (llevas ' + pulla.lifetime + ' de por vida).'
+    : 'Eres ' + rk.name + ': el rango más alto de la mesa (' + pulla.lifetime + ' pullas de por vida).';
+  const pct = rk.next ? Math.min(100, Math.round(((pulla.lifetime - rk.min) / (rk.nextMin - rk.min)) * 100)) : 100;
+  $('pullaRankBar').style.width = pct + '%';
+  $('pullaStreak').textContent = pulla.canClaim
+    ? 'Hoy es tu día ' + pulla.cycleDay + ' del calendario: reclama tus ' + pulla.todayReward + ' pullas. Ven mañana y la racha sigue subiendo.'
+    : 'Ya reclamaste hoy (día ' + pulla.cycleDay + '). Tu racha va en ' + pulla.streak + ' días: vuelve mañana por más.';
+  const claimBtn = $('pullaClaimBtn');
+  claimBtn.classList.toggle('hidden', !pulla.canClaim);
+  claimBtn.textContent = 'Reclamar ' + pulla.todayReward + ' pullas';
+  const cal = $('pullaCal'); cal.innerHTML = '';
+  (pulla.calendar || []).forEach((reward, i) => {
+    const day = i + 1;
+    const d = document.createElement('div');
+    d.className = 'calDay' + (day <= pulla.claimedInCycle ? ' claimed' : '') + (pulla.canClaim && day === pulla.cycleDay ? ' today' : '') + (day === 30 ? ' gordo' : '');
+    d.innerHTML = '<span class="calNum">' + day + '</span><span class="calReward">' + (day <= pulla.claimedInCycle ? '✓ ' : '') + reward + '</span>' + (day === 30 ? '<span class="calTag">el gordo</span>' : (day % 7 === 0 ? '<span class="calTag">semana</span>' : ''));
+    cal.appendChild(d);
+  });
+  // Tienda de soportes
+  const shop = $('pullaShop'); shop.innerHTML = '';
+  const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
+  const selected = (pulla.racks && pulla.racks.selected) || 'madera';
+  ((pulla.racks && pulla.racks.catalog) || []).forEach((r) => {
+    const d = document.createElement('div');
+    d.className = 'rackCard' + (selected === r.id ? ' using' : '');
+    const has = owned.includes(r.id);
+    d.innerHTML = '<div class="rackPreview rack-' + r.id + '"><span class="rackTiles">▮▮▮</span></div>' +
+      '<b>' + escapeHtml(r.name) + '</b><p>' + escapeHtml(r.desc) + '</p>' +
+      (has
+        ? (selected === r.id ? '<span class="rackState">En tu mesa ✓</span>' : '<button class="rackBtn" data-rack="' + r.id + '">Usar este</button>')
+        : '<button class="rackBtn buy" data-rack="' + r.id + '"' + (pulla.balance < r.price ? ' disabled' : '') + '><img class="coinMini" src="assets/pulla.png" alt=""> ' + r.price + ' pullas</button>');
+    shop.appendChild(d);
+  });
+  shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack }); });
+  shop.querySelectorAll('.rackBtn:not(.buy)').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack }); });
+  // Tabla de la casa
+  const tbl = $('pullaTable'); tbl.innerHTML = '';
+  (pulla.table || []).forEach((row, i) => {
+    const tr = document.createElement('tr');
+    if (pulla.yourPos === i + 1) tr.className = 'meRow';
+    tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.rank) + '</td><td>' + row.lifetime + '</td>';
+    tbl.appendChild(tr);
+  });
+  $('pullaPos').textContent = pulla.yourPos
+    ? 'Vas en el puesto ' + pulla.yourPos + ' de ' + pulla.tableTotal + ' en la tabla de la casa.'
+    : 'La tabla de la casa se llena jugando: gana pullas y sube.';
+}
 function copyLink(btn) {
   const link = $('shareLink').value;
   const codigo = state && state.code ? state.code : '';
@@ -392,6 +513,11 @@ function render() {
   $('lobby').classList.toggle('hidden', !inLobby);
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
+  // La Pulla: mi mano luce sobre mi soporte elegido.
+  const mine = me();
+  const hand = $('myHand');
+  hand.className = 'rack-' + ((mine && mine.rack) || 'madera');
+  maybeAutoPulla();
   checkOrientation();
 }
 
@@ -408,7 +534,9 @@ function renderLobby() {
     d.className = 'seat' + (p && p.id === state.you ? ' me' : '') + (!p ? ' empty' : '');
     const sideLabel = state.settings.mode === 'parejas' ? (s % 2 === 0 ? 'Pareja A' : 'Pareja B') : '';
     d.innerHTML = '<b>Asiento ' + (s + 1) + '</b> <span class="tag">' + sideLabel + '</span><br>' +
-      (p ? escapeHtml(p.name) + (p.bot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.connected ? '' : ' (desconectado)') : 'Libre — toca para sentarte');
+      (p ? escapeHtml(p.name) + (p.bot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.connected ? '' : ' (desconectado)') +
+        (!p.bot && p.rank ? '<br><span class="rankTag">' + escapeHtml(p.rank) + '</span> <span class="rackTag">' + escapeHtml(RACK_NAMES[p.rack] || RACK_NAMES.madera) + '</span>' : '')
+        : 'Libre — toca para sentarte');
     if (!p || (p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
     seats.appendChild(d);
   }
@@ -476,7 +604,10 @@ function myPickInfo(m, mine) {
   if (!mine || mine.seat === null || mine.seat === undefined) return null;
   const hand = (m.pick.counts[mine.seat] || 0);
   const queued = (m.pick.yourQueue || []).filter((idx) => m.pick.taken[idx] === null);
-  return { seat: mine.seat, hand, queued, remaining: 10 - hand - queued.length, myTurn: m.pick.turn === mine.seat };
+  const target = m.pick.target || 10;
+  // Todos cogen a la vez: puedo coger siempre que me falten fichas.
+  const remaining = target - hand - queued.length;
+  return { seat: mine.seat, hand, queued, remaining, target, myTurn: remaining > 0 };
 }
 // Dar agua: al empezar la elección, las 55 fichas se mueven en remolino
 // ~1,2 s y se asientan en sus posiciones mezcladas finales. Durante el
@@ -551,7 +682,7 @@ function swipeMarkAt(clientX, clientY, single) {
   const size = pickTileSizePx();
   const radius = Math.max(size.w, size.h) * 0.62;
   const already = new Set([...info.queued, ...swipe.marked]);
-  const room = 10 - info.hand - already.size;
+  const room = (info.target || 10) - info.hand - already.size;
   if (room <= 0) return;
   const found = [];
   grid.querySelectorAll('.pickBack').forEach((el) => {
@@ -603,30 +734,41 @@ function setupPickSwipe() {
   grid.addEventListener('pointercancel', finish);
 }
 function pickTurnText(m, mine) {
-  const counts = m.pick.counts.map((c, seat) => seatName(seat) + ' ' + c + '/10').join(' · ');
+  const target = m.pick.target || 10;
+  const counts = m.pick.counts.map((c, seat) => seatName(seat) + ' ' + c + '/' + target).join(' · ');
   if (pickAnim && !pickAnim.done) return 'Dando agua… · ' + counts;
   const info = myPickInfo(m, mine);
-  if (!info) return 'Dando agua… turno de ' + seatName(m.pick.turn) + ' · ' + counts;
-  const apartadas = info.queued.length ? ' · ' + info.queued.length + ' apartadas' : '';
-  if (info.myTurn) {
-    // Si te tardas, el sistema completa tus fichas: contador a la vista.
+  if (!info) return 'Dando agua… todos a coger sus fichas · ' + counts;
+  if (info.remaining > 0) {
+    // Todos a la vez, como en la mesa de verdad: nadie espera a que
+    // el rival coja. Si te tardas, el sistema completa las tuyas.
     let aviso = '';
     if (m.pick.autoAt) {
       const secs = Math.max(0, Math.ceil((m.pick.autoAt - Date.now()) / 1000));
       aviso = ' · ⏱ el sistema coge por ti en ' + secs + ' s';
     }
-    return '¡A dar agua! Tu turno de elegir: toca una ficha o desliza el dedo para apartar varias (' + info.hand + '/10' + apartadas + ')' + aviso + ' · ' + counts;
+    return '¡A dar agua! Todos a coger a la vez: toca tus fichas o desliza el dedo sobre varias (' + info.hand + '/' + target + ')' + aviso + ' · ' + counts;
   }
-  // Si quien tiene el turno se tarda, la mesa entera ve cuándo el
-  // sistema coge por él, para que nadie se pregunte de dónde salió la ficha.
-  let avisoOtro = '';
-  if (m.pick.autoAt) {
-    const secsOtro = Math.max(0, Math.ceil((m.pick.autoAt - Date.now()) / 1000));
-    avisoOtro = ' · ⏱ el sistema coge por ' + seatName(m.pick.turn) + ' en ' + secsOtro + ' s';
-  }
-  return 'Dando agua… turno de ' + seatName(m.pick.turn) + avisoOtro + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/' + (m.pick.target || 10) + apartadas + ') · ' + counts;
+  return 'Ya tienes tus ' + target + ' fichas · esperando a que los demás completen · ' + counts;
 }
 setupPickSwipe();
+// Abandono (Renier, 2026-12-21): quien se sale tiene 20 s para
+// volver a su asiento; la mesa entera ve la cuenta atrás.
+function abandonText(m) {
+  const ab = (m && m.abandon) || {};
+  const parts = Object.entries(ab).map(([seat, at]) => {
+    const secs = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+    return '⏳ ' + seatName(Number(seat)) + ' se salió de la mesa: si no vuelve en ' + secs + ' s, la victoria es de quien sigue sentado';
+  });
+  return parts.join(' · ');
+}
+function renderAbandon(m) {
+  const el = $('abandonInfo');
+  if (!el) return;
+  const txt = abandonText(m);
+  el.textContent = txt;
+  el.classList.toggle('hidden', !txt);
+}
 // Contador de la elección: refresca el texto cada medio segundo para
 // que se vean bajar los segundos antes de que el sistema coja por ti.
 setInterval(() => {
@@ -639,6 +781,7 @@ setInterval(() => {
   if (state && state.phase === 'picking' && state.match && state.match.pick) {
     $('turnInfo').textContent = pickTurnText(state.match, me());
   }
+  if (state && state.match && state.match.abandon && Object.keys(state.match.abandon).length) renderAbandon(state.match);
   if (state && state.phase === 'salida' && state.match && state.match.tasajo && state.match.tasajo.salida && state.match.tasajo.salida.endsAt) {
     const el = $('salidaSecs');
     if (el) el.textContent = Math.max(0, Math.ceil((state.match.tasajo.salida.endsAt - Date.now()) / 1000));
@@ -707,12 +850,12 @@ function renderTable() {
       const faces = hand.map((t) => '<span class="tile mini">' + tileFacesHTML(t[0], t[1]) + '</span>').join('');
       d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
         (hand.length ? hand.length + ' fichas · suma <b>' + pts + '</b>' : '¡Dominó! suma <b>0</b>') +
-        '<div class="backs revealed">' + faces + '</div>';
+        '<div class="backs revealed">' + faces + '</div>' + rackBarHTML(p);
     } else {
       const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
       d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
         (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
-        (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>';
+        (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
       if (tasajoStealable) d.querySelectorAll('.back.stealable').forEach((el) => { el.onclick = () => send({ type: 'steal', index: Number(el.dataset.steal) }); });
     }
     opp.appendChild(d);
@@ -747,6 +890,7 @@ function renderTable() {
         ? (m.tasajo && m.tasajo.boneyard > 0 ? (tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'No llevas: Carga tu Tasajo y Roba Fichas') : 'No llevas y la mesa se acabó: róbale una ficha a ' + seatName(m.tasajo ? m.tasajo.stealVictim : m.turn))
         : '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
       : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
+  renderAbandon(m);
   // Carga Tasajo: si ya gané mi puesto y quedé libre, la barra lo
   // recuerda y deja salir a jugar otra mesa al momento (o seguir
   // mirando esta, sin obligación).
@@ -1207,6 +1351,7 @@ function resultHtml(m) {
     let h = '<h3>Carga Tasajo — fin del juego</h3>';
     r.placements.forEach((seat, i) => { h += '<p>' + (i + 1) + '. ' + escapeHtml(seatName(seat)) + ' — ganó</p>'; });
     h += '<p><b>' + escapeHtml(seatName(r.loserSeat)) + '</b> quedó último: cargó el tasajo.</p>';
+    if (r.abandonSeat !== null && r.abandonSeat !== undefined) h += '<p>🚪 ' + escapeHtml(seatName(r.abandonSeat)) + ' abandonó la mesa y no volvió en 20 s: la victoria es de quien siguió sentado.</p>';
     return h;
   }
   const r = m.result;
@@ -1221,6 +1366,7 @@ function resultHtml(m) {
       ? '<h3>🏆 ¡Ganaste!</h3>'
       : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
   h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
+  if (r.abandon) h += '<p>🚪 <b>Victoria por abandono:</b> ' + escapeHtml(r.abandon.name) + ' se salió de la mesa y no volvió en 20 s; la victoria es de quien siguió sentado.</p>';
   if (r.pollonaSides.length) h += '<p><img class="henMini" src="assets/gallina-gorda.svg" alt=""> <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
   if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
@@ -1274,6 +1420,8 @@ function fallbackCopy(text, done) {
 }
 
 function exitToHome() {
+  // Salida a propósito: no volver solo a esta sala al reconectar.
+  wantRejoin = false; localStorage.removeItem('dominoRoom');
   send({ type: 'leave' });
   state = null;
   $('celebration').classList.add('hidden');
