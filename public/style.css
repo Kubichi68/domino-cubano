@@ -192,3 +192,18 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 /* Carga Tasajo: dorsos robables del jugador de la derecha */
 .back.stealable { cursor: pointer; outline: 2px solid #ffd54d; outline-offset: 1px; border-radius: 4px; animation: jokeIn .35s both; }
 #drawBtn { background: #b71c1c; color: #fff; font-weight: 700; }
+
+/* Saco del Carga Tasajo: distingue la modalidad en la sala y en la mesa */
+#tasajoSack { height: 44px; vertical-align: middle; margin-left: 6px; }
+.sackIcon { height: 22px; vertical-align: -5px; }
+.sacoTasajo { max-height: 150px; }
+
+/* Discutir la salida del Carga Tasajo: dorsos tocables y virada a la vez */
+#salidaGrid { text-align: center; padding: 6px; }
+.salidaBacks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-height: 46vh; overflow-y: auto; }
+.salidaBacks .back { width: 30px; }
+.salidaBacks .back.pickable { cursor: pointer; }
+.salidaBacks .back.picked { outline: 3px solid #ffd54d; outline-offset: 1px; border-radius: 4px; }
+.salidaDraws { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.salidaDraw.win { outline: 3px solid #ffd54d; border-radius: 8px; padding: 2px 6px; }
+.salidaMsg { margin: 6px 0; font-weight: 600; }

@@ -25,7 +25,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-21-1';
+const CLIENT_BUILD = '2026-12-21-4';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -125,6 +125,10 @@ $('modeSel').onchange = () => {
   // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
   const esTasajo = $('modeSel').value === 'tasajo';
+  $('tasajoSack').classList.toggle('hidden', !esTasajo);
+  // Carga Tasajo es Exprés sí o sí: 20 segundos por turno.
+  $('paceSel').disabled = esTasajo;
+  if (esTasajo) $('paceSel').value = 'expres';
   $('targetSel').disabled = esTasajo; $('campeonesChk').disabled = esTasajo;
   if (esTasajo) $('campeonesChk').checked = false;
   sendSettings();
@@ -618,6 +622,11 @@ setupPickSwipe();
 // que se vean bajar los segundos antes de que el sistema coja por ti.
 setInterval(() => {
   if (state && state.phase === 'lobby' && state.tasajoStartAt) renderLobby();
+  if (state && state.phase === 'playing' && state.match && state.match.timerEnds) {
+    const secs = Math.max(0, Math.ceil((state.match.timerEnds - Date.now()) / 1000));
+    const ti = $('turnInfo');
+    ti.textContent = ti.textContent.replace(/ · ⏱ \d+ s$/, '') + ' · ⏱ ' + secs + ' s';
+  }
   if (state && state.phase === 'picking' && state.match && state.match.pick) {
     $('turnInfo').textContent = pickTurnText(state.match, me());
   }
@@ -626,13 +635,43 @@ window.addEventListener('resize', () => {
   if (state && state.phase === 'picking' && state.match && state.match.pick) renderPick(state.match, me());
 });
 
+// Carga Tasajo: discutir la salida a mano. Cada contendiente toca una
+// ficha por el dorso entre las que quedaron en la mesa; al elegir todos
+// se viran a la vez y sale la más alta.
+function renderSalida(m, mine) {
+  const g = $('salidaGrid');
+  const sal = state.phase === 'salida' && m.tasajo ? m.tasajo.salida : null;
+  g.classList.toggle('hidden', !sal);
+  if (!sal) { g.innerHTML = ''; return; }
+  if (sal.draws) {
+    g.innerHTML = '<div class="salidaDraws">' + sal.draws.map((d) =>
+      '<span class="salidaDraw' + (sal.winner === d.seat ? ' win' : '') + '"><b>' + escapeHtml(seatName(d.seat)) + '</b> sacó ' +
+      '<span class="tile mini">' + tileFacesHTML(d.tile[0], d.tile[1]) + '</span></span>').join('') + '</div>' +
+      (sal.winner !== null && sal.winner !== undefined
+        ? '<p class="salidaMsg">Sale ' + escapeHtml(seatName(sal.winner)) + ' con la ficha que quiera</p>'
+        : '<p class="salidaMsg">¡Empate! Los empatados eligen otra vez…</p>');
+    return;
+  }
+  const iAmContender = mine && sal.contenders.includes(mine.seat);
+  const iPicked = sal.yourPick !== null && sal.yourPick !== undefined;
+  let html = '<p class="salidaMsg">' + (iAmContender
+    ? (iPicked ? 'Ya elegiste tu ficha. Esperando a los demás…' : 'Toca una ficha para discutir la salida')
+    : 'Discutiendo la salida…') + '</p><div class="salidaBacks">';
+  for (let i = 0; i < sal.boneyardCount; i++) {
+    html += '<span class="back' + (iPicked && sal.yourPick === i ? ' picked' : '') + (iAmContender && !iPicked ? ' pickable' : '') + '" data-salida="' + i + '">' + cubaBackSVG() + '</span>';
+  }
+  html += '</div><p class="salidaMsg">Ya eligieron: ' + (sal.pickedSeats.length ? sal.pickedSeats.map(seatName).join(', ') : 'nadie todavía') + '</p>';
+  g.innerHTML = html;
+  if (iAmContender && !iPicked) g.querySelectorAll('.back.pickable').forEach((el) => { el.onclick = () => send({ type: 'salidaPick', index: Number(el.dataset.salida) }); });
+}
+
 function renderTable() {
   const m = state.match; if (!m) return;
   const mine = me();
   // Contador simple con los puntos de todos.
   const ss = m.sideScores || {};
   if (state.settings.mode === 'tasajo' && m.tasajo) {
-    $('scorebar').textContent = 'Carga Tasajo · fichas en la mesa: ' + m.tasajo.boneyard +
+    $('scorebar').innerHTML = '<img class="sackIcon" src="assets/saco-tasajo.png" alt=""> Carga Tasajo · fichas en la mesa: ' + m.tasajo.boneyard +
       (m.tasajo.exited.length ? ' · ya ganaron: ' + m.tasajo.exited.map(seatName).join(', ') : ' · el último pierde');
   } else $('scorebar').textContent = Object.keys(ss).map((sd) => {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
@@ -672,6 +711,7 @@ function renderTable() {
   $('pickGrid').classList.toggle('hidden', !picking);
   $('chain').classList.toggle('hidden', !!picking);
   if (picking) renderPick(m, mine);
+  renderSalida(m, mine);
   // Cadena recta y unida extremo con extremo, con giros paralelos al llegar
   // al extremo. Posiciones calculadas: sin huecos ni solapes; los dobles van
   // atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
@@ -681,7 +721,9 @@ function renderTable() {
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
   const myMoves = myTurn ? myPlayable(m) : [];
   $('turnInfo').textContent = state.phase === 'salida' && m.tasajo && m.tasajo.salida
-    ? 'Discutiendo la salida: ' + m.tasajo.salida.draws.map((d) => seatName(d.seat) + ' sacó ' + d.tile[0] + '-' + d.tile[1]).join(' · ') + ' → sale ' + seatName(m.tasajo.salida.winner)
+    ? (m.tasajo.salida.draws
+      ? 'Discutiendo la salida: ' + m.tasajo.salida.draws.map((d) => seatName(d.seat) + ' sacó ' + d.tile[0] + '-' + d.tile[1]).join(' · ') + (m.tasajo.salida.winner !== null && m.tasajo.salida.winner !== undefined ? ' → sale ' + seatName(m.tasajo.salida.winner) : ' → ¡empate!')
+      : 'Elige una ficha para discutir la salida')
     : picking
     ? pickTurnText(m, mine)
     : state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
@@ -1637,7 +1679,7 @@ function celebrate(kind, marks, youWon) {
   } else if (kind === 'tasajoTercero') {
     html = '<div class="bigText">Tercer Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>';
   } else if (kind === 'tasajoLose') {
-    html = '<div class="bigText">Perdiste</div><p>Quedaste último: cargaste el tasajo.</p>';
+    html = '<div class="hen"><img class="sacoTasajo" src="assets/saco-tasajo.png" alt="El saco del tasajo"></div><div class="bigText">Perdiste</div><p>Quedaste último: cargaste el tasajo.</p>';
     // Música de derrota: tonos tristes descendentes.
     tone(392, ac().currentTime + 0.05, 0.4, 'triangle', 0.18);
     tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
