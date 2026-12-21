@@ -25,7 +25,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-21-6';
+const CLIENT_BUILD = '2026-12-21-7';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -78,7 +78,7 @@ function connect() {
     if (msg.type === 'chat') addChatMsg(msg);
     if (msg.type === 'chatNotice') addChat('🛡️ ' + msg.text);
     if (msg.type === 'sound') playSound(msg.sound);
-    if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon);
+    if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
   };
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -373,7 +373,16 @@ if (window.matchMedia('(orientation: landscape) and (max-height: 520px)').matche
 }
 
 function me() { return state && state.players.find((p) => p.id === state.you); }
-function seatName(seat) { const p = state.players.find((x) => x.seat === seat); return p ? p.name : 'Asiento ' + seat; }
+function seatName(seat) {
+  const p = state.players.find((x) => x.seat === seat);
+  if (p) return p.name;
+  // Carga Tasajo: quien gana su puesto queda libre y puede irse de la
+  // sala; su nombre sigue saliendo desde la foto de nombres del servidor.
+  const m = state.match;
+  if (m && m.tasajo && m.tasajo.names && m.tasajo.names[seat]) return m.tasajo.names[seat];
+  if (m && m.result && m.result.names && m.result.names[seat]) return m.result.names[seat];
+  return 'Asiento ' + seat;
+}
 
 function render() {
   if (!state) return;
@@ -738,6 +747,16 @@ function renderTable() {
         ? (m.tasajo && m.tasajo.boneyard > 0 ? (tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'No llevas: Carga tu Tasajo y Roba Fichas') : 'No llevas y la mesa se acabó: róbale una ficha a ' + seatName(m.tasajo ? m.tasajo.stealVictim : m.turn))
         : '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
       : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
+  // Carga Tasajo: si ya gané mi puesto y quedé libre, la barra lo
+  // recuerda y deja salir a jugar otra mesa al momento (o seguir
+  // mirando esta, sin obligación).
+  const freeBar = $('tasajoFreeBar');
+  if (m.tasajo && m.tasajo.yourPlace && state.phase === 'playing') {
+    const puesto = m.tasajo.yourPlace === 1 ? 'primer lugar' : m.tasajo.yourPlace === 2 ? 'segundo lugar' : 'tercer lugar';
+    freeBar.innerHTML = '<span>🏆 Ya ganaste tu puesto (' + puesto + ') y quedaste libre.</span> <button id="freePlayBtn">Seguir jugando</button>';
+    $('freePlayBtn').onclick = exitToHome;
+    freeBar.classList.remove('hidden');
+  } else freeBar.classList.add('hidden');
   // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
   // pase es automático con su toc toc, así que el botón nunca hace falta.
   if (myTurn && !eraMiTurno) vibrar(120); // aviso en la mano al llegar tu turno
@@ -1257,6 +1276,7 @@ function fallbackCopy(text, done) {
 function exitToHome() {
   send({ type: 'leave' });
   state = null;
+  $('celebration').classList.add('hidden');
   $('table').classList.add('hidden');
   $('lobby').classList.add('hidden');
   $('chatBox').classList.add('hidden');
@@ -1631,16 +1651,25 @@ window.__dominoMusic = {
 // marcador y su marca (gallina si quedó a cero, bota si es zapato, culillo
 // si le remontaron), sin celebración de victoria. Después, el resumen
 // completo se muestra a todos.
-function celebrate(kind, marks, youWon) {
+let celebrateTimer = null;
+function celebrate(kind, marks, youWon, msg) {
   const c = $('celebration');
+  clearTimeout(celebrateTimer);
   const mine = me();
   if (youWon === undefined && marks && mine && mine.seat !== null && mine.seat !== undefined) {
     youWon = marks.winnerSide === String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat);
   }
+  // Carga Tasajo (Renier): al ganar tu puesto quedas libre al momento.
+  const libre = !!(msg && msg.free);
+  const libreText = libre ? '<p>Ya quedaste libre: puedes seguir jugando en otra mesa sin esperar a que esta termine.</p>' : '';
   const scoreLine = marks && marks.sideScores
     ? '<p><b>Marcador:</b> ' + Object.keys(marks.sideScores).map((sd) => sideName(sd) + ' ' + marks.sideScores[sd]).join(' · ') + '</p>'
     : '';
-  const winnerLine = marks ? '<p>Ganó ' + sideName(marks.winnerSide) + '.</p>' : '';
+  const winnerLine = marks && marks.winnerSide !== undefined
+    ? '<p>Ganó ' + sideName(marks.winnerSide) + '.</p>'
+    : marks && marks.tasajo && marks.loserSeat !== null && marks.loserSeat !== undefined
+      ? '<p>' + escapeHtml((marks.names && marks.names[marks.loserSeat]) || seatName(marks.loserSeat)) + ' quedó último: cargó el tasajo.</p>'
+      : '';
   // Quien dio la pollona celebra VICTORIA (orquesta), nunca la gallina:
   // la gallina bailando es solo para quien quedó a cero.
   if (kind === 'pollona' && youWon) kind = 'victoriaPollona';
@@ -1676,12 +1705,14 @@ function celebrate(kind, marks, youWon) {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>';
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
     playSound('victoria');
   } else if (kind === 'tasajoSegundo') {
-    html = '<div class="bigText">Segundo Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>';
+    html = '<div class="bigText">Segundo Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
+    playSound('victoria');
   } else if (kind === 'tasajoTercero') {
-    html = '<div class="bigText">Tercer Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>';
+    html = '<div class="bigText">Tercer Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
+    playSound('victoria');
   } else if (kind === 'tasajoLose') {
     html = '<div class="hen"><img class="sacoTasajo" src="assets/saco-tasajo.png" alt="El saco del tasajo"></div><div class="bigText">Perdiste</div><p>Quedaste último: cargaste el tasajo.</p>';
     // Música de derrota: tonos tristes descendentes.
@@ -1694,9 +1725,19 @@ function celebrate(kind, marks, youWon) {
   } else { // 'fin': espectador, pantalla neutra
     html = '<div class="bigText">Fin del partido</div>' + winnerLine + scoreLine;
   }
-  c.innerHTML = html + '<button onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button>';
+  if (libre) {
+    // Libre al momento: seguir jugando en otra mesa ya, o quedarse
+    // mirando esta sin obligación. La pantalla espera tu elección.
+    c.innerHTML = html + '<div class="resultBtns">' +
+      '<button id="seguirJugandoBtn" class="big">Seguir jugando</button>' +
+      '<button id="quedarmeBtn" class="big alt">Quedarme mirando</button></div>';
+    $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); exitToHome(); };
+    $('quedarmeBtn').onclick = () => c.classList.add('hidden');
+  } else {
+    c.innerHTML = html + '<button onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button>';
+    celebrateTimer = setTimeout(() => c.classList.add('hidden'), 9000);
+  }
   c.classList.remove('hidden');
-  setTimeout(() => c.classList.add('hidden'), 9000);
 }
 
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

@@ -193,6 +193,10 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 .back.stealable { cursor: pointer; outline: 2px solid #ffd54d; outline-offset: 1px; border-radius: 4px; animation: jokeIn .35s both; }
 #drawBtn { background: #b71c1c; color: #fff; font-weight: 700; }
 
+/* Carga Tasajo libre: quien gana su puesto celebra y queda libre */
+#tasajoFreeBar { text-align: center; padding: 8px; font-weight: 700; background: rgba(255,213,77,.16); border-top: 2px solid #ffd54d; border-bottom: 2px solid #ffd54d; }
+#celebration .resultBtns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+
 /* Saco del Carga Tasajo: distingue la modalidad en la sala y en la mesa */
 #tasajoSack { height: 44px; vertical-align: middle; margin-left: 6px; }
 .sackIcon { height: 22px; vertical-align: -5px; }
