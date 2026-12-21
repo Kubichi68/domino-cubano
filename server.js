@@ -14,7 +14,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-21-4';
+const BUILD = '2026-12-21-6';
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -198,6 +198,7 @@ function publicState(room, forPlayer) {
           yourPick: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined && m.salida.picks[forPlayer.seat] !== undefined ? m.salida.picks[forPlayer.seat] : null,
           draws: m.salida.draws || null,
           winner: m.salida.winner !== undefined ? m.salida.winner : null,
+          endsAt: m.salida.endsAt || null,
         } : null,
         stealVictim: room.phase === 'playing' && !m.sleeping.length && !tasajoCanPlay(room, m.turn) ? tasajoStealVictim(room, m.turn) : null,
         canDraw: room.phase === 'playing' && m.sleeping.length > 0 && !tasajoCanPlay(room, m.turn),
@@ -361,7 +362,10 @@ function schedulePick(room) {
   if (!m || room.phase !== 'picking') return;
   clearTimeout(m.pickTimer);
   const p = playerAtSeat(room, m.pickTurn);
-  if (!p) return;
+  if (!p) { // asiento sin jugador: el sistema coge por él para que la mesa no se pare
+    m.pickTimer = setTimeout(() => autoPick(room, m.pickTurn), 4000);
+    return;
+  }
   // Nadie elige hasta que termina el dar agua (remolino de ~1,3 s).
   const waitAnim = Math.max(0, (m.pickAnimUntil || 0) - Date.now());
   if (p.bot) { m.pickTimer = setTimeout(() => botPick(room), waitAnim + 250 + Math.random() * 250); return; }
@@ -408,7 +412,7 @@ function pickQueued(room, seat) {
   if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
   pruneQueue(room, seat);
   const idx = (m.pickQueues[seat] || [])[0];
-  if (idx === undefined) return false;
+  if (idx === undefined) { schedulePick(room); return false; } // cola vaciada: rearmar la espera (autocoge si se tarda)
   return doPick(room, seat, idx);
 }
 
@@ -456,7 +460,7 @@ function botPick(room) {
   const m = room.match;
   if (!m || room.phase !== 'picking') return;
   const p = playerAtSeat(room, m.pickTurn);
-  if (!p || !p.bot) return;
+  if (!p || !p.bot) { schedulePick(room); return; } // el asiento cambió: reprogramar según quién sea ahora
   const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
   if (!free.length) return;
   doPick(room, m.pickTurn, free[Math.floor(Math.random() * free.length)]);
@@ -543,6 +547,7 @@ function tasajoSalidaSchedule(room) {
   const m = room.match;
   clearTimeout(m.salidaTimer);
   if (!m.salida || m.salida.draws) return;
+  m.salida.endsAt = Date.now() + 20000;
   // Las máquinas eligen enseguida; a los humanos se les da su tiempo y
   // si se tardan el sistema elige por ellos (20 s).
   for (const seat of m.salida.contenders) {
@@ -663,7 +668,7 @@ function tasajoDraw(room, seat) {
   m.lastEvent = { type: 'draw', seat, count: m.hands[seat].length, boneyard: m.sleeping.length };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
-  scheduleTurn(room);
+  scheduleTurn(room, true); // mismo turno: el reloj de 20 s sigue corriendo
   return true;
 }
 
@@ -684,7 +689,7 @@ function tasajoSteal(room, seat, idx) {
     if (tasajoExit(room, victim, 'robado')) return true;
   }
   pushState(room);
-  scheduleTurn(room);
+  scheduleTurn(room, true); // mismo turno: el reloj de 20 s sigue corriendo
   return true;
 }
 
@@ -741,7 +746,7 @@ function playableMoves(room, seat) {
   return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
 
-function scheduleTurn(room) {
+function scheduleTurn(room, keepDeadline = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
@@ -763,8 +768,16 @@ function scheduleTurn(room) {
     }
     // Carga Tasajo es Exprés sí o sí (Renier): 20 segundos por turno;
     // al cumplirse, el sistema roba hasta llevar y juega por ti.
-    m.timerEnds = Date.now() + 20000;
-    m.timer = setTimeout(() => { tasajoAuto(room); }, 20000);
+    // Robar fichas dentro del mismo turno NO reinicia el reloj:
+    // son 20 s para todo el turno, robos incluidos.
+    let remaining = 20000;
+    if (keepDeadline && m.timerSeat === m.turn && m.timerEnds && m.timerEnds > Date.now()) {
+      remaining = m.timerEnds - Date.now();
+    } else {
+      m.timerEnds = Date.now() + 20000;
+      m.timerSeat = m.turn;
+    }
+    m.timer = setTimeout(() => { tasajoAuto(room); }, remaining);
     if (p.bot) m.botTimer = setTimeout(() => tasajoBotStep(room), 800 + Math.random() * 600);
     pushState(room);
     return;
