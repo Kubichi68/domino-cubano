@@ -25,7 +25,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-21-4';
+const CLIENT_BUILD = '2026-12-21-6';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -630,6 +630,10 @@ setInterval(() => {
   if (state && state.phase === 'picking' && state.match && state.match.pick) {
     $('turnInfo').textContent = pickTurnText(state.match, me());
   }
+  if (state && state.phase === 'salida' && state.match && state.match.tasajo && state.match.tasajo.salida && state.match.tasajo.salida.endsAt) {
+    const el = $('salidaSecs');
+    if (el) el.textContent = Math.max(0, Math.ceil((state.match.tasajo.salida.endsAt - Date.now()) / 1000));
+  }
 }, 500);
 window.addEventListener('resize', () => {
   if (state && state.phase === 'picking' && state.match && state.match.pick) renderPick(state.match, me());
@@ -660,7 +664,7 @@ function renderSalida(m, mine) {
   for (let i = 0; i < sal.boneyardCount; i++) {
     html += '<span class="back' + (iPicked && sal.yourPick === i ? ' picked' : '') + (iAmContender && !iPicked ? ' pickable' : '') + '" data-salida="' + i + '">' + cubaBackSVG() + '</span>';
   }
-  html += '</div><p class="salidaMsg">Ya eligieron: ' + (sal.pickedSeats.length ? sal.pickedSeats.map(seatName).join(', ') : 'nadie todavía') + '</p>';
+  html += '</div><p class="salidaMsg">Ya eligieron: ' + (sal.pickedSeats.length ? sal.pickedSeats.map(seatName).join(', ') : 'nadie todavía') + ' · ⏱ <span id="salidaSecs">' + (sal.endsAt ? Math.max(0, Math.ceil((sal.endsAt - Date.now()) / 1000)) : 20) + '</span> s</p>';
   g.innerHTML = html;
   if (iAmContender && !iPicked) g.querySelectorAll('.back.pickable').forEach((el) => { el.onclick = () => send({ type: 'salidaPick', index: Number(el.dataset.salida) }); });
 }
