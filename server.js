@@ -4,6 +4,7 @@ const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
 const path = require('path');
+const fs = require('fs');
 const G = require('./game');
 
 const app = express();
@@ -14,7 +15,13 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-21-7';
+const BUILD = '2026-12-21-9';
+// Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
+// para regresar a su asiento; si no vuelve, la victoria es de quien
+// sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
+// en las pruebas automáticas.)
+const ABANDON_MS = Number(process.env.DOMINO_ABANDON_MS) > 0 ? Number(process.env.DOMINO_ABANDON_MS) : 20000;
+const ACTIVE_PHASES = ['picking', 'playing', 'salida', 'handEnd', 'saleTu'];
 const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
@@ -29,6 +36,213 @@ function censor(text) {
 
 const rooms = new Map();
 let nextPlayerId = 1;
+
+// ---------- La Pulla: moneda de la casa (Renier, 2026-12-21) ----------
+// Moneda SIN valor monetario: se gana entrando cada día (calendario
+// mensual con racha), por tiempo jugando en la mesa y por partidas
+// ganadas (con extra por pollona, zapato y Culillo). Se gasta en
+// soportes de fichas por niveles. El rango sale de las pullas
+// ganadas de por vida. Sin cuentas: cada navegador guarda un
+// identificador estable (pid) y el servidor guarda la cartera por
+// pid en data/pullas.json. En Render Free el disco es efímero: si el
+// servicio se redespliega, el archivo se pierde; para eso el cliente
+// guarda una copia de respaldo y la ofrece al entrar, y el servidor
+// la acepta solo si no tiene cartera para ese pid. Solo se guarda
+// nombre de jugador y saldo: ningún dato personal.
+const PULLA_FILE = process.env.DOMINO_PULLA_FILE || path.join(__dirname, 'data', 'pullas.json');
+const PULLA_TICK_MS = Number(process.env.DOMINO_PULLA_TICK_MS) > 0 ? Number(process.env.DOMINO_PULLA_TICK_MS) : 30000;
+const PULLA_TIME_CAP = Number(process.env.DOMINO_PULLA_TIME_CAP) > 0 ? Number(process.env.DOMINO_PULLA_TIME_CAP) : 60;
+// Calendario de 30 días: día 1 = 10 pullas y subiendo; el 7, el 14 y
+// el 21 traen premio de semana y el 30 es el gordo del mes.
+const PULLA_CALENDAR = [10, 15, 20, 25, 30, 40, 75, 45, 50, 55, 60, 65, 70, 100, 75, 80, 85, 90, 95, 100, 150, 110, 120, 130, 140, 150, 160, 170, 180, 300];
+const PULLA_RANKS = [
+  { min: 0, name: 'Aprendiz de la Mesa' },
+  { min: 200, name: 'Jugador de Mesa' },
+  { min: 600, name: 'Fichero Fino' },
+  { min: 1500, name: 'Mayoral' },
+  { min: 3000, name: 'Capicúa' },
+  { min: 6000, name: 'Campeón de la Mesa' },
+  { min: 12000, name: 'Leyenda de la Mesa' },
+];
+const PULLA_RACKS = [
+  { id: 'madera', name: 'Soporte de madera', price: 0, desc: 'El de la casa, como el de tu mesa de verdad.' },
+  { id: 'zinc', name: 'Soporte de zinc', price: 300, desc: 'Brillo de barrio: humilde pero con presencia.' },
+  { id: 'plata', name: 'Soporte de plata', price: 800, desc: 'Para quien ya manda en la mesa.' },
+  { id: 'oro', name: 'Soporte de oro', price: 2000, desc: 'El del campeón: se ve desde la grada.' },
+  { id: 'marmol', name: 'Mármol nacarado con laurel', price: 5000, desc: 'Como la gorda de tu logo: la joya de la mesa.' },
+];
+const wallets = new Map();
+function pullaNow() { return Number(process.env.DOMINO_PULLA_NOW) > 0 ? Number(process.env.DOMINO_PULLA_NOW) : Date.now(); }
+function canaryDateStr(ms) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Atlantic/Canary', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+}
+function shiftDateStr(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) + days * 86400000);
+  return t.toISOString().slice(0, 10);
+}
+function loadWallets() {
+  try {
+    const raw = fs.readFileSync(PULLA_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    for (const w of Object.values(data || {})) if (w && w.pid) wallets.set(w.pid, w);
+  } catch (e) { /* sin archivo todavía: se empieza de cero */ }
+}
+let pullaSaveTimer = null;
+function saveWalletsSoon() {
+  clearTimeout(pullaSaveTimer);
+  pullaSaveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(PULLA_FILE), { recursive: true });
+      const tmp = PULLA_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(wallets)));
+      fs.renameSync(tmp, PULLA_FILE);
+    } catch (e) { /* disco no disponible: la cartera sigue en memoria */ }
+  }, 400);
+}
+loadWallets();
+function sanitizePid(pid) {
+  const s = String(pid || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  return s.length >= 8 ? s : null;
+}
+function newWallet(pid, name) {
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, updatedAt: pullaNow() };
+}
+function adoptBackup(pid, name, backup) {
+  const w = newWallet(pid, name);
+  if (!backup || typeof backup !== 'object') return w;
+  const num = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
+  w.balance = num(backup.balance, 1000000);
+  w.lifetime = Math.max(w.balance, num(backup.lifetime, 10000000));
+  w.streak = num(backup.streak, 3650);
+  w.lastClaim = /^\d{4}-\d{2}-\d{2}$/.test(backup.lastClaim || '') ? backup.lastClaim : null;
+  const valid = new Set(PULLA_RACKS.map((r) => r.id));
+  w.owned = [...new Set(['madera', ...(Array.isArray(backup.owned) ? backup.owned.filter((x) => valid.has(x)) : [])])];
+  w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
+  w.wins = num(backup.wins, 1000000);
+  return w;
+}
+function attachWallet(player, msg) {
+  const pid = sanitizePid(msg && msg.pid);
+  player.pid = pid;
+  if (!pid) return null;
+  let w = wallets.get(pid);
+  if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
+  if (player.name) w.name = player.name;
+  return w;
+}
+function walletOf(player) { return player && player.pid ? wallets.get(player.pid) || null : null; }
+function rankOf(lifetime) {
+  let cur = PULLA_RANKS[0]; let next = null;
+  for (const r of PULLA_RANKS) { if (lifetime >= r.min) cur = r; else { next = r; break; } }
+  return { name: cur.name, min: cur.min, next: next ? next.name : null, nextMin: next ? next.min : null };
+}
+function pullaCalendarInfo(w) {
+  const today = canaryDateStr(pullaNow());
+  const canClaim = w.lastClaim !== today;
+  let nextStreak;
+  if (!canClaim) nextStreak = w.streak || 1;
+  else nextStreak = w.lastClaim === shiftDateStr(today, -1) ? (w.streak || 0) + 1 : 1;
+  const cycleDay = ((nextStreak - 1) % 30) + 1;
+  return { today, canClaim, nextStreak, cycleDay, claimedInCycle: canClaim ? cycleDay - 1 : cycleDay, todayReward: PULLA_CALENDAR[cycleDay - 1] };
+}
+function pullaTable(forPid) {
+  const all = [...wallets.values()].sort((a, b) => b.lifetime - a.lifetime || a.name.localeCompare(b.name));
+  const pos = forPid ? all.findIndex((w) => w.pid === forPid) + 1 : 0;
+  return { top: all.slice(0, 20).map((w) => ({ name: w.name, lifetime: w.lifetime, rank: rankOf(w.lifetime).name })), yourPos: pos || null, total: all.length };
+}
+function pullaPayload(w) {
+  const cal = pullaCalendarInfo(w);
+  const table = pullaTable(w.pid);
+  return {
+    type: 'pulla', balance: w.balance, lifetime: w.lifetime, wins: w.wins,
+    streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
+    todayReward: cal.todayReward, calendar: PULLA_CALENDAR,
+    rank: rankOf(w.lifetime),
+    racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
+    table: table.top, yourPos: table.yourPos, tableTotal: table.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins },
+  };
+}
+function sendPulla(player) {
+  const w = walletOf(player);
+  if (w && player.ws && player.ws.readyState === 1) send(player, pullaPayload(w));
+}
+function awardPulla(player, amount, reason, toast = true) {
+  const w = walletOf(player);
+  if (!w || !amount) return 0;
+  w.balance += amount; w.lifetime += amount; w.updatedAt = pullaNow();
+  saveWalletsSoon();
+  sendPulla(player);
+  if (toast && player.ws && player.ws.readyState === 1) send(player, { type: 'pullaReward', amount, reason });
+  return amount;
+}
+function claimDaily(player) {
+  const w = walletOf(player);
+  if (!w) return;
+  const cal = pullaCalendarInfo(w);
+  if (!cal.canClaim) { sendPulla(player); return; }
+  w.streak = cal.nextStreak; w.lastClaim = cal.today;
+  const reward = cal.todayReward;
+  w.balance += reward; w.lifetime += reward; w.updatedAt = pullaNow();
+  saveWalletsSoon();
+  sendPulla(player);
+  send(player, { type: 'pullaReward', amount: reward, reason: 'Día ' + cal.cycleDay + ' de tu calendario' });
+}
+function buyRack(player, rackId) {
+  const w = walletOf(player);
+  if (!w) return;
+  const rack = PULLA_RACKS.find((r) => r.id === rackId);
+  if (!rack || w.owned.includes(rack.id)) { sendPulla(player); return; }
+  if (w.balance < rack.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + rack.name + ': cuesta ' + rack.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  w.balance -= rack.price; w.owned.push(rack.id); w.rack = rack.id; w.updatedAt = pullaNow();
+  saveWalletsSoon();
+  sendPulla(player);
+  send(player, { type: 'chatNotice', text: '¡' + rack.name + ' tuyo! Ya luce bajo tus fichas.' });
+}
+function selectRack(player, rackId) {
+  const w = walletOf(player);
+  if (!w || !w.owned.includes(rackId)) { sendPulla(player); return; }
+  w.rack = rackId; w.updatedAt = pullaNow();
+  saveWalletsSoon();
+  sendPulla(player);
+}
+// Premios de fin de partido (modos de tantos): victoria 25 pullas por
+// jugador del bando ganador; pollona +25, zapato +15 y Culillo +25
+// de extra. La victoria por abandono paga 15, sin extras.
+function awardMatchPullas(room, marks, forced) {
+  const mode = room.settings.mode;
+  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const winSeats = sides[marks.winnerSide] || [];
+  let amount = 25; const extras = [];
+  if (forced && forced.abandonSeat !== undefined) amount = 15;
+  else {
+    if (marks.pollonaSides && marks.pollonaSides.length) { amount += 25; extras.push('pollona +25'); }
+    if (marks.zapatoSides && marks.zapatoSides.length) { amount += 15; extras.push('zapato +15'); }
+    if (marks.culillo) { amount += 25; extras.push('Culillo +25'); }
+  }
+  winSeats.forEach((seat) => {
+    const p = playerAtSeat(room, seat);
+    if (p && !p.bot) { const w = walletOf(p); if (w) w.wins += 1; awardPulla(p, amount, 'Victoria' + (extras.length ? ' (' + extras.join(', ') + ')' : '')); }
+  });
+}
+// Tiempo en la mesa: 1 pulla por cada 30 s sentado en una partida en
+// curso (2 por minuto), con tope diario para que nadie farmee sin jugar.
+setInterval(() => {
+  const today = canaryDateStr(pullaNow());
+  for (const room of rooms.values()) {
+    if (!ACTIVE_PHASES.includes(room.phase)) continue;
+    for (const p of room.players.values()) {
+      if (p.bot || !p.connected || p.seat === null || p.seat === undefined) continue;
+      const w = walletOf(p);
+      if (!w) continue;
+      if (w.timeDay !== today) { w.timeDay = today; w.timeEarned = 0; }
+      if (w.timeEarned >= PULLA_TIME_CAP) continue;
+      w.timeEarned += 1;
+      awardPulla(p, 1, 'Tiempo en la mesa', false);
+    }
+  }
+}, PULLA_TICK_MS);
 
 function makeCode() {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -116,8 +330,8 @@ function deleteRoom(room) {
   const m = room.match;
   if (m) {
     clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
-    clearTimeout(m.thinkTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer);
-    clearTimeout(m.salidaTimer);
+    clearTimeout(m.thinkTimer); clearPickTimers(m); clearTimeout(m.saleTimer);
+    clearTimeout(m.salidaTimer); clearAllAbandon(room);
   }
   rooms.delete(room.code);
 }
@@ -127,12 +341,19 @@ function broadcast(room, obj) { for (const p of room.players.values()) send(p, o
 
 function publicState(room, forPlayer) {
   const m = room.match;
-  const players = [...room.players.values()].map((p) => ({
-    id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, connected: !!p.connected,
-    spectator: p.seat === null || p.seat === undefined,
-    tileCount: m && p.seat !== null && p.seat !== undefined ? m.hands[p.seat].length : null,
-    isHost: p.id === room.hostId,
-  }));
+  const players = [...room.players.values()].map((p) => {
+    const w = walletOf(p);
+    return {
+      id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, connected: !!p.connected,
+      spectator: p.seat === null || p.seat === undefined,
+      tileCount: m && p.seat !== null && p.seat !== undefined ? m.hands[p.seat].length : null,
+      isHost: p.id === room.hostId,
+      // La Pulla: el soporte de cada quien se ve en la mesa y su
+      // rango sale junto a su nombre.
+      rack: w ? w.rack : 'madera',
+      rank: w ? rankOf(w.lifetime).name : null,
+    };
+  });
   const state = {
     type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null,
     players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
@@ -191,11 +412,16 @@ function publicState(room, forPlayer) {
       // dónde quedó cada ficha al lavarlas (scatter) y MI cola de apartadas.
       // Nunca viajan valores de fichas sin elegir ni de manos ajenas, ni las
       // colas de los demás jugadores.
+      // Abandono: asientos fuera de la mesa con su instante límite
+      // para volver (20 s); al vencer, gana quien sigue sentado.
+      abandon: m.abandonAt ? { ...m.abandonAt } : {},
       pick: room.phase === 'picking' ? {
         taken: m.taken.slice(), turn: m.pickTurn, counts: m.hands.map((h) => h.length), target: handTarget(room),
-        // Si quien elige se tarda, el sistema coge por él: instante en
-        // que cogerá la siguiente ficha (para el contador en pantalla).
-        autoAt: m.pickAutoAt || null,
+        // Todos cogen a la vez (Renier, 2026-12-21): si alguien se
+        // tarda, el sistema coge por él sin parar a los demás. autoAt
+        // es MI instante; autoAtBySeat trae el de cada asiento.
+        autoAt: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined && m.pickAutoAtBySeat ? (m.pickAutoAtBySeat[forPlayer.seat] || null) : null,
+        autoAtBySeat: m.pickAutoAtBySeat ? { ...m.pickAutoAtBySeat } : {},
         scatter: m.scatter,
         yourQueue: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.pickQueues[forPlayer.seat] || []).slice() : [],
       } : null,
@@ -265,7 +491,8 @@ function startMatch(room) {
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
-    deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null, scatter: [], pickQueues: [],
+    deck: [], taken: [], pickTurn: 0, pendingLeader: null, pickTimer: null, pickTimers: {}, pickAutoAtBySeat: {}, scatter: [], pickQueues: [],
+    abandonTimers: {}, abandonAt: {}, abandonSeat: null,
     passingSeat: null, passTimer: null, passCounts: Array(n).fill(0), handPasses: 0,
     // Broma de mesa de Renier: al tercer pase seguido del mismo jugador
     // sale el letrero «¿Qué cogiste, números o letras?».
@@ -342,7 +569,7 @@ function startMatch(room) {
 function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = matchCount(room);
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
   m.deck = G.shuffle(G.buildSet());
   m.scatter = G.makeScatter(55);
   m.pickQueues = Array.from({ length: n }, () => []);
@@ -368,9 +595,10 @@ function startPicking(room, leaderSeat) {
   m.ochoSeat = null; m.ochoLevel = null; clearTimeout(m.ochoTimer);
   m.nueveSeat = null; m.nueveLevel = null; clearTimeout(m.nueveTimer);
   m.pickTurn = 0;
-  // La tardanza se cuenta por jugador: quien se tarda pasa a recibir
+  // Todos cogen a la vez: cada asiento tiene su propio reloj. La
+  // tardanza se cuenta por jugador: quien se tarda pasa a recibir
   // fichas cada 4 s, pero a los demás les siguen contando sus 20 s.
-  m.pickStalled = {}; m.pickAutoAt = null;
+  m.pickStalled = {}; m.pickAutoAt = null; m.pickTimers = {}; m.pickAutoAtBySeat = {};
   // Dar agua: 1,3 s de remolino en el cliente antes de poder elegir.
   m.pickAnimUntil = Date.now() + 1300;
   room.phase = 'picking';
@@ -381,42 +609,120 @@ function startPicking(room, leaderSeat) {
   setTimeout(() => { if (rooms.has(room.code) && room.phase === 'picking') { pushState(room); schedulePick(room); } }, 1350);
 }
 
+function clearPickTimers(m) {
+  if (!m) return;
+  if (m.pickTimers) Object.values(m.pickTimers).forEach((t) => clearTimeout(t));
+  m.pickTimers = {};
+  clearTimeout(m.pickTimer); m.pickTimer = null;
+  m.pickAutoAtBySeat = {}; m.pickAutoAt = null;
+}
+
+// ---------- Reincorporación y abandono (Renier, 2026-12-21) ----------
+// Fallo 1: «al salir sin querer con el móvil no deja incorporarse a
+// la partida» — el asiento y la mano se guardan y al volver con el
+// mismo token el jugador se sienta otra vez en su sitio.
+// Fallo 3: «si un jugador abandona el juego, deben darse unos 20
+// segundos para que regrese y si no se otorga la victoria al jugador
+// que sigue sentado en la mesa aunque no se haya terminado la
+// partida».
+function clearAbandonWatch(room, seat) {
+  const m = room.match;
+  if (!m) return;
+  if (m.abandonTimers && m.abandonTimers[seat]) { clearTimeout(m.abandonTimers[seat]); delete m.abandonTimers[seat]; }
+  if (m.abandonAt) delete m.abandonAt[seat];
+}
+function clearAllAbandon(room) {
+  const m = room.match;
+  if (!m) return;
+  if (m.abandonTimers) Object.values(m.abandonTimers).forEach((t) => clearTimeout(t));
+  m.abandonTimers = {}; m.abandonAt = {};
+}
+function startAbandonWatch(room, seat) {
+  const m = room.match;
+  if (!m || !ACTIVE_PHASES.includes(room.phase)) return;
+  if (seat === null || seat === undefined) return;
+  const p = playerAtSeat(room, seat);
+  if (!p || p.bot || p.tasajoFree) return;
+  if (isTasajo(room) && m.exited.includes(seat)) return; // ya ganó su puesto: está libre
+  if (!m.abandonTimers) m.abandonTimers = {};
+  if (!m.abandonAt) m.abandonAt = {};
+  if (m.abandonTimers[seat]) return; // su cuenta ya corre
+  m.abandonAt[seat] = Date.now() + ABANDON_MS;
+  m.lastEvent = { type: 'abandonWait', seat, seconds: Math.round(ABANDON_MS / 1000) };
+  m.abandonTimers[seat] = setTimeout(() => resolveAbandon(room, seat), ABANDON_MS);
+  pushState(room);
+}
+function resolveAbandon(room, seat) {
+  const m = room.match;
+  if (!m || !ACTIVE_PHASES.includes(room.phase)) return;
+  const p = playerAtSeat(room, seat);
+  if (p && p.connected) { clearAbandonWatch(room, seat); pushState(room); return; } // volvió a tiempo
+  clearAllAbandon(room);
+  m.abandonSeat = seat;
+  if (isTasajo(room)) {
+    // En Carga Tasajo el que abandona es el perdedor; los que siguen
+    // sentados ganan su puesto (menos fichas en mano, mejor puesto).
+    const active = [];
+    for (let s = 0; s < matchCount(room); s++) if (!m.exited.includes(s) && s !== seat) active.push(s);
+    active.sort((a, b) => (m.hands[a].length - m.hands[b].length) || (a - b));
+    m.exited = m.exited.concat(active);
+    return endTasajo(room, seat);
+  }
+  // Partida a tantos: gana el bando que sigue sentado. En parejas
+  // pierde el bando del que abandonó; en 1 contra 1, el rival; en
+  // Sólo pa' sólo, el sentado con más tantos.
+  const mode = room.settings.mode;
+  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const abandonSide = String(G.sideOf(seat, mode));
+  const scores = sideScores(room);
+  const candidates = Object.keys(sides).filter((sd) => sd !== abandonSide);
+  const winnerSide = candidates.reduce((a, b) => ((scores[a] || 0) >= (scores[b] || 0) ? a : b), candidates[0]);
+  return endMatch(room, { winnerSide, abandonSeat: seat });
+}
+
+// Todos cogen a la vez (fallo cazado por Renier el 2026-12-21: «a la
+// hora de seleccionar las fichas, se para, hasta que el rival no coge
+// fichas, no te deja coger a ti»). Cada asiento tiene su reloj: las
+// máquinas cogen a su ritmo y a cada humano que se tarde el sistema
+// le completa las suyas (20 s sin coger y luego cada 4 s), sin parar
+// a los demás. Coger a mano reinicia solo la espera de quien cogió.
 function schedulePick(room) {
   const m = room.match;
   if (!m || room.phase !== 'picking') return;
-  clearTimeout(m.pickTimer);
-  const p = playerAtSeat(room, m.pickTurn);
-  if (!p) { // asiento sin jugador: el sistema coge por él para que la mesa no se pare
-    m.pickTimer = setTimeout(() => autoPick(room, m.pickTurn), 4000);
-    return;
-  }
+  if (!m.pickTimers) m.pickTimers = {};
+  if (!m.pickAutoAtBySeat) m.pickAutoAtBySeat = {};
+  const target = handTarget(room);
+  const n = matchCount(room);
   // Nadie elige hasta que termina el dar agua (remolino de ~1,3 s).
   const waitAnim = Math.max(0, (m.pickAnimUntil || 0) - Date.now());
-  if (p.bot) { m.pickTimer = setTimeout(() => botPick(room), waitAnim + 250 + Math.random() * 250); return; }
-  // Humano con fichas apartadas (arrastre): al llegar su turno el servidor
-  // coge la primera libre de su cola, con una pausa breve para que se vea.
-  pruneQueue(room, m.pickTurn);
-  if ((m.pickQueues[m.pickTurn] || []).length) {
-    m.pickAutoAt = null;
-    m.pickTimer = setTimeout(() => pickQueued(room, m.pickTurn), waitAnim + 320);
-    return;
+  for (let seat = 0; seat < n; seat++) {
+    if (m.hands[seat].length >= target) {
+      if (m.pickTimers[seat]) { clearTimeout(m.pickTimers[seat]); delete m.pickTimers[seat]; }
+      delete m.pickAutoAtBySeat[seat];
+      continue;
+    }
+    if (m.pickTimers[seat]) continue; // su reloj ya corre
+    const p = playerAtSeat(room, seat);
+    if (!p) { // asiento sin jugador: el sistema coge por él para que la mesa no se pare
+      m.pickAutoAtBySeat[seat] = Date.now() + 4000;
+      m.pickTimers[seat] = setTimeout(() => { delete m.pickTimers[seat]; autoPick(room, seat); }, 4000);
+    } else if (p.bot) {
+      m.pickTimers[seat] = setTimeout(() => { delete m.pickTimers[seat]; botPick(room, seat); }, waitAnim + 250 + Math.random() * 450);
+    } else {
+      const idleWait = waitAnim + (m.pickStalled[seat] ? 4000 : 20000);
+      m.pickAutoAtBySeat[seat] = Date.now() + idleWait;
+      m.pickTimers[seat] = setTimeout(() => { delete m.pickTimers[seat]; autoPick(room, seat); }, idleWait);
+    }
   }
-  // Petición de Renier: si alguien se tarda en coger sus fichas, el
-  // sistema las completa por él. 20 s sin coger en su turno y el sistema
-  // coge una ficha libre al azar; si ese mismo jugador sigue sin coger,
-  // las siguientes le llegan cada 4 s hasta completar su mano. La
-  // tardanza es por jugador: que uno se tarde no le acorta la espera a
-  // los demás. Coger a mano (o apartar con el dedo) reinicia su espera.
-  const idleWait = waitAnim + (m.pickStalled[m.pickTurn] ? 4000 : 20000);
-  m.pickAutoAt = Date.now() + idleWait;
-  const seat = m.pickTurn;
-  m.pickTimer = setTimeout(() => autoPick(room, seat), idleWait);
+  // pickTurn se conserva solo como referencia visual (primer asiento
+  // al que aún le faltan fichas); ya no manda en quién puede coger.
+  m.pickTurn = m.hands.findIndex((h) => h.length < target);
 }
 
 // El sistema coge una ficha libre al azar por quien se tardó eligiendo.
 function autoPick(room, seat) {
   const m = room.match;
-  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return;
+  if (!m || room.phase !== 'picking' || m.hands[seat].length >= handTarget(room)) return;
   const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
   if (!free.length) return;
   m.pickStalled[seat] = true; // este jugador sigue tardando: las próximas le llegan cada 4 s
@@ -432,12 +738,10 @@ function pruneQueue(room, seat) {
 }
 
 function pickQueued(room, seat) {
-  const m = room.match;
-  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
-  pruneQueue(room, seat);
-  const idx = (m.pickQueues[seat] || [])[0];
-  if (idx === undefined) { schedulePick(room); return false; } // cola vaciada: rearmar la espera (autocoge si se tarda)
-  return doPick(room, seat, idx);
+  // Ya no hay cola por turnos: cada ficha tocada entra al momento.
+  // Se conserva la función por compatibilidad interna.
+  schedulePick(room);
+  return false;
 }
 
 // Apartar fichas deslizando el dedo (o tocando fuera de turno): el servidor
@@ -468,54 +772,56 @@ function queuePicks(room, seat, indices) {
   }
   if (!valid.length) { pushState(room); return false; }
   m.pickStalled[seat] = false; // este jugador está eligiendo: se reinicia su espera del sistema
-  if (m.pickTurn === seat) {
-    // Su turno: la primera entra ya; el resto queda apartado para sus
-    // siguientes turnos.
-    queue.push(...valid.slice(1));
-    return doPick(room, seat, valid[0]);
+  // Todos a la vez: cada ficha tocada entra al momento en su mano,
+  // sin esperar a que el rival coja las suyas.
+  let picked = 0;
+  for (const idx of valid) {
+    if (room.phase !== 'picking') break;
+    if (doPick(room, seat, idx, true)) picked++;
   }
-  queue.push(...valid);
-  m.lastEvent = { type: 'queue', seat, queued: queue.length };
-  pushState(room);
-  return true;
+  if (picked && room.phase === 'picking') {
+    broadcast(room, { type: 'sound', sound: 'toc' });
+    m.lastEvent = { type: 'pick', seat, count: m.hands[seat].length };
+    pushState(room);
+    schedulePick(room);
+  }
+  return picked > 0;
 }
 
-function botPick(room) {
+function botPick(room, seat) {
   const m = room.match;
   if (!m || room.phase !== 'picking') return;
-  const p = playerAtSeat(room, m.pickTurn);
+  const p = playerAtSeat(room, seat);
   if (!p || !p.bot) { schedulePick(room); return; } // el asiento cambió: reprogramar según quién sea ahora
   const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
   if (!free.length) return;
-  doPick(room, m.pickTurn, free[Math.floor(Math.random() * free.length)]);
+  doPick(room, seat, free[Math.floor(Math.random() * free.length)]);
 }
 
-function doPick(room, seat, idx) {
+function doPick(room, seat, idx, quiet = false) {
   const m = room.match;
-  if (!m || room.phase !== 'picking' || m.pickTurn !== seat) return false;
+  if (!m || room.phase !== 'picking') return false;
   if (!Number.isInteger(idx) || idx < 0 || idx >= 55 || m.taken[idx] !== null) return false;
   if (m.hands[seat].length >= handTarget(room)) return false;
-  clearTimeout(m.pickTimer);
-  m.pickAutoAt = null;
+  // Su reloj se rearma al coger: 20 s frescos para su próxima ficha.
+  if (m.pickTimers && m.pickTimers[seat]) { clearTimeout(m.pickTimers[seat]); delete m.pickTimers[seat]; }
+  if (m.pickAutoAtBySeat) delete m.pickAutoAtBySeat[seat];
   m.taken[idx] = seat;
   // La ficha cogida sale de todas las colas de apartadas.
   m.pickQueues = m.pickQueues.map((q) => q.filter((x) => x !== idx));
   m.hands[seat].push(m.deck[idx]);
   m.lastEvent = { type: 'pick', seat, count: m.hands[seat].length };
-  broadcast(room, { type: 'sound', sound: 'toc' });
-  const n = matchCount(room);
-  let next = -1;
-  for (let k = 1; k <= n; k++) { const s = (seat + k) % n; if (m.hands[s].length < handTarget(room)) { next = s; break; } }
-  if (next === -1) return finishPicking(room);
-  m.pickTurn = next;
-  pushState(room);
-  schedulePick(room);
+  if (!quiet) broadcast(room, { type: 'sound', sound: 'toc' });
+  const target = handTarget(room);
+  if (m.hands.every((h) => h.length >= target)) return finishPicking(room);
+  m.pickTurn = m.hands.findIndex((h) => h.length < target);
+  if (!quiet) { pushState(room); schedulePick(room); }
   return true;
 }
 
 function finishPicking(room) {
   const m = room.match;
-  clearTimeout(m.pickTimer);
+  clearPickTimers(m);
   m.sleeping = m.deck.filter((_, i) => m.taken[i] === null);
   m.deck = []; m.taken = []; m.scatter = []; m.pickQueues = [];
   if (isTasajo(room)) return tasajoSalida(room);
@@ -663,6 +969,10 @@ function tasajoCountWin(room, seat) {
   if (p && p.bot) return;
   const name = (m.seatNames && m.seatNames[seat]) || (p ? p.name : null);
   if (name) room.wins[name] = (room.wins[name] || 0) + 1;
+  // La Pulla en Carga Tasajo: 1.º 25, 2.º 15, 3.º 10 pullas.
+  const place = m.exited.indexOf(seat);
+  const amount = place === 0 ? 25 : place === 1 ? 15 : place === 2 ? 10 : 0;
+  if (p && amount) { const w = walletOf(p); if (w) w.wins += 1; awardPulla(p, amount, 'Carga Tasajo: ' + (place === 0 ? 'primer lugar' : place === 1 ? 'segundo lugar' : 'tercer lugar')); }
 }
 
 function tasajoExit(room, seat, reason) {
@@ -700,7 +1010,7 @@ function endTasajo(room, loserSeat) {
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
   const placements = m.exited.slice();
-  m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice(), names: m.seatNames || [] };
+  m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice(), names: m.seatNames || [], abandonSeat: m.abandonSeat !== undefined ? m.abandonSeat : null };
   room.prevWinnerSeat = placements[0] !== undefined ? placements[0] : null;
   room.phase = 'matchEnd';
   // Quien quedó libre ya contó su victoria al salir; aquí solo se
@@ -1126,7 +1436,7 @@ function passTurn(room, seat, auto = false) {
 
 function endHand(room, outcome) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.pickTimer); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
   m.passingSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
   const mode = room.settings.mode;
   let scored;
@@ -1214,10 +1524,19 @@ function resolveSaleTu(room, leaderSeat) {
   startPicking(room, leaderSeat);
 }
 
-function endMatch(room) {
+function endMatch(room, forced) {
   const m = room.match;
   const mode = room.settings.mode;
+  clearPickTimers(m); clearAllAbandon(room); clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.saleTimer); clearTimeout(m.salidaTimer);
   const marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, seatCountFor(mode));
+  if (forced && forced.winnerSide !== undefined) {
+    // Victoria por abandono: sin pollona/zapato/culillo, el marcador
+    // queda como iba y gana quien sigue sentado en la mesa.
+    marks.winnerSide = String(forced.winnerSide);
+    marks.pollonaSides = []; marks.zapatoSides = []; marks.culillo = null;
+    const ap = playerAtSeat(room, forced.abandonSeat);
+    marks.abandon = { seat: forced.abandonSeat, name: (m.seatNames && m.seatNames[forced.abandonSeat]) || (ap ? ap.name : 'Un jugador') };
+  }
   // Resumen del partido para la pantalla final: datos curiosos verificables
   // contra el historial mano a mano.
   const hist = m.handHistory;
@@ -1245,6 +1564,7 @@ function endMatch(room) {
     const p = playerAtSeat(room, seat);
     if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + gain;
   });
+  awardMatchPullas(room, marks, forced);
   // Pantallas finales por jugador: la victoria solo le sale al ganador;
   // a cada perdedor su «Perdiste» con su marca (gallina si quedó a cero,
   // bota si es zapato, culillo si le remontaron). Nada de celebrar victoria
@@ -1253,7 +1573,9 @@ function endMatch(room) {
     const scr = G.endScreenFor(marks, mode, seatCountFor(mode), p.seat);
     send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks });
   }
-  m.lastEvent = { type: 'matchEnd', marks };
+  m.lastEvent = forced && forced.abandonSeat !== undefined
+    ? { type: 'abandonWin', seat: forced.abandonSeat, winnerSide: marks.winnerSide, marks }
+    : { type: 'matchEnd', marks };
   pushState(room);
 }
 
@@ -1265,9 +1587,11 @@ wss.on('connection', (ws) => {
     try { msg = JSON.parse(raw); } catch { return; }
     if (msg.type === 'create') {
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false };
+      attachWallet(me, msg);
       room = newRoom(me);
       room.players.set(me.id, me);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
+      sendPulla(me);
       pushState(room);
       return;
     }
@@ -1277,11 +1601,21 @@ wss.on('connection', (ws) => {
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
       if (existing) {
         me = existing; me.ws = ws; me.connected = true;
+        if (!me.pid) attachWallet(me, msg);
+        // Reincorporación: vuelve a su asiento y a su mano tal cual
+        // estaban; su cuenta de abandono se cancela.
+        if (me.seat !== null && me.seat !== undefined) {
+          clearAbandonWatch(room, me.seat);
+          if (room.match && ACTIVE_PHASES.includes(room.phase)) room.match.lastEvent = { type: 'rejoin', seat: me.seat };
+          if (room.phase === 'picking') schedulePick(room);
+        }
         send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, rejoined: true });
+        sendPulla(me);
         pushState(room);
         return;
       }
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false };
+      attachWallet(me, msg);
       // Asiento libre si la partida no empezó.
       if (room.phase === 'lobby') {
         const n = seatCountFor(room.settings.mode);
@@ -1289,6 +1623,7 @@ wss.on('connection', (ws) => {
       }
       room.players.set(me.id, me);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
+      sendPulla(me);
       pushState(room);
       tasajoCountdownCheck(room);
       return;
@@ -1415,7 +1750,19 @@ wss.on('connection', (ws) => {
         send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes.') });
         break;
       }
+      case 'claimDaily': claimDaily(me); break;
+      case 'buyRack': buyRack(me, String(msg.rack || '')); pushState(room); break;
+      case 'selectRack': selectRack(me, String(msg.rack || '')); pushState(room); break;
+      case 'pullaRefresh': sendPulla(me); break;
       case 'leave': {
+        // Salir en mitad de una partida cuenta como abandono: su
+        // asiento se guarda 20 s por si fue sin querer y vuelve; si
+        // no vuelve, la victoria es de quien sigue sentado.
+        if (room.match && ACTIVE_PHASES.includes(room.phase) && me.seat !== null && me.seat !== undefined && !me.tasajoFree) {
+          me.connected = false; me.ws = null;
+          startAbandonWatch(room, me.seat);
+          break;
+        }
         room.players.delete(me.id);
         if (room.hostId === me.id) {
           const next = [...room.players.values()].find((p) => !p.bot);
@@ -1442,6 +1789,9 @@ wss.on('connection', (ws) => {
       }
       if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); return; }
     }
+    // En partida, desconectarse arranca su cuenta de 20 s para
+    // volver a su asiento; si no vuelve, gana quien sigue sentado.
+    if (me.seat !== null && me.seat !== undefined) startAbandonWatch(room, me.seat);
     pushState(room);
   });
 });
