@@ -21,10 +21,11 @@ const HOST_LOCAL = ES_APP || !location.host || location.hostname === 'localhost'
 function capPlugin(n) { return ES_APP && window.Capacitor.Plugins ? window.Capacitor.Plugins[n] : null; }
 function vibrar(ms) { try { const H = capPlugin('Haptics'); if (H) H.vibrate({ duration: ms }); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ } }
 let eraMiTurno = false;
+let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-20-7';
+const CLIENT_BUILD = '2026-12-21-1';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -123,6 +124,9 @@ for (const id of ['targetSel', 'paceSel', 'campeonesChk']) $(id).onchange = send
 $('modeSel').onchange = () => {
   // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
+  const esTasajo = $('modeSel').value === 'tasajo';
+  $('targetSel').disabled = esTasajo; $('campeonesChk').disabled = esTasajo;
+  if (esTasajo) $('campeonesChk').checked = false;
   sendSettings();
 };
 $('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; sendSettings(); };
@@ -160,6 +164,7 @@ function blockUser(msg) {
 }
 
 $('passBtn').onclick = () => send({ type: 'pass' });
+$('drawBtn').onclick = () => { tasajoRobos++; send({ type: 'draw' }); };
 $('swapBtn').onclick = () => send({ type: 'swap' });
 $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textContent = rotateMode ? '✅ Listo' : '🔄 Girar fichas'; renderHand(); };
 // «Ordenar»: agrupa la mano uniendo los números iguales (todos los 9 juntos,
@@ -398,15 +403,24 @@ function renderLobby() {
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
   $('botsChk').checked = !!state.settings.fillBots;
   const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
-  const waiting = !!state.settings.sinMaquinas && seatedHumans < n;
+  const waiting = state.settings.mode === 'tasajo'
+    ? (!state.settings.fillBots && seatedHumans < 2)
+    : !!state.settings.sinMaquinas && seatedHumans < n;
   $('waitBox').classList.toggle('hidden', !waiting);
   if (waiting) {
-    $('waitText').textContent = state.settings.mode === '1v1'
-      ? 'Esperando a tu rival… comparte el enlace de la sala'
-      : 'Esperando jugadores… comparte el enlace de la sala (faltan ' + (n - seatedHumans) + ')';
+    $('waitText').textContent = state.settings.mode === 'tasajo'
+      ? 'Carga Tasajo: con 2 ya se juega… comparte el enlace de la sala'
+      : state.settings.mode === '1v1'
+        ? 'Esperando a tu rival… comparte el enlace de la sala'
+        : 'Esperando jugadores… comparte el enlace de la sala (faltan ' + (n - seatedHumans) + ')';
   }
   $('startBtn').disabled = waiting;
   $('startBtn').textContent = waiting ? 'Esperando jugadores…' : '¡A jugar!';
+  if (state.settings.mode === 'tasajo' && state.tasajoStartAt) {
+    const secs = Math.max(0, Math.ceil((state.tasajoStartAt - Date.now()) / 1000));
+    $('waitBox').classList.remove('hidden');
+    $('waitText').textContent = 'Carga Tasajo comienza en ' + secs + ' s… si entra alguien más, se sienta y a jugar';
+  }
   const specs = state.players.filter((p) => p.spectator && !p.bot);
   $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
@@ -597,12 +611,13 @@ function pickTurnText(m, mine) {
     const secsOtro = Math.max(0, Math.ceil((m.pick.autoAt - Date.now()) / 1000));
     avisoOtro = ' · ⏱ el sistema coge por ' + seatName(m.pick.turn) + ' en ' + secsOtro + ' s';
   }
-  return 'Dando agua… turno de ' + seatName(m.pick.turn) + avisoOtro + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/10' + apartadas + ') · ' + counts;
+  return 'Dando agua… turno de ' + seatName(m.pick.turn) + avisoOtro + ' · Toca o desliza para apartar tus fichas (' + info.hand + '/' + (m.pick.target || 10) + apartadas + ') · ' + counts;
 }
 setupPickSwipe();
 // Contador de la elección: refresca el texto cada medio segundo para
 // que se vean bajar los segundos antes de que el sistema coja por ti.
 setInterval(() => {
+  if (state && state.phase === 'lobby' && state.tasajoStartAt) renderLobby();
   if (state && state.phase === 'picking' && state.match && state.match.pick) {
     $('turnInfo').textContent = pickTurnText(state.match, me());
   }
@@ -616,7 +631,10 @@ function renderTable() {
   const mine = me();
   // Contador simple con los puntos de todos.
   const ss = m.sideScores || {};
-  $('scorebar').textContent = Object.keys(ss).map((sd) => {
+  if (state.settings.mode === 'tasajo' && m.tasajo) {
+    $('scorebar').textContent = 'Carga Tasajo · fichas en la mesa: ' + m.tasajo.boneyard +
+      (m.tasajo.exited.length ? ' · ya ganaron: ' + m.tasajo.exited.map(seatName).join(', ') : ' · el último pierde');
+  } else $('scorebar').textContent = Object.keys(ss).map((sd) => {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
     return names + ' ' + ss[sd];
   }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
@@ -629,6 +647,8 @@ function renderTable() {
     const d = document.createElement('div');
     d.className = 'opp' + (m.turn === p.seat ? ' turn' : '');
     const pasa = m.passingSeat === p.seat ? ' <span class="pasaBadge">Pasa</span>' : '';
+    const tasajoOut = m.tasajo && m.tasajo.exited.includes(p.seat);
+    const tasajoStealable = m.tasajo && mine && m.turn === mine.seat && m.tasajo.stealVictim === p.seat && state.phase === 'playing';
     if (counting) {
       const hand = m.revealedHands[p.seat] || [];
       const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
@@ -637,8 +657,11 @@ function renderTable() {
         (hand.length ? hand.length + ' fichas · suma <b>' + pts + '</b>' : '¡Dominó! suma <b>0</b>') +
         '<div class="backs revealed">' + faces + '</div>';
     } else {
-      const backs = Array.from({ length: p.tileCount || 0 }, () => '<span class="back">' + cubaBackSVG() + '</span>').join('');
-      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' + (p.tileCount ?? '') + ' fichas<div class="backs">' + backs + '</div>';
+      const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
+        (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
+        (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>';
+      if (tasajoStealable) d.querySelectorAll('.back.stealable').forEach((el) => { el.onclick = () => send({ type: 'steal', index: Number(el.dataset.steal) }); });
     }
     opp.appendChild(d);
   });
@@ -657,18 +680,30 @@ function renderTable() {
   if (!m.chain.length && !picking) $('chain').textContent = 'La mesa espera la salida…';
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
   const myMoves = myTurn ? myPlayable(m) : [];
-  $('turnInfo').textContent = picking
+  $('turnInfo').textContent = state.phase === 'salida' && m.tasajo && m.tasajo.salida
+    ? 'Discutiendo la salida: ' + m.tasajo.salida.draws.map((d) => seatName(d.seat) + ' sacó ' + d.tile[0] + '-' + d.tile[1]).join(' · ') + ' → sale ' + seatName(m.tasajo.salida.winner)
+    : picking
     ? pickTurnText(m, mine)
     : state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
     state.phase === 'handEnd' ? handEndText(m) :
     state.phase === 'matchEnd' ? 'Fin del partido' :
     m.passingSeat !== null && m.passingSeat !== undefined ? (m.passingSeat === (mine && mine.seat) ? 'No tienes ficha que case: pasas… toc toc' : seatName(m.passingSeat) + ' pasa… toc toc') :
-    myTurn ? '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')) : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
+    myTurn ? (state.settings.mode === 'tasajo' && !myMoves.length
+        ? (m.tasajo && m.tasajo.boneyard > 0 ? (tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'No llevas: Carga tu Tasajo y Roba Fichas') : 'No llevas y la mesa se acabó: róbale una ficha a ' + seatName(m.tasajo ? m.tasajo.stealVictim : m.turn))
+        : '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
+      : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
   // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
   // pase es automático con su toc toc, así que el botón nunca hace falta.
   if (myTurn && !eraMiTurno) vibrar(120); // aviso en la mano al llegar tu turno
   eraMiTurno = !!myTurn;
   const pb = $('passBtn');
+  const db = $('drawBtn');
+  const tasajoRobar = state.settings.mode === 'tasajo' && myTurn && !myMoves.length && m.tasajo && m.tasajo.boneyard > 0;
+  // Textos de Renier: al primer robo «Carga tu Tasajo y Roba Fichas»;
+  // si robó y sigue sin llevar, «Sigue Robando hasta que lleves».
+  if (!myTurn) tasajoRobos = 0;
+  db.textContent = tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'Carga tu Tasajo y Roba Fichas';
+  db.classList.toggle('hidden', !tasajoRobar);
   pb.classList.toggle('hidden', !!(myTurn && myMoves.length));
   pb.disabled = true;
   pb.textContent = (mine && m.passingSeat === mine.seat) ? 'Pasando…' : 'Pasar';
@@ -1102,6 +1137,13 @@ function culilloStory(m) {
 }
 
 function resultHtml(m) {
+  if (m.result && m.result.tasajo) {
+    const r = m.result;
+    let h = '<h3>Carga Tasajo — fin del juego</h3>';
+    r.placements.forEach((seat, i) => { h += '<p>' + (i + 1) + '. ' + escapeHtml(seatName(seat)) + ' — ganó</p>'; });
+    h += '<p><b>' + escapeHtml(seatName(r.loserSeat)) + '</b> quedó último: cargó el tasajo.</p>';
+    return h;
+  }
   const r = m.result;
   const s = r.summary || {};
   const finalScore = Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ');
@@ -1587,6 +1629,19 @@ function celebrate(kind, marks, youWon) {
   } else if (kind === 'victoria') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
     playSound('victoria');
+  } else if (kind === 'tasajoWin') {
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>';
+    playSound('victoria');
+  } else if (kind === 'tasajoSegundo') {
+    html = '<div class="bigText">Segundo Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>';
+  } else if (kind === 'tasajoTercero') {
+    html = '<div class="bigText">Tercer Lugar</div><p>Te pegaste y saliste del Carga Tasajo.</p>';
+  } else if (kind === 'tasajoLose') {
+    html = '<div class="bigText">Perdiste</div><p>Quedaste último: cargaste el tasajo.</p>';
+    // Música de derrota: tonos tristes descendentes.
+    tone(392, ac().currentTime + 0.05, 0.4, 'triangle', 0.18);
+    tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
+    tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
   } else if (kind === 'derrota') {
     html = '<div class="bigText">Perdiste</div>' + winnerLine + scoreLine + '<p>La revancha te espera, campeón.</p>';
     tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);

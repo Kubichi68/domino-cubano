@@ -188,3 +188,7 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 .normasCard ul { margin: 8px 0 8px 18px; padding: 0; }
 #normasBox { position: fixed; inset: 0; background: rgba(0,10,40,.62); z-index: 80; overflow: auto; }
 #normasBox.hidden { display: none; }
+
+/* Carga Tasajo: dorsos robables del jugador de la derecha */
+.back.stealable { cursor: pointer; outline: 2px solid #ffd54d; outline-offset: 1px; border-radius: 4px; animation: jokeIn .35s both; }
+#drawBtn { background: #b71c1c; color: #fff; font-weight: 700; }
