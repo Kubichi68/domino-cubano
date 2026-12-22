@@ -66,6 +66,7 @@ body[data-tapete="blanco"] #countBox{background:#002a8f}
    animación anterior terminaba en opacity 0 y al acabar el letrero
    volvía a verse: parecía que el mensaje se repetía. */
 #passSign.jokeIn{animation:jokeIn .35s ease-out both}
+#passSign.joke.capicuaBig{font-size:clamp(34px,7vw,64px);border-width:5px;background:rgba(120,0,0,.92)}
 @keyframes jokeIn{
   0%{transform:translate(-50%,-50%) scale(.85);opacity:0}
   100%{transform:translate(-50%,-50%) scale(1);opacity:1}
