@@ -1319,7 +1319,14 @@ function scheduleTurn(room, keepDeadline = false) {
   }
   // Sin ficha que case no se espera a nadie: pase directo con su toc toc.
   if (!playableMoves(room, m.turn).length) { autoPass(room, m.turn); return; }
-  if (room.settings.pace === 'expres') {
+  // La Quincena es 1 minuto por turno sí o sí (Renier, 2026-12-22):
+  // ritmo fijo de la modalidad, ignorando el selector de Ritmo;
+  // al vencer, el sistema juega (o se pasa) por el jugador.
+  if (isQuincena(room)) {
+    m.timerEnds = Date.now() + 60000;
+    m.timerSeat = m.turn;
+    m.timer = setTimeout(() => { autoMove(room); }, 60000);
+  } else if (room.settings.pace === 'expres') {
     m.timerEnds = Date.now() + 30000;
     m.timer = setTimeout(() => { autoMove(room); }, 30000);
   } else m.timerEnds = null;
@@ -1887,7 +1894,7 @@ wss.on('connection', (ws) => {
         room.settings.target = room.settings.campeones ? 100
           : room.settings.mode === 'quincena' ? ([150, 200].includes(msg.target) ? msg.target : 150)
           : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
-        room.settings.pace = room.settings.mode === 'tasajo' ? 'expres' : (msg.pace === 'expres' ? 'expres' : 'clasica');
+        room.settings.pace = room.settings.mode === 'tasajo' ? 'expres' : room.settings.mode === 'quincena' ? 'minuto' : (msg.pace === 'expres' ? 'expres' : 'clasica');
         // «Sin máquinas» manda: con él activo los bots nunca rellenan.
         room.settings.sinMaquinas = msg.sinMaquinas !== undefined ? !!msg.sinMaquinas : !msg.fillBots;
         room.settings.fillBots = !!msg.fillBots && !room.settings.sinMaquinas;
