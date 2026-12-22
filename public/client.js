@@ -35,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-5';
+const CLIENT_BUILD = '2026-12-22-6';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
