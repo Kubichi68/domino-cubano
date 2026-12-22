@@ -15,14 +15,30 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-21-9';
+const BUILD = '2026-12-22-1';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
 // en las pruebas automáticas.)
 const ABANDON_MS = Number(process.env.DOMINO_ABANDON_MS) > 0 ? Number(process.env.DOMINO_ABANDON_MS) : 20000;
 const ACTIVE_PHASES = ['picking', 'playing', 'salida', 'handEnd', 'saleTu'];
-const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet'];
+// Nombres cubanos de las máquinas (Renier, 2026-12-22): en cada
+// partida se eligen al azar sin repetir en la mesa, para que no sea
+// siempre Jorge el que se sienta.
+const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Reinier', 'Lianet',
+  'Yuniel', 'Yordanis', 'Maikel', 'Yoel', 'Yosvani', 'Duniel', 'Ernesto', 'Fidelito',
+  'Maritza', 'Yamilé', 'Damaris', 'Niurka', 'Yanelis', 'Idalmis', 'Yudith', 'Mireya',
+  'Cándido', 'Eusebio', 'Rogelio', 'Amaury', 'Bárbaro', 'Cecilio', 'Domingo', 'Evelio',
+  'Fermín', 'Gervasio', 'Hermenegildo', 'Ignacio', 'Jacinto', 'Leovigildo'];
+// Solo para las pruebas automáticas: acorta esperas y fija el lavado.
+const TEST_FAST = process.env.DOMINO_TEST_FAST === '1';
+const fastMs = (ms, fast) => (TEST_FAST ? fast : ms);
+function testRnd(handNumber, matchSeq) {
+  const seed = Number(process.env.DOMINO_TEST_SEED);
+  if (!Number.isFinite(seed) || !process.env.DOMINO_TEST_SEED) return null;
+  let a = (seed + handNumber * 1000 + (matchSeq || 1)) >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
 function censor(text) {
@@ -123,6 +139,7 @@ function adoptBackup(pid, name, backup) {
   return w;
 }
 function attachWallet(player, msg) {
+  if (player.bot) return null; // las máquinas no tienen cartera ni salen en la tabla
   const pid = sanitizePid(msg && msg.pid);
   player.pid = pid;
   if (!pid) return null;
@@ -147,7 +164,10 @@ function pullaCalendarInfo(w) {
   return { today, canClaim, nextStreak, cycleDay, claimedInCycle: canClaim ? cycleDay - 1 : cycleDay, todayReward: PULLA_CALENDAR[cycleDay - 1] };
 }
 function pullaTable(forPid) {
-  const all = [...wallets.values()].sort((a, b) => b.lifetime - a.lifetime || a.name.localeCompare(b.name));
+  // Tabla de la casa solo de jugadores humanos (Renier, 2026-12-22:
+  // «siempre sale jorge»): las máquinas no tienen cartera y sus
+  // nombres quedan reservados fuera de la tabla.
+  const all = [...wallets.values()].filter((w) => !w.bot && !BOT_NAMES.includes(w.name)).sort((a, b) => b.lifetime - a.lifetime || a.name.localeCompare(b.name));
   const pos = forPid ? all.findIndex((w) => w.pid === forPid) + 1 : 0;
   return { top: all.slice(0, 20).map((w) => ({ name: w.name, lifetime: w.lifetime, rank: rankOf(w.lifetime).name })), yourPos: pos || null, total: all.length };
 }
@@ -169,6 +189,7 @@ function sendPulla(player) {
   if (w && player.ws && player.ws.readyState === 1) send(player, pullaPayload(w));
 }
 function awardPulla(player, amount, reason, toast = true) {
+  if (!player || player.bot) return 0;
   const w = walletOf(player);
   if (!w || !amount) return 0;
   w.balance += amount; w.lifetime += amount; w.updatedAt = pullaNow();
@@ -212,7 +233,7 @@ function selectRack(player, rackId) {
 // de extra. La victoria por abandono paga 15, sin extras.
 function awardMatchPullas(room, marks, forced) {
   const mode = room.settings.mode;
-  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
   const winSeats = sides[marks.winnerSide] || [];
   let amount = 25; const extras = [];
   if (forced && forced.abandonSeat !== undefined) amount = 15;
@@ -225,6 +246,7 @@ function awardMatchPullas(room, marks, forced) {
     const p = playerAtSeat(room, seat);
     if (p && !p.bot) { const w = walletOf(p); if (w) w.wins += 1; awardPulla(p, amount, 'Victoria' + (extras.length ? ' (' + extras.join(', ') + ')' : '')); }
   });
+  return amount;
 }
 // Tiempo en la mesa: 1 pulla por cada 30 s sentado en una partida en
 // curso (2 por minuto), con tope diario para que nadie farmee sin jugar.
@@ -257,6 +279,97 @@ function seatCountFor(mode) { return mode === '1v1' ? 2 : 4; }
 // del resto, robar hasta llevar y, si se acaban las de la mesa, robarle
 // a ciegas al de la derecha. Sin tantos y sin celebración: el último pierde.
 function isTasajo(room) { return room.settings.mode === 'tasajo'; }
+// La Quincena (modalidad preferida de Renier, dictada el 2026-12-21):
+// 2, 3 o 4 jugadores individual, 10 fichas cada uno, dormidas fuera.
+// Primera data: se canta doble nueve, doble ocho… y sale quien tenga
+// el doble cantado, que se juega por las 4 cabezas (cruz). Cada jugada
+// suma las cabezas abiertas; los dobles cuentan sus dos caras mientras
+// les quede un lado libre. Se anota solo si la suma es 5 o múltiplo de
+// 5, con tope de 45 por jugada. Pegarse: +10 y los extremos si suman
+// múltiplo de 5, y le toca la salida de la siguiente data, que es
+// libre (cualquier ficha buscando múltiplo de 5). Tranque: sale la
+// mano más bajita y no se anota nada por el tranque.
+function isQuincena(room) { return room.settings.mode === 'quincena'; }
+function qNewBoard(tile) {
+  if (G.isDouble(tile)) {
+    return { center: tile.slice(), spinner: true, arms: ['E', 'W', 'N', 'S'].map((dir) => ({ dir, open: tile[0], tiles: [] })) };
+  }
+  return { center: tile.slice(), spinner: false, arms: [{ dir: 'W', open: tile[0], tiles: [] }, { dir: 'E', open: tile[1], tiles: [] }] };
+}
+function qArmContribution(arm) {
+  if (!arm.tiles.length) return 0;
+  const last = arm.tiles[arm.tiles.length - 1];
+  return G.isDouble(last.tile) ? last.tile[0] * 2 : last.placed[1];
+}
+function qSum(board) {
+  if (!board) return 0;
+  // Sin cruz (salida libre con ficha normal): cuentan las dos
+  // cabezas, la del brazo jugado y la que queda libre (9/6 suma 15).
+  if (!board.spinner) {
+    return board.arms.reduce((s, arm) => s + (arm.tiles.length ? qArmContribution(arm) : arm.open), 0);
+  }
+  let sum = board.arms.reduce((s, arm) => s + qArmContribution(arm), 0);
+  // El doble de la cruz cuenta sus dos caras mientras le quede un
+  // lado largo libre: con dos brazos ya jugados deja de contar y
+  // solo suman las cabezas de los brazos (ejemplos de Renier:
+  // 3/4 suma 4+6=10; 4/9 suma 9+6=15; 3/1 por el otro lado suma
+  // 9+1=10; 3/0 por una cabeza libre suma 9+1+0=10).
+  const occupied = board.arms.filter((arm) => arm.tiles.length).length;
+  if (board.spinner && occupied < 2) sum += board.center[0] * 2;
+  return sum;
+}
+function qScoreForSum(sum) { return sum > 0 && sum % 5 === 0 ? Math.min(sum, 45) : 0; }
+function qLegalMoves(hand, board) {
+  const moves = [];
+  hand.forEach((t, idx) => {
+    if (!board) { moves.push({ idx, end: 'E' }); return; }
+    for (const arm of board.arms) {
+      if (t[0] === arm.open || t[1] === arm.open) moves.push({ idx, end: arm.dir });
+    }
+  });
+  return moves;
+}
+function qApply(board, tile, dir) {
+  if (!board) return { board: qNewBoard(tile), placed: tile.slice(), armDir: G.isDouble(tile) ? 'E' : 'E' };
+  const arm = board.arms.find((a) => a.dir === dir) || board.arms.find((a) => tile[0] === a.open || tile[1] === a.open);
+  if (!arm || (tile[0] !== arm.open && tile[1] !== arm.open)) return null;
+  const outer = tile[0] === arm.open ? tile[1] : tile[0];
+  const placed = [arm.open, outer];
+  arm.tiles.push({ tile: tile.slice(), placed });
+  arm.open = outer;
+  return { board, placed, armDir: arm.dir };
+}
+function qCloneBoard(board) {
+  if (!board) return null;
+  return { center: board.center.slice(), spinner: board.spinner, arms: board.arms.map((a) => ({ dir: a.dir, open: a.open, tiles: a.tiles.map((t) => ({ tile: t.tile.slice(), placed: t.placed.slice() })) })) };
+}
+function qBlocked(hands, board) {
+  if (!board) return false;
+  return hands.every((h) => qLegalMoves(h, board).length === 0);
+}
+// La máquina de La Quincena: prefiere la jugada que más anota; a
+// igualdad, pegarse y soltar puntos.
+function qBotChoose(room, seat) {
+  const m = room.match;
+  const hand = m.hands[seat];
+  let moves = qLegalMoves(hand, m.qBoard);
+  if (m.forcedTile) moves = moves.filter((x) => G.tileId(hand[x.idx]) === m.forcedTile);
+  if (!moves.length) return null;
+  let best = null;
+  for (const mv of moves) {
+    const tile = hand[mv.idx];
+    const trial = qCloneBoard(m.qBoard);
+    const res = qApply(trial, tile, mv.end);
+    if (!res) continue;
+    const sum = qSum(res.board);
+    const pegado = hand.length === 1;
+    let score = (pegado ? 10 + qScoreForSum(sum) : qScoreForSum(sum)) * 10;
+    if (pegado) score += 50;
+    score += G.tileSum(tile) * 0.2 + Math.random() * 0.5;
+    if (!best || score > best.score) best = { ...mv, score };
+  }
+  return best;
+}
 function handTarget(room) { return isTasajo(room) ? 4 : 10; }
 function matchCount(room) { return room.match && room.match.n ? room.match.n : seatCountFor(room.settings.mode); }
 function tasajoActive(room, seat) { const m = room.match; return m && !m.exited.includes(seat); }
@@ -311,9 +424,10 @@ function playerAtSeat(room, seat) { return [...room.players.values()].find((p) =
 function addBots(room) {
   const n = seatCountFor(room.settings.mode);
   const usedNames = new Set([...room.players.values()].map((p) => p.name));
+  const pool = G.shuffle(BOT_NAMES.filter((x) => !usedNames.has(x)));
   for (let seat = 0; seat < n; seat++) {
     if (!playerAtSeat(room, seat)) {
-      const name = BOT_NAMES.find((x) => !usedNames.has(x)) || ('Máquina ' + (seat + 1));
+      const name = pool.shift() || ('Máquina ' + (seat + 1));
       usedNames.add(name);
       const bot = { id: 'bot' + nextPlayerId++, name, bot: true, seat, connected: true, token: null, ws: null };
       room.players.set(bot.id, bot);
@@ -448,6 +562,14 @@ function publicState(room, forPlayer) {
         stealVictim: room.phase === 'playing' && !m.sleeping.length && !tasajoCanPlay(room, m.turn) ? tasajoStealVictim(room, m.turn) : null,
         canDraw: room.phase === 'playing' && m.sleeping.length > 0 && !tasajoCanPlay(room, m.turn),
       } : null,
+      quincena: isQuincena(room) ? {
+        board: m.qBoard || null,
+        sum: m.qSum || 0,
+        last: m.qLast || null,
+        handScores: (m.qHandScores || []).slice(),
+        boneyard: m.sleeping ? m.sleeping.length : 0,
+        names: m.seatNames || [],
+      } : null,
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
       revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida' ? m.hands : null,
     };
@@ -458,7 +580,7 @@ function pushState(room) { room.lastActivity = Date.now(); for (const p of room.
 
 function sideScores(room) {
   const m = room.match; if (!m) return {};
-  const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+  const sides = G.sidesOf(room.settings.mode, (isTasajo(room) || isQuincena(room)) ? matchCount(room) : seatCountFor(room.settings.mode));
   const out = {};
   for (const [sd, seats] of Object.entries(sides)) out[sd] = seats.reduce((s, seat) => s + (m.scores[seat] || 0), 0);
   return out;
@@ -473,8 +595,9 @@ function startMatch(room) {
   const fill = room.settings.fillBots && !room.settings.sinMaquinas;
   if (fill) addBots(room);
   let n = seatCountFor(room.settings.mode);
-  if (isTasajo(room)) {
-    // Carga Tasajo: no hay que completar la mesa; con 2 ya se juega.
+  if (isTasajo(room) || isQuincena(room)) {
+    // Carga Tasajo y La Quincena: no hay que completar la mesa; con
+    // 2 ya se juega (La Quincena: 2, 3 o 4 individual).
     const seated = seatedPlayers(room);
     if (seated.length < 2) return { waiting: true, missing: 2 - seated.length };
     seated.forEach((p, i) => { p.seat = i; });
@@ -488,6 +611,7 @@ function startMatch(room) {
     seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
     winsCounted: [], celebrated: [],
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
+    qBoard: null, qSum: 0, qLast: null, qHandScores: Array(n).fill(0), qReachedSeat: null,
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
@@ -570,13 +694,15 @@ function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = matchCount(room);
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
-  m.deck = G.shuffle(G.buildSet());
+  const rnd = testRnd(m.handNumber + 1, room.matchSeq || 1);
+  m.deck = rnd ? G.shuffle(G.buildSet(), rnd) : G.shuffle(G.buildSet());
   m.scatter = G.makeScatter(55);
   m.pickQueues = Array.from({ length: n }, () => []);
   m.taken = Array(55).fill(null);
   m.hands = Array.from({ length: n }, () => []);
   m.sleeping = [];
   m.chain = []; m.ends = null; m.handNumber++;
+  m.qBoard = null; m.qSum = 0; m.qLast = null; m.qHandScores = Array(n).fill(0);
   m.pendingLeader = leaderSeat;
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
@@ -600,13 +726,13 @@ function startPicking(room, leaderSeat) {
   // fichas cada 4 s, pero a los demás les siguen contando sus 20 s.
   m.pickStalled = {}; m.pickAutoAt = null; m.pickTimers = {}; m.pickAutoAtBySeat = {};
   // Dar agua: 1,3 s de remolino en el cliente antes de poder elegir.
-  m.pickAnimUntil = Date.now() + 1300;
+  m.pickAnimUntil = Date.now() + fastMs(1300, 60);
   room.phase = 'picking';
   m.lastEvent = { type: 'picking', handNumber: m.handNumber };
   pushState(room);
   schedulePick(room);
   // Al terminar el dar agua, un estado fresco para que los clientes elijan.
-  setTimeout(() => { if (rooms.has(room.code) && room.phase === 'picking') { pushState(room); schedulePick(room); } }, 1350);
+  setTimeout(() => { if (rooms.has(room.code) && room.phase === 'picking') { pushState(room); schedulePick(room); } }, fastMs(1350, 80));
 }
 
 function clearPickTimers(m) {
@@ -668,11 +794,11 @@ function resolveAbandon(room, seat) {
     m.exited = m.exited.concat(active);
     return endTasajo(room, seat);
   }
-  // Partida a tantos: gana el bando que sigue sentado. En parejas
+  // Partida a tantos (Tantos): gana el bando que sigue sentado. En parejas
   // pierde el bando del que abandonó; en 1 contra 1, el rival; en
   // Sólo pa' sólo, el sentado con más tantos.
   const mode = room.settings.mode;
-  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
   const abandonSide = String(G.sideOf(seat, mode));
   const scores = sideScores(room);
   const candidates = Object.keys(sides).filter((sd) => sd !== abandonSide);
@@ -831,7 +957,33 @@ function finishPicking(room) {
     const p = playerAtSeat(room, s);
     if (p && p.bot) doSwap(room, s);
   }
-  if (m.handNumber === 1 && m.rematchLeader !== null && m.rematchLeader !== undefined) {
+  if (isQuincena(room)) {
+    if (m.handNumber === 1) {
+      // Primera data: se canta doble nueve, doble ocho… hasta que
+      // alguien tenga el doble cantado; ese sale con ese doble por
+      // las 4 cabezas. (También en la revancha: la primera data de
+      // La Quincena siempre se canta.)
+      let best = null;
+      m.hands.forEach((h, seat) => h.forEach((t) => {
+        if (G.isDouble(t) && (!best || t[0] > best.tile[0])) best = { seat, tile: t };
+      }));
+      if (best) {
+        m.leader = best.seat; m.forcedTile = G.tileId(best.tile);
+        m.lastEvent = { type: 'quincenaCantado', seat: best.seat, tile: best.tile, doble: best.tile[0] };
+      } else {
+        // Sin ningún doble en la mesa (todo en las dormidas): sale
+        // la ficha más alta, sin cruz. A veredicto de Renier.
+        const lead = G.firstLeader(m.hands);
+        m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile);
+        m.lastEvent = { type: 'quincenaSinDoble', seat: lead.seat, tile: lead.tile };
+      }
+    } else {
+      // Siguiente data: salida libre, sin obligación de doble. Si la
+      // salida no suma múltiplo de 5, no anota nada.
+      m.leader = m.pendingLeader; m.forcedTile = null;
+      m.lastEvent = { type: 'newHand', seat: m.pendingLeader, handNumber: m.handNumber, quincena: true };
+    }
+  } else if (m.handNumber === 1 && m.rematchLeader !== null && m.rematchLeader !== undefined) {
     // Revancha: sale el ganador del partido anterior con la ficha que
     // quiera (sin salida obligada por el doble más alto).
     m.leader = m.rematchLeader; m.forcedTile = null;
@@ -1000,7 +1152,7 @@ function tasajoExit(room, seat, reason) {
     p.freedSeat = seat; p.tasajoFree = true; p.seat = null;
     send(p, {
       type: 'celebrate', kind: tasajoKindForPlace(place), youWon: true, free: true, place: place + 1,
-      marks: { tasajo: true, placements: m.exited.slice(), names: m.seatNames || [], loserSeat: null },
+      marks: { tasajo: true, placements: m.exited.slice(), names: m.seatNames || [], loserSeat: null, pullaAward: place === 0 ? 25 : place === 1 ? 15 : place === 2 ? 10 : 0 },
     });
   }
   return false;
@@ -1036,11 +1188,16 @@ function endTasajo(room, loserSeat) {
 }
 
 // Robar una ficha de la mesa (con el sonido del pase, su toc toc).
-function tasajoDraw(room, seat) {
+// Renier (2026-12-22): el jugador elige él mismo qué ficha robar de las
+// que quedan a la vista por el dorso, una a una hasta que lleve; nada
+// automático. Sin índice válido (máquinas, Exprés al acabarse el tiempo)
+// se roba la primera.
+function tasajoDraw(room, seat, idx) {
   const m = room.match;
   if (!isTasajo(room) || room.phase !== 'playing' || m.turn !== seat) return false;
   if (tasajoCanPlay(room, seat) || !m.sleeping.length) return false;
-  m.hands[seat].push(m.sleeping.shift());
+  const i = Number.isInteger(idx) && idx >= 0 && idx < m.sleeping.length ? idx : 0;
+  m.hands[seat].push(m.sleeping.splice(i, 1)[0]);
   m.lastEvent = { type: 'draw', seat, count: m.hands[seat].length, boneyard: m.sleeping.length };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
@@ -1110,7 +1267,9 @@ function doSwap(room, seat) {
   if (m.forcedTile && !m.hands[m.leader].some((t) => G.tileId(t) === m.forcedTile)) {
     const lead = G.firstLeader(m.hands);
     m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile); m.turn = lead.seat;
-    m.lastEvent = { type: 'firstLead', seat: lead.seat, tile: lead.tile };
+    m.lastEvent = isQuincena(room)
+      ? { type: 'quincenaCantado', seat: lead.seat, tile: lead.tile, doble: lead.tile[0] }
+      : { type: 'firstLead', seat: lead.seat, tile: lead.tile };
   }
   return true;
 }
@@ -1118,7 +1277,7 @@ function doSwap(room, seat) {
 // Jugadas que el jugador en turno puede hacer de verdad (con salida obligada).
 function playableMoves(room, seat) {
   const m = room.match;
-  const moves = G.legalMoves(m.hands[seat], m.ends);
+  const moves = isQuincena(room) ? qLegalMoves(m.hands[seat], m.qBoard) : G.legalMoves(m.hands[seat], m.ends);
   return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
 
@@ -1164,7 +1323,7 @@ function scheduleTurn(room, keepDeadline = false) {
     m.timerEnds = Date.now() + 30000;
     m.timer = setTimeout(() => { autoMove(room); }, 30000);
   } else m.timerEnds = null;
-  if (p.bot) m.botTimer = setTimeout(() => botTurn(room), 900 + Math.random() * 700);
+  if (p.bot) m.botTimer = setTimeout(() => botTurn(room), fastMs(900 + Math.random() * 700, 30));
   else {
     // Bromas de Renier: a los 20 s pensando sale una frase que rota
     // en el partido para no repetirse: el ajedrez, Martí, el mañana
@@ -1217,11 +1376,13 @@ function autoPass(room, seat) {
   m.passTimer = setTimeout(() => {
     m.passingSeat = null; m.jokeSeat = null; m.enemyJoke = null;
     if (!rooms.has(room.code) || room.phase !== 'playing') return;
-    if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
-    m.turn = (seat + 1) % seatCountFor(room.settings.mode);
+    if (isQuincena(room)) {
+      if (qBlocked(m.hands, m.qBoard)) return endHand(room, { quincenaTranque: true });
+    } else if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
+    m.turn = (seat + 1) % matchCount(room);
     pushState(room);
     scheduleTurn(room);
-  }, (joke || enemyJoke) ? 2600 : 1200); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
+  }, fastMs((joke || enemyJoke) ? 2600 : 1200, 60)); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
   return true;
 }
 
@@ -1240,7 +1401,7 @@ function tasajoAuto(room) {
 
 function autoMove(room) {
   const m = room.match;
-  const move = G.botChooseMove(m.hands[m.turn], m.ends);
+  const move = isQuincena(room) ? qBotChoose(room, m.turn) : G.botChooseMove(m.hands[m.turn], m.ends);
   if (move) playTile(room, m.turn, move.idx, move.end, true);
   else passTurn(room, m.turn, true);
 }
@@ -1253,6 +1414,102 @@ function botTurn(room) {
   autoMove(room);
 }
 
+// Bromas de Renier: cada doble tiene sus nombres y rotan en el
+// partido para no repetirse (ampliados el 2026-12-22 a pedido suyo).
+function triggerDoubleJokes(room, seat, tile) {
+  const m = room.match;
+  // Broma del doble blanco: cuatro frases que rotan en el partido.
+  if (tile[0] === 0 && tile[1] === 0) {
+    m.blancoCount = (m.blancoCount || 0) + 1;
+    const blancoLevels = ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma'];
+    m.blancoLevel = blancoLevels[(m.blancoCount - 1) % blancoLevels.length];
+    m.blancoSeat = seat;
+    clearTimeout(m.blancoTimer);
+    m.blancoTimer = setTimeout(() => { m.blancoSeat = null; m.blancoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 1: cuatro nombres que rotan en el partido.
+  if (tile[0] === 1 && tile[1] === 1) {
+    m.pullaCount = (m.pullaCount || 0) + 1;
+    const pullaLevels = ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito'];
+    m.pullaLevel = pullaLevels[(m.pullaCount - 1) % pullaLevels.length];
+    m.pullaSeat = seat;
+    clearTimeout(m.pullaTimer);
+    m.pullaTimer = setTimeout(() => { m.pullaSeat = null; m.pullaLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 2: cuatro nombres que rotan en el partido.
+  if (tile[0] === 2 && tile[1] === 2) {
+    m.dulceCount = (m.dulceCount || 0) + 1;
+    const dulceLevels = ['dulce', 'copelia', 'dulcinea', 'duque', 'patico', 'cisne', 'parejita', 'dueto'];
+    m.dulceLevel = dulceLevels[(m.dulceCount - 1) % dulceLevels.length];
+    m.dulceSeat = seat;
+    clearTimeout(m.dulceTimer);
+    m.dulceTimer = setTimeout(() => { m.dulceSeat = null; m.dulceLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 3: siete nombres que rotan en el partido.
+  if (tile[0] === 3 && tile[1] === 3) {
+    m.tribiCount = (m.tribiCount || 0) + 1;
+    const tribiLevels = ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza', 'tridente', 'trespatines', 'triangulo', 'trilogia'];
+    m.tribiLevel = tribiLevels[(m.tribiCount - 1) % tribiLevels.length];
+    m.tribiSeat = seat;
+    clearTimeout(m.tribiTimer);
+    m.tribiTimer = setTimeout(() => { m.tribiSeat = null; m.tribiLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 4: seis nombres que rotan en el partido.
+  if (tile[0] === 4 && tile[1] === 4) {
+    m.cuartoCount = (m.cuartoCount || 0) + 1;
+    const cuartoLevels = ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas', 'mesa', 'silla', 'cuarteto', 'cuatroesquinas'];
+    m.cuartoLevel = cuartoLevels[(m.cuartoCount - 1) % cuartoLevels.length];
+    m.cuartoSeat = seat;
+    clearTimeout(m.cuartoTimer);
+    m.cuartoTimer = setTimeout(() => { m.cuartoSeat = null; m.cuartoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 5: cinco nombres que rotan en el partido.
+  if (tile[0] === 5 && tile[1] === 5) {
+    m.comerCount = (m.comerCount || 0) + 1;
+    const comerLevels = ['comer', 'curvas', 'quintin', 'monja', 'murieron5', 'quincena', 'manita', 'quinteto', 'cincoesquinas'];
+    m.comerLevel = comerLevels[(m.comerCount - 1) % comerLevels.length];
+    m.comerSeat = seat;
+    clearTimeout(m.comerTimer);
+    m.comerTimer = setTimeout(() => { m.comerSeat = null; m.comerLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 6: cinco nombres que rotan en el partido.
+  if (tile[0] === 6 && tile[1] === 6) {
+    m.locoCount = (m.locoCount || 0) + 1;
+    const locoLevels = ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6', 'mediadocena', 'sexteto', 'seisdeenero'];
+    m.locoLevel = locoLevels[(m.locoCount - 1) % locoLevels.length];
+    m.locoSeat = seat;
+    clearTimeout(m.locoTimer);
+    m.locoTimer = setTimeout(() => { m.locoSeat = null; m.locoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 7: cuatro nombres que rotan en el partido.
+  if (tile[0] === 7 && tile[1] === 7) {
+    m.sieteCount = (m.sieteCount || 0) + 1;
+    const sieteLevels = ['septiembre', 'sucio', 'nadie', 'murieron7', 'septeto', 'sietecolores', 'semana', 'suerte'];
+    m.sieteLevel = sieteLevels[(m.sieteCount - 1) % sieteLevels.length];
+    m.sieteSeat = seat;
+    clearTimeout(m.sieteTimer);
+    m.sieteTimer = setTimeout(() => { m.sieteSeat = null; m.sieteLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 8: tres nombres que rotan en el partido.
+  if (tile[0] === 8 && tile[1] === 8) {
+    m.ochoCount = (m.ochoCount || 0) + 1;
+    const ochoLevels = ['ochoa', 'octavio', 'oshun', 'octeto', 'ochocalles', 'infinito', 'gafas'];
+    m.ochoLevel = ochoLevels[(m.ochoCount - 1) % ochoLevels.length];
+    m.ochoSeat = seat;
+    clearTimeout(m.ochoTimer);
+    m.ochoTimer = setTimeout(() => { m.ochoSeat = null; m.ochoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+  // Broma del doble 9: siete nombres que rotan en el partido.
+  if (tile[0] === 9 && tile[1] === 9) {
+    m.nueveCount = (m.nueveCount || 0) + 1;
+    const nueveLevels = ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas', 'noventa', 'nuevevidas', 'nuevemeses', 'nueveesquinas'];
+    m.nueveLevel = nueveLevels[(m.nueveCount - 1) % nueveLevels.length];
+    m.nueveSeat = seat;
+    clearTimeout(m.nueveTimer);
+    m.nueveTimer = setTimeout(() => { m.nueveSeat = null; m.nueveLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+  }
+}
+
 function playTile(room, seat, idx, end, auto = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
@@ -1260,7 +1517,38 @@ function playTile(room, seat, idx, end, auto = false) {
   const tile = hand[idx];
   if (!tile) return false;
   if (m.forcedTile && G.tileId(tile) !== m.forcedTile) return false;
-  const movesBefore = G.legalMoves(hand, m.ends);
+  const movesBefore = isQuincena(room) ? qLegalMoves(hand, m.qBoard) : G.legalMoves(hand, m.ends);
+  if (isQuincena(room)) {
+    const resQ = qApply(m.qBoard, tile, end || 'E');
+    if (!resQ) return false;
+    hand.splice(idx, 1);
+    if (m.passStreak) m.passStreak[seat] = 0;
+    clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
+    triggerDoubleJokes(room, seat, tile);
+    m.qBoard = resQ.board;
+    m.chain.push({ tile: tile.slice(), end: resQ.armDir, placed: resQ.placed });
+    m.ends = m.qBoard.arms.map((a) => a.open);
+    m.forcedTile = null; m.swapOffer = [];
+    const sum = qSum(m.qBoard);
+    const pegado = hand.length === 0;
+    // Pegarse: +10 y lo que sumen los extremos si es múltiplo de 5.
+    const score = pegado ? 10 + qScoreForSum(sum) : qScoreForSum(sum);
+    m.scores[seat] += score;
+    if (!m.qHandScores) m.qHandScores = Array(matchCount(room)).fill(0);
+    m.qHandScores[seat] += score;
+    if (m.qReachedSeat === null && m.scores[seat] >= room.settings.target) m.qReachedSeat = seat;
+    m.qSum = sum;
+    m.qLast = { seat, sum, score, pegado };
+    m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
+    m.lastEvent = { type: 'play', seat, tile, end: resQ.armDir, auto, quincena: { sum, score, pegado } };
+    broadcast(room, { type: 'sound', sound: 'toc' });
+    if (pegado) return endHand(room, { quincenaPegado: seat });
+    if (qBlocked(m.hands, m.qBoard)) return endHand(room, { quincenaTranque: true });
+    m.turn = (seat + 1) % matchCount(room);
+    pushState(room);
+    scheduleTurn(room);
+    return true;
+  }
   if (isTasajo(room)) {
     const resT = G.applyMove(m.chain, m.ends, tile, end || 'L');
     if (!resT) return false;
@@ -1321,96 +1609,7 @@ function playTile(room, seat, idx, end, auto = false) {
       }
     }
   }
-  // Broma del doble blanco: cuatro frases que rotan en el partido.
-  if (tile[0] === 0 && tile[1] === 0) {
-    m.blancoCount = (m.blancoCount || 0) + 1;
-    const blancoLevels = ['blanquizal', 'blanquita', 'pesa', 'carcel'];
-    m.blancoLevel = blancoLevels[(m.blancoCount - 1) % 4];
-    m.blancoSeat = seat;
-    clearTimeout(m.blancoTimer);
-    m.blancoTimer = setTimeout(() => { m.blancoSeat = null; m.blancoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 1: cuatro nombres que rotan en el partido.
-  if (tile[0] === 1 && tile[1] === 1) {
-    m.pullaCount = (m.pullaCount || 0) + 1;
-    const pullaLevels = ['lunar', 'buey', 'una', 'pulla'];
-    m.pullaLevel = pullaLevels[(m.pullaCount - 1) % 4];
-    m.pullaSeat = seat;
-    clearTimeout(m.pullaTimer);
-    m.pullaTimer = setTimeout(() => { m.pullaSeat = null; m.pullaLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 2: cuatro nombres que rotan en el partido.
-  if (tile[0] === 2 && tile[1] === 2) {
-    m.dulceCount = (m.dulceCount || 0) + 1;
-    const dulceLevels = ['dulce', 'copelia', 'dulcinea', 'duque'];
-    m.dulceLevel = dulceLevels[(m.dulceCount - 1) % 4];
-    m.dulceSeat = seat;
-    clearTimeout(m.dulceTimer);
-    m.dulceTimer = setTimeout(() => { m.dulceSeat = null; m.dulceLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 3: siete nombres que rotan en el partido.
-  if (tile[0] === 3 && tile[1] === 3) {
-    m.tribiCount = (m.tribiCount || 0) + 1;
-    const tribiLevels = ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza'];
-    m.tribiLevel = tribiLevels[(m.tribiCount - 1) % 7];
-    m.tribiSeat = seat;
-    clearTimeout(m.tribiTimer);
-    m.tribiTimer = setTimeout(() => { m.tribiSeat = null; m.tribiLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 4: seis nombres que rotan en el partido.
-  if (tile[0] === 4 && tile[1] === 4) {
-    m.cuartoCount = (m.cuartoCount || 0) + 1;
-    const cuartoLevels = ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas'];
-    m.cuartoLevel = cuartoLevels[(m.cuartoCount - 1) % 6];
-    m.cuartoSeat = seat;
-    clearTimeout(m.cuartoTimer);
-    m.cuartoTimer = setTimeout(() => { m.cuartoSeat = null; m.cuartoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 5: cinco nombres que rotan en el partido.
-  if (tile[0] === 5 && tile[1] === 5) {
-    m.comerCount = (m.comerCount || 0) + 1;
-    const comerLevels = ['comer', 'curvas', 'quintin', 'monja', 'murieron5'];
-    m.comerLevel = comerLevels[(m.comerCount - 1) % 5];
-    m.comerSeat = seat;
-    clearTimeout(m.comerTimer);
-    m.comerTimer = setTimeout(() => { m.comerSeat = null; m.comerLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 6: cinco nombres que rotan en el partido.
-  if (tile[0] === 6 && tile[1] === 6) {
-    m.locoCount = (m.locoCount || 0) + 1;
-    const locoLevels = ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6'];
-    m.locoLevel = locoLevels[(m.locoCount - 1) % 5];
-    m.locoSeat = seat;
-    clearTimeout(m.locoTimer);
-    m.locoTimer = setTimeout(() => { m.locoSeat = null; m.locoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 7: cuatro nombres que rotan en el partido.
-  if (tile[0] === 7 && tile[1] === 7) {
-    m.sieteCount = (m.sieteCount || 0) + 1;
-    const sieteLevels = ['septiembre', 'sucio', 'nadie', 'murieron7'];
-    m.sieteLevel = sieteLevels[(m.sieteCount - 1) % 4];
-    m.sieteSeat = seat;
-    clearTimeout(m.sieteTimer);
-    m.sieteTimer = setTimeout(() => { m.sieteSeat = null; m.sieteLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 8: tres nombres que rotan en el partido.
-  if (tile[0] === 8 && tile[1] === 8) {
-    m.ochoCount = (m.ochoCount || 0) + 1;
-    const ochoLevels = ['ochoa', 'octavio', 'oshun'];
-    m.ochoLevel = ochoLevels[(m.ochoCount - 1) % 3];
-    m.ochoSeat = seat;
-    clearTimeout(m.ochoTimer);
-    m.ochoTimer = setTimeout(() => { m.ochoSeat = null; m.ochoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
-  // Broma del doble 9: siete nombres que rotan en el partido.
-  if (tile[0] === 9 && tile[1] === 9) {
-    m.nueveCount = (m.nueveCount || 0) + 1;
-    const nueveLevels = ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas'];
-    m.nueveLevel = nueveLevels[(m.nueveCount - 1) % 7];
-    m.nueveSeat = seat;
-    clearTimeout(m.nueveTimer);
-    m.nueveTimer = setTimeout(() => { m.nueveSeat = null; m.nueveLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
-  }
+  triggerDoubleJokes(room, seat, tile);
   m.chain = res.chain; m.ends = res.ends; m.forcedTile = null;
   m.swapOffer = [];
   m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
@@ -1418,7 +1617,7 @@ function playTile(room, seat, idx, end, auto = false) {
   broadcast(room, { type: 'sound', sound: 'toc' });
   if (hand.length === 0) return endHand(room, { dominoSeat: seat, capicua: res.capicua });
   if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
-  m.turn = (seat + 1) % seatCountFor(room.settings.mode);
+  m.turn = (seat + 1) % matchCount(room);
   pushState(room);
   scheduleTurn(room);
   return true;
@@ -1439,6 +1638,39 @@ function endHand(room, outcome) {
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
   m.passingSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
   const mode = room.settings.mode;
+  if (isQuincena(room)) {
+    // Fin de la data de La Quincena: los tantos ya se anotaron jugada
+    // a jugada. Pegarse da la salida de la siguiente data; en el
+    // tranque sale la mano más bajita y no se anota nada por él.
+    const pegadoSeat = outcome.quincenaPegado !== undefined ? outcome.quincenaPegado : null;
+    const individual = m.hands.map(G.handPoints);
+    let nextLeader = pegadoSeat;
+    if (nextLeader === null) {
+      nextLeader = 0;
+      for (let s2 = 1; s2 < matchCount(room); s2++) {
+        if (individual[s2] < individual[nextLeader] ||
+            (individual[s2] === individual[nextLeader] && m.hands[s2].length < m.hands[nextLeader].length)) nextLeader = s2;
+      }
+    }
+    const kind = pegadoSeat !== null ? 'quincenaPegado' : 'quincenaTranque';
+    m.handHistory.push({
+      hand: m.handNumber, winSide: nextLeader, points: (m.qHandScores || [])[nextLeader] || 0,
+      kind, winnerSeat: nextLeader, passes: m.handPasses, running: sideScores(room),
+      quincenaHandScores: (m.qHandScores || []).slice(),
+    });
+    m.lastEvent = {
+      type: 'handEnd', kind, quincena: true, winnerSeat: nextLeader,
+      points: (m.qHandScores || [])[nextLeader] || 0,
+      handScores: (m.qHandScores || []).slice(), individual,
+      sum: m.qSum || 0, last: m.qLast || null,
+    };
+    broadcast(room, { type: 'sound', sound: pegadoSeat !== null ? 'capicua' : 'tranque' });
+    if (m.scores.some((v) => v >= room.settings.target)) return endMatch(room);
+    room.phase = 'handEnd';
+    pushState(room);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, nextLeader); }, fastMs(6000, 300));
+    return true;
+  }
   let scored;
   if (outcome.dominoSeat !== undefined) {
     scored = G.scoreDomino(m.hands, outcome.dominoSeat, mode, outcome.capicua, m.dataDoble);
@@ -1474,7 +1706,7 @@ function endHand(room, outcome) {
     pushState(room);
     // Pausa de conteo: todos viran sus fichas y se ven los puntos de cada
     // mano antes de dar agua otra vez.
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, 6000);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, fastMs(6000, 300));
     return true;
   }
   m.dataDoble = false;
@@ -1508,9 +1740,9 @@ function endHand(room, outcome) {
       } else {
         m.saleTimer = setTimeout(() => resolveSaleTu(room, chooserSeat), 15000);
       }
-    }, 6000);
+    }, fastMs(6000, 300));
   } else {
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, 6000);
+    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, fastMs(6000, 300));
   }
   return true;
 }
@@ -1528,7 +1760,22 @@ function endMatch(room, forced) {
   const m = room.match;
   const mode = room.settings.mode;
   clearPickTimers(m); clearAllAbandon(room); clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.saleTimer); clearTimeout(m.salidaTimer);
-  const marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, seatCountFor(mode));
+  let marks;
+  if (isQuincena(room)) {
+    // La Quincena: sin capicúa, pollona, zapato ni Culillo (decisión
+    // por defecto a veredicto de Renier). Gana quien más tantos tenga
+    // al cerrar la data; en empate, quien llegó primero a la meta.
+    const n = matchCount(room);
+    const sideScoresQ = {};
+    for (let s2 = 0; s2 < n; s2++) sideScoresQ[s2] = m.scores[s2] || 0;
+    const top = Math.max(...Object.values(sideScoresQ));
+    const tied = Object.keys(sideScoresQ).filter((sd) => sideScoresQ[sd] === top);
+    const winnerSide = tied.length > 1 && m.qReachedSeat !== null && tied.includes(String(m.qReachedSeat))
+      ? String(m.qReachedSeat) : tied[0];
+    marks = { winnerSide, sideScores: sideScoresQ, pollonaSides: [], zapatoSides: [], culillo: null, quincena: true };
+  } else {
+    marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, seatCountFor(mode));
+  }
   if (forced && forced.winnerSide !== undefined) {
     // Victoria por abandono: sin pollona/zapato/culillo, el marcador
     // queda como iba y gana quien sigue sentado en la mesa.
@@ -1553,24 +1800,25 @@ function endMatch(room, forced) {
   // Para la revancha: sale el ganador de este partido (quien ganó la
   // última mano, que es del bando ganador).
   const lastHand = hist[hist.length - 1];
-  room.prevWinnerSeat = lastHand && lastHand.winnerSeat !== null && lastHand.winnerSeat !== undefined
+  room.prevWinnerSeat = isQuincena(room) ? Number(marks.winnerSide)
+    : lastHand && lastHand.winnerSeat !== null && lastHand.winnerSeat !== undefined
     ? lastHand.winnerSeat : G.sidesOf(mode, seatCountFor(mode))[marks.winnerSide][0];
   room.phase = 'matchEnd';
   // Pollona cuenta como dos partidas ganadas.
-  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
   const winSeats = sides[marks.winnerSide];
   const gain = marks.pollonaSides.length ? 2 : 1;
   winSeats.forEach((seat) => {
     const p = playerAtSeat(room, seat);
     if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + gain;
   });
-  awardMatchPullas(room, marks, forced);
+  marks.pullaAward = awardMatchPullas(room, marks, forced);
   // Pantallas finales por jugador: la victoria solo le sale al ganador;
   // a cada perdedor su «Perdiste» con su marca (gallina si quedó a cero,
   // bota si es zapato, culillo si le remontaron). Nada de celebrar victoria
   // a quien perdió.
   for (const p of room.players.values()) {
-    const scr = G.endScreenFor(marks, mode, seatCountFor(mode), p.seat);
+    const scr = G.endScreenFor(marks, mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode), p.seat);
     send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks });
   }
   m.lastEvent = forced && forced.abandonSeat !== undefined
@@ -1634,13 +1882,16 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'settings':
         if (!isHost || room.phase !== 'lobby') break;
-        room.settings.mode = ['parejas', '1v1', 'solo', 'tasajo'].includes(msg.mode) ? msg.mode : room.settings.mode;
-        room.settings.target = room.settings.campeones ? 100 : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
+        room.settings.mode = ['parejas', '1v1', 'solo', 'tasajo', 'quincena'].includes(msg.mode) ? msg.mode : room.settings.mode;
+        if (room.settings.mode === 'quincena' || room.settings.mode === 'tasajo') room.settings.campeones = false;
+        room.settings.target = room.settings.campeones ? 100
+          : room.settings.mode === 'quincena' ? ([150, 200].includes(msg.target) ? msg.target : 150)
+          : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
         room.settings.pace = room.settings.mode === 'tasajo' ? 'expres' : (msg.pace === 'expres' ? 'expres' : 'clasica');
         // «Sin máquinas» manda: con él activo los bots nunca rellenan.
         room.settings.sinMaquinas = msg.sinMaquinas !== undefined ? !!msg.sinMaquinas : !msg.fillBots;
         room.settings.fillBots = !!msg.fillBots && !room.settings.sinMaquinas;
-        if (msg.campeones !== undefined) { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
+        if (msg.campeones !== undefined && room.settings.mode !== 'quincena' && room.settings.mode !== 'tasajo') { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCountFor(room.settings.mode);
           for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
@@ -1673,7 +1924,7 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pass': if (me.seat !== null && me.seat !== undefined) passTurn(room, me.seat); break;
-      case 'draw': if (me.seat !== null && me.seat !== undefined) tasajoDraw(room, me.seat); break;
+      case 'draw': if (me.seat !== null && me.seat !== undefined) tasajoDraw(room, me.seat, Number(msg.index)); break;
       case 'steal': if (me.seat !== null && me.seat !== undefined) tasajoSteal(room, me.seat, Number(msg.index)); break;
       case 'salidaPick': if (me.seat !== null && me.seat !== undefined) tasajoSalidaPick(room, me.seat, Number(msg.index)); break;
       case 'pick': if (me.seat !== null && me.seat !== undefined) queuePicks(room, me.seat, [Number(msg.index)]); break;
@@ -1809,4 +2060,7 @@ setInterval(() => {
   }
 }, 60000);
 
-server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
+if (require.main === module) {
+  server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
+}
+module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD };
