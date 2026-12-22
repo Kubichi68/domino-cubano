@@ -35,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-4';
+const CLIENT_BUILD = '2026-12-22-5';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -2328,7 +2328,7 @@ const MUSIC_CONGA_OPEN = [3, 7, 11, 15];
 const MUSIC_BOMBO = [0, 4, 8, 10, 12, 14];
 const MUSIC_CAJA = [4, 12];
 const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
-const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null };
+const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null, pageHidden: false };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
 const MUSIC_FILE_VOLUME = 0.35; // bajito de sala
 function musicFile() {
@@ -2405,8 +2405,46 @@ function musicBus() {
   }
   return MUSIC.gainNode;
 }
-// Solo suena configurando la mesa: pantalla inicial (sin sala) y sala.
-function musicShouldPlay() { return MUSIC.enabled && (!state || state.phase === 'lobby'); }
+// Solo suena configurando la mesa: pantalla inicial (sin sala) y sala,
+// y solo con la app a la vista: al minimizar, cambiar de pestaña o
+// bloquear la pantalla se calla (fallo cazado por Renier el
+// 2026-12-22: «al minimizar la app, sigue sonando la musica»).
+function musicShouldPlay() {
+  return MUSIC.enabled && !MUSIC.pageHidden && !document.hidden &&
+    (!state || state.phase === 'lobby');
+}
+// Pausa inmediata, sin fundido: el mp3 se para en seco y la timba
+// sintetizada de respaldo corta su bucle y su ganancia a cero, para
+// que no quede sonando nada con la app minimizada.
+function musicPauseNow() {
+  MUSIC.pageHidden = true;
+  try {
+    if (MUSIC.fadeTimer) { clearInterval(MUSIC.fadeTimer); MUSIC.fadeTimer = null; }
+    if (MUSIC.file && !MUSIC.file.paused) MUSIC.file.pause();
+    if (MUSIC.timer) { clearInterval(MUSIC.timer); MUSIC.timer = null; }
+    if (MUSIC.gainNode && audioCtx) {
+      const now = audioCtx.currentTime;
+      MUSIC.gainNode.gain.cancelScheduledValues(now);
+      MUSIC.gainNode.gain.setValueAtTime(0, now);
+    }
+  } catch (e) { /* sin audio: el juego sigue */ }
+}
+// Al volver a la vista reanuda solo si sigue en sala, la preferencia
+// sigue activada y no está en partida (eso lo decide updateMusic).
+function musicResumeIfVisible() {
+  if (document.hidden) return;
+  MUSIC.pageHidden = false;
+  try {
+    const c = ac();
+    if (c.state === 'suspended') c.resume().then(updateMusic).catch(() => {});
+    else updateMusic();
+  } catch (e) { /* sin audio: el juego sigue */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) musicPauseNow(); else musicResumeIfVisible();
+});
+window.addEventListener('pagehide', musicPauseNow);
+window.addEventListener('pageshow', musicResumeIfVisible);
 function musicSynthStop(ctx, bus) {
   if (!MUSIC.timer) return;
   clearInterval(MUSIC.timer); MUSIC.timer = null;
@@ -2417,6 +2455,9 @@ function musicSynthStop(ctx, bus) {
 }
 function updateMusic() {
   try {
+    // Con la app oculta no se despierta el audio ni suena nada,
+    // aunque lleguen estados del servidor estando minimizada.
+    if (MUSIC.pageHidden || document.hidden) { musicPauseNow(); updateMusicBtn(); return; }
     const ctx = ac();
     if (ctx.state !== 'running') return; // aún sin gesto del jugador
     const bus = musicBus();
@@ -2470,6 +2511,7 @@ window.__dominoMusic = {
     fileVolume: MUSIC.file ? MUSIC.file.volume : 0,
     scheduled: MUSIC.scheduled,
     gain: MUSIC.gainNode ? MUSIC.gainNode.gain.value : 0, phase: state ? state.phase : null,
+    pageHidden: MUSIC.pageHidden,
   }),
 };
 
