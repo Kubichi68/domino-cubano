@@ -33,6 +33,9 @@ const BOT_NAMES = ['Jorge', 'Marta', 'Osmany', 'Dayán', 'Yusbel', 'Yamila', 'Re
 // Solo para las pruebas automáticas: acorta esperas y fija el lavado.
 const TEST_FAST = process.env.DOMINO_TEST_FAST === '1';
 const fastMs = (ms, fast) => (TEST_FAST ? fast : ms);
+// Solo para pruebas: acorta el reloj de la broma de pensar (20 s en real).
+const THINK_MS = Number(process.env.DOMINO_TEST_THINK_MS) > 0 ? Number(process.env.DOMINO_TEST_THINK_MS) : 20000;
+const THINK_PHASE_MS = Number(process.env.DOMINO_TEST_THINK_MS) > 0 ? 200 : 1800;
 function testRnd(handNumber, matchSeq) {
   const seed = Number(process.env.DOMINO_TEST_SEED);
   if (!Number.isFinite(seed) || !process.env.DOMINO_TEST_SEED) return null;
@@ -444,7 +447,7 @@ function deleteRoom(room) {
   const m = room.match;
   if (m) {
     clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
-    clearTimeout(m.thinkTimer); clearPickTimers(m); clearTimeout(m.saleTimer);
+    clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearPickTimers(m); clearTimeout(m.saleTimer);
     clearTimeout(m.salidaTimer); clearAllAbandon(room);
   }
   rooms.delete(room.code);
@@ -482,9 +485,14 @@ function publicState(room, forPlayer) {
       result: m.result || null, forcedTile: m.forcedTile || null,
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
       jokeSeat: m.jokeSeat !== undefined ? m.jokeSeat : null,
+      passJokeLevel: m.passJokeLevel !== undefined ? m.passJokeLevel : null,
+      passJokeSeq: m.passJokeCount || 0,
       thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
       thinkLevel: m.thinkLevel || null,
       thinkSeq: m.thinkCount || 0,
+      thinkAskSeat: m.thinkAskSeat !== undefined ? m.thinkAskSeat : null,
+      thinkAnswerSeat: m.thinkAnswerSeat !== undefined ? m.thinkAnswerSeat : null,
+      thinkPhase: m.thinkPhase || 0,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
@@ -521,6 +529,51 @@ function publicState(room, forPlayer) {
       nueveSeat: m.nueveSeat !== undefined ? m.nueveSeat : null,
       nueveLevel: m.nueveLevel || null,
       nueveSeq: m.nueveCount || 0,
+      agachaoSeat: m.agachaoSeat !== undefined ? m.agachaoSeat : null,
+      agachaoLevel: m.agachaoLevel || null,
+      agachaoSeq: m.agachaoCount || 0,
+      agachaoPhase: m.agachaoPhase || 0,
+      doblaSeat: m.doblaSeat !== undefined ? m.doblaSeat : null,
+      doblaLevel: m.doblaLevel || null,
+      doblaSeq: m.doblaCount || 0,
+      doblaPhase: m.doblaPhase || 0,
+      casinoSeat: m.casinoSeat !== undefined ? m.casinoSeat : null,
+      casinoSeq: m.casinoCount || 0,
+      casinoPhase: m.casinoPhase || 0,
+      mataSeat: m.mataSeat !== undefined ? m.mataSeat : null,
+      mataLevel: m.mataLevel || null,
+      mataSeq: m.mataCount || 0,
+      mataPhase: m.mataPhase || 0,
+      pajaritoSeat: m.pajaritoSeat !== undefined ? m.pajaritoSeat : null,
+      pajaritoLevel: m.pajaritoLevel || null,
+      pajaritoSeq: m.pajaritoCount || 0,
+      pajaritoPhase: m.pajaritoPhase || 0,
+      polloSeats: m.polloSeats || [],
+      polloLevel: m.polloLevel || null,
+      polloSeq: m.polloCount || 0,
+      polloPhase: m.polloPhase || 0,
+      unaSeat: m.unaSeat !== undefined ? m.unaSeat : null,
+      unaSpeaker: m.unaSpeaker !== undefined ? m.unaSpeaker : null,
+      unaLevel: m.unaLevel || null,
+      unaSeq: m.unaCount || 0,
+      unaPhase: m.unaPhase || 0,
+      pegueSeat: m.pegueSeat !== undefined ? m.pegueSeat : null,
+      pegueLevel: m.pegueLevel || null,
+      pegueSeq: m.pegueCount || 0,
+      peguePhase: m.peguePhase || 0,
+      cagandoSeat: m.cagandoSeat !== undefined ? m.cagandoSeat : null,
+      cagandoSeq: m.cagandoCount || 0,
+      // Bromas de arranque de Renier (2026-12-22): buena mano (5+ de
+      // un número) y África/playa, en diálogo de dos letreros.
+      startJoke: m.startJoke || null,
+      startSeq: m.startSeq || 0,
+      // Broma de Renier (2026-12-22): el 7/1 por el siete.
+      pullaSieteSeat: m.pullaSieteSeat !== undefined ? m.pullaSieteSeat : null,
+      pullaSieteSeq: m.pullaSieteCount || 0,
+      pullaSietePhase: m.pullaSietePhase || 0,
+      // Bromas de fin de data (2026-12-22): capicúa en grande, tranque
+      // que pierde y quedarse con el doble 9 o el doble 6. Una a una.
+      endJoke: m.endJoke || null,
       passCounts: m.passCounts ? m.passCounts.slice() : [],
       // Fase de elección: solo qué dorsos ya se tomaron y por quién (asiento),
       // dónde quedó cada ficha al lavarlas (scatter) y MI cola de apartadas.
@@ -621,13 +674,17 @@ function startMatch(room) {
     // Broma de mesa de Renier: al tercer pase seguido del mismo jugador
     // sale el letrero «¿Qué cogiste, números o letras?».
     passStreak: Array(n).fill(0), jokeSeat: null,
+    // Bromas de Renier al pasarse: rotan en el partido sin repetirse seguidas.
+    passJokeCount: 0, passJokeLevel: null,
     // Broma de Renier: si alguien piensa demasiado en su turno (20 s),
     // sale «Juega, que esto no es ajedrez».
-    thinkJokeSeat: null, thinkTimer: null, thinkCount: 0, thinkLevel: null,
+    thinkJokeSeat: null, thinkTimer: null, thinkPhaseTimer: null, thinkCount: 0, thinkLevel: null, thinkAskSeat: null, thinkAnswerSeat: null, thinkPhase: 0,
     // Broma de Renier en parejas: si tu compañero mata tu ficha (cambia
-    // una cabeza que tú tenías) y luego te pasas, sale «Estoy jugando
-    // contra 2 contrarios y un enemigo». Una vez por jugador y mano.
-    lastPlayBySeat: [null, null, null, null], enemyJoke: null, enemyJokeUsed: [false, false, false, false],
+    // una cabeza que tú tenías) y luego te pasas, sale una de tres
+    // frases del mal compañero que rotan en el partido sin repetirse
+    // seguidas (enemigo / dos primos y un hermano / traidor).
+    // Una vez por jugador y mano.
+    lastPlayBySeat: [null, null, null, null], enemyJoke: null, enemyJokeUsed: [false, false, false, false], enemyJokeCount: 0,
     // Broma de Renier en el conteo: quien se vire con el doble blanco o
     // con muy pocos tantos está «en la playa»; si repite, «y no escampa».
     playaCount: [0, 0, 0, 0],
@@ -674,6 +731,62 @@ function startMatch(room) {
     // pesa, la puerca, la gorda, novena de pelota, el none, nuevecito
     // de paquete y Nuevitas Puerto de Mar.
     nueveCount: 0, nueveSeat: null, nueveLevel: null, nueveTimer: null,
+    // Broma de Renier: el agachao en parejas (no mata la cabeza del
+    // contrario pudiendo y su compañero se está pasando), con
+    // trompetilla; rota con dos frases nuevas suyas (2026-12-22).
+    agachaoCount: 0, agachaoSeat: null, agachaoLevel: null, agachaoPhase: 0, agachaoTimer: null, agachaoPhaseTimer: null,
+    // Broma de Renier: el que se va a doblar lo anuncia antes de jugar
+    // el doble, en rotación sin repetirse seguida (2026-12-22).
+    doblaCount: 0, doblaSeat: null, doblaLevel: null, doblaPhase: 0, doblaTimer: null, doblaPhaseTimer: null,
+    // Broma de Renier: salida con números bajitos (blanco, 1 o 2) es
+    // «¡Salida Casino!» (2026-12-22).
+    casinoCount: 0, casinoSeat: null, casinoPhase: 0, casinoTimer: null,
+    // Broma de Renier (2026-12-22): matar su salida o su ficha dura
+    // porque le han repetido un número y ya no tiene más para
+    // responder; rota 4 frases sin repetirse seguida. mataResp cuenta,
+    // por asiento y número, cuántas veces ha respondido a esa cabeza
+    // en la data; mataSalida guarda quién salió y con qué números, y
+    // mataHard los números fuertes de cada mano al salir (3+ fichas).
+    mataCount: 0, mataSeat: null, mataLevel: null, mataPhase: 0, mataTimer: null, mataPhaseTimer: null,
+    mataResp: Array.from({ length: n }, () => Array(10).fill(0)), mataSalida: null, mataHard: null,
+    // Broma de Renier (2026-12-22): cuando aprietan a un jugador y se
+    // ve obligado a jugar una bajita (blanco-pulla o doble blanco)
+    // porque era su única ficha jugable, le dicen «Pajarito que caga
+    // así» o «Laguna que da ese junco, ni las batas quedan», en
+    // rotación sin repetirse seguida.
+    pajaritoCount: 0, pajaritoSeat: null, pajaritoLevel: null, pajaritoPhase: 0, pajaritoTimer: null, pajaritoPhaseTimer: null,
+    // Broma de Renier (2026-12-22): en la última data, si un bando
+    // puede cerrar el partido y el contrario sigue a 0 (riesgo de
+    // pollona), se anuncia «Calienta el agua para el pollo» o
+    // «Amarra el pollo a la pata de la mesa», en rotación.
+    polloCount: 0, polloSeats: [], polloLevel: null, polloPhase: 0, polloTimer: null,
+    // Bromas de Renier (2026-12-22): al que le queda una ficha, el de
+    // arriba le dice «Dame esa, que me pego» y variantes en rotación;
+    // y el que la tiene puesta anuncia antes de jugar «¡Me pegué!» y
+    // variantes. Si el contrario se pasa a tu salida: «¡Te cogí
+    // cagando!».
+    unaCount: 0, unaSeat: null, unaSpeaker: null, unaLevel: null, unaPhase: 0, unaTimer: null, unaPhaseTimer: null, unaUsed: [false, false, false, false],
+    pegueCount: 0, pegueSeat: null, pegueLevel: null, peguePhase: 0, pegueTimer: null, pegueKey: null,
+    cagandoCount: 0, cagandoSeat: null,
+    // Bromas de fin de data de Renier (2026-12-22): cola de letreros
+    // al cerrar la data (capicúa, cierre/tranque ganado bajito,
+    // tranque perdedor, lechona/puerca con el doble 9, caja del
+    // muerto con el doble 6), en rotación.
+    endJoke: null, endJokeQueue: [], endJokeTimer: null,
+    capicuaCount: 0, tranqueJokeCount: 0, queda9Count: 0, queda6Count: 0, bajitoCount: 0,
+    // Bromas de Renier (2026-12-22): perdedores que dan agua en
+    // rotación (Mayoral / guagüero / brazo); buena mano con 5+ de un
+    // mismo número y su respuesta; África/playa de vez en cuando
+    // (como mucho una vez cada 4 datas) con la respuesta del mudo;
+    // «Se trancó el dominó, saque usted sus propias conclusiones» al
+    // cerrarse/trancarse; y «La pulla por el siete» con el [7|1].
+    mayoralCount: 0, conclusionesCount: 0,
+    startJoke: null, startSeq: 0, startTimer: null, startPhaseTimer: null,
+    buenaCount: 0, buenaReplyCount: 0, africaCount: 0, mudoCount: 0, lastAfricaHand: -99,
+    pullaSieteCount: 0, pullaSieteSeat: null, pullaSietePhase: 0, pullaSieteTimer: null, pullaSietePhaseTimer: null,
+    // Dueño de cada cabeza [izquierda, derecha] y quién se pasó en su
+    // último turno: para cazar al agachao.
+    endOwners: [null, null], lastPassAction: [false, false, false, false],
     // Revancha: sale el ganador del partido anterior (en parejas, quien
     // ganó la última mano de la pareja ganadora). En el primer partido de
     // la sala no hay ganador anterior y manda el doble más alto.
@@ -693,7 +806,7 @@ function startMatch(room) {
 function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = matchCount(room);
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   const rnd = testRnd(m.handNumber + 1, room.matchSeq || 1);
   m.deck = rnd ? G.shuffle(G.buildSet(), rnd) : G.shuffle(G.buildSet());
   m.scatter = G.makeScatter(55);
@@ -706,7 +819,7 @@ function startPicking(room, leaderSeat) {
   m.pendingLeader = leaderSeat;
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
-  m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null;
+  m.passStreak = Array(n).fill(0); m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
   m.lastPlayBySeat = [null, null, null, null]; m.enemyJoke = null; m.enemyJokeUsed = [false, false, false, false];
   m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; m.drillLevel = null; clearTimeout(m.drillTimer);
   m.botaCount = [0, 0, 0, 0]; m.botaUsed = [false, false, false, false]; m.botaSeat = null; clearTimeout(m.botaTimer);
@@ -719,7 +832,21 @@ function startPicking(room, leaderSeat) {
   m.locoSeat = null; m.locoLevel = null; clearTimeout(m.locoTimer);
   m.sieteSeat = null; m.sieteLevel = null; clearTimeout(m.sieteTimer);
   m.ochoSeat = null; m.ochoLevel = null; clearTimeout(m.ochoTimer);
-  m.nueveSeat = null; m.nueveLevel = null; clearTimeout(m.nueveTimer);
+  m.nueveSeat = null; m.nueveLevel = null; clearTimeout(m.nueveTimer); clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer); clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer); clearTimeout(m.casinoTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.polloTimer);
+  m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer);
+  m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
+  m.casinoSeat = null; m.casinoPhase = 0; clearTimeout(m.casinoTimer);
+  m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer);
+  m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer);
+  m.mataResp = Array.from({ length: n }, () => Array(10).fill(0)); m.mataSalida = null; m.mataHard = null;
+  m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; clearTimeout(m.polloTimer);
+  m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.unaUsed = [false, false, false, false]; clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer);
+  m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.pegueKey = null; clearTimeout(m.pegueTimer);
+  m.cagandoSeat = null;
+  m.startJoke = null; clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer);
+  m.pullaSieteSeat = null; m.pullaSietePhase = 0; clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
+  m.endJoke = null; m.endJokeQueue = []; clearTimeout(m.endJokeTimer);
+  m.endOwners = [null, null]; m.lastPassAction = [false, false, false, false];
   m.pickTurn = 0;
   // Todos cogen a la vez: cada asiento tiene su propio reloj. La
   // tardanza se cuenta por jugador: quien se tarda pasa a recibir
@@ -997,9 +1124,131 @@ function finishPicking(room) {
     m.lastEvent = { type: 'newHand', seat: m.pendingLeader, handNumber: m.handNumber, dataDoble: m.dataDoble };
   }
   m.turn = m.leader;
+  const polloAnnounced = maybeAnnouncePollo(room);
+  maybeAnnounceStartJoke(room, polloAnnounced ? 3200 : 0);
   room.phase = 'playing';
   pushState(room);
   scheduleTurn(room);
+  return true;
+}
+
+// Broma de Renier (2026-12-22): la pollona que se acerca. Al arrancar
+// una data en la que un bando está a tiro de cerrar el partido (a 50
+// tantos o menos de la meta: una data buena lo cierra) y otro bando
+// sigue a 0 tantos, se anuncia a toda la mesa una de sus dos frases,
+// en rotación sin repetirse seguida. Vale en parejas, 1 contra 1 y
+// sólo pa' sólo (quien esté a cero); no en Carga Tasajo (sin tantos)
+// ni en La Quincena (sin pollona). Si la data no cierra el partido y
+// el riesgo sigue en la siguiente, se anuncia otra vez con la otra
+// frase.
+function maybeAnnouncePollo(room) {
+  const m = room.match;
+  if (!m || isTasajo(room) || isQuincena(room)) return false;
+  const ss = sideScores(room);
+  const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+  const entries = Object.entries(ss);
+  if (!entries.length) return false;
+  const leaderScore = Math.max(...entries.map(([, v]) => v || 0));
+  if (!(leaderScore > 0) || room.settings.target - leaderScore > 50) return false;
+  const zeroSides = entries.filter(([, v]) => (v || 0) === 0).map(([sd]) => sd);
+  if (!zeroSides.length) return false;
+  m.polloCount = (m.polloCount || 0) + 1;
+  const polloLevels = ['calienta', 'amarra'];
+  m.polloLevel = polloLevels[(m.polloCount - 1) % polloLevels.length];
+  m.polloSeats = zeroSides.flatMap((sd) => sides[sd] || []);
+  m.polloPhase = 1;
+  if (m.lastEvent) {
+    m.lastEvent = { ...m.lastEvent, polloLevel: m.polloLevel, polloSeq: m.polloCount, polloSeats: m.polloSeats.slice() };
+  }
+  clearTimeout(m.polloTimer);
+  const seq = m.polloCount;
+  m.polloTimer = setTimeout(() => {
+    if (m.polloCount !== seq) return;
+    m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0;
+    if (rooms.has(room.code)) pushState(room);
+  }, fastMs(3200, 300));
+  return true;
+}
+
+// Bromas de arranque de Renier (2026-12-22), en diálogo de dos
+// letreros seguidos con nombres, como el de Kimbá. Vale en parejas,
+// 1 contra 1 y sólo pa' sólo; no en Carga Tasajo ni en La Quincena.
+// - Buena mano: si alguien cogió 5 o más fichas de un mismo número,
+//   lo dice rotando y otro jugador le contesta rotando. La frase ya
+//   insinúa la mano (es su mesa); no se revela ningún número.
+// - África/playa, de vez en cuando y NO muy seguido (criterio a su
+//   veredicto): solo si una mano es extrema (gordo: 95+ puntos en la
+//   mano; bajito: 45 o menos) y como mucho una vez cada 4 datas.
+//   Dice «Estoy en África» o «Estoy en la playa» y un contrario le
+//   contesta con lo del dominó y el mudo, en rotación.
+// Si en la misma data hay buena mano, manda esa y África/playa espera.
+function maybeAnnounceStartJoke(room, delayMs) {
+  const m = room.match;
+  if (!m || isTasajo(room) || isQuincena(room)) return false;
+  const n = matchCount(room);
+  const contraryOf = (seat) => {
+    for (let i = 1; i <= n; i++) {
+      const cand = (seat + i) % n;
+      if (room.settings.mode !== 'parejas' || (cand % 2) !== (seat % 2)) return cand;
+    }
+    return (seat + 1) % n;
+  };
+  let joke = null;
+  // Buena mano: 5+ fichas de un mismo número (la más cargada manda).
+  let best = null;
+  m.hands.forEach((hand, seat) => {
+    const counts = Array(10).fill(0);
+    hand.forEach((t) => { counts[t[0]]++; if (t[1] !== t[0]) counts[t[1]]++; });
+    const top = Math.max(...counts);
+    if (top >= 5 && (!best || top > best.top)) best = { seat, top };
+  });
+  if (best) {
+    m.buenaCount = (m.buenaCount || 0) + 1;
+    m.buenaReplyCount = (m.buenaReplyCount || 0) + 1;
+    const buenaLevels = ['fidel', 'coquito', 'yegua'];
+    const replyLevels = ['suave', 'oso', 'toro', 'victoria'];
+    joke = {
+      kind: 'buena', seat: best.seat, responder: contraryOf(best.seat),
+      level: buenaLevels[(m.buenaCount - 1) % buenaLevels.length],
+      replyLevel: replyLevels[(m.buenaReplyCount - 1) % replyLevels.length],
+    };
+  } else if (m.handNumber - (m.lastAfricaHand === undefined ? -99 : m.lastAfricaHand) >= 4) {
+    const points = m.hands.map((h) => G.handPoints(h));
+    const gordoSeat = points.indexOf(Math.max(...points));
+    const bajitoSeat = points.indexOf(Math.min(...points));
+    let kind = null; let seat = null;
+    if (points[gordoSeat] >= 95) { kind = 'africa'; seat = gordoSeat; }
+    else if (points[bajitoSeat] <= 45) { kind = 'playaStart'; seat = bajitoSeat; }
+    if (kind) {
+      m.lastAfricaHand = m.handNumber;
+      m.africaCount = (m.africaCount || 0) + 1;
+      m.mudoCount = (m.mudoCount || 0) + 1;
+      const mudoLevels = ['ciegomudo', 'mudo'];
+      joke = {
+        kind, seat, responder: contraryOf(seat),
+        level: kind,
+        replyLevel: mudoLevels[(m.mudoCount - 1) % mudoLevels.length],
+      };
+    }
+  }
+  if (!joke) return false;
+  m.startSeq = (m.startSeq || 0) + 1;
+  joke.seq = m.startSeq;
+  joke.phase = delayMs ? 0 : 1;
+  m.startJoke = joke;
+  clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer);
+  const seq = m.startSeq;
+  const phaseAt = (phase, ms, fast) => setTimeout(() => {
+    if (m.startSeq !== seq || !m.startJoke || m.startJoke.seq !== seq) return;
+    if (phase === 0) m.startJoke = null; else m.startJoke.phase = phase;
+    if (rooms.has(room.code)) pushState(room);
+  }, fastMs(ms, fast));
+  if (delayMs) m.startPhaseTimer = phaseAt(1, delayMs, 300);
+  // Segunda fase (la respuesta) y limpieza, encadenadas tras la primera.
+  const replyTimer = phaseAt(2, (delayMs || 0) + 2600, delayMs ? 550 : 250);
+  const clearTimer = phaseAt(0, (delayMs || 0) + 5200, delayMs ? 800 : 500);
+  m.startTimer = clearTimer;
+  m.startPhaseTimer = replyTimer;
   return true;
 }
 
@@ -1160,7 +1409,7 @@ function tasajoExit(room, seat, reason) {
 
 function endTasajo(room, loserSeat) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   const placements = m.exited.slice();
   m.result = { tasajo: true, placements, loserSeat, winnerSeats: placements.slice(), names: m.seatNames || [], abandonSeat: m.abandonSeat !== undefined ? m.abandonSeat : null };
   room.prevWinnerSeat = placements[0] !== undefined ? placements[0] : null;
@@ -1284,7 +1533,7 @@ function playableMoves(room, seat) {
 function scheduleTurn(room, keepDeadline = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer);
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   m.thinkJokeSeat = null;
   const p = playerAtSeat(room, m.turn);
   if (!p) return;
@@ -1319,6 +1568,7 @@ function scheduleTurn(room, keepDeadline = false) {
   }
   // Sin ficha que case no se espera a nadie: pase directo con su toc toc.
   if (!playableMoves(room, m.turn).length) { autoPass(room, m.turn); return; }
+  maybeAnnouncePegue(room);
   // La Quincena es 1 minuto por turno sí o sí (Renier, 2026-12-22):
   // ritmo fijo de la modalidad, ignorando el selector de Ritmo;
   // al vencer, el sistema juega (o se pasa) por el jugador.
@@ -1333,18 +1583,89 @@ function scheduleTurn(room, keepDeadline = false) {
   if (p.bot) m.botTimer = setTimeout(() => botTurn(room), fastMs(900 + Math.random() * 700, 30));
   else {
     // Bromas de Renier: a los 20 s pensando sale una frase que rota
-    // en el partido para no repetirse: el ajedrez, Martí, el mañana
-    // y los 15 de Yaquelin.
+    // en el partido para no repetirse: el ajedrez, Martí, el mañana,
+    // los 15 de Yaquelin, Espabila y el diálogo de Kimbá (un contrario
+    // pregunta «¿Quién va?» y el compañero responde «Kimbá es una
+    // vieja loca»; sin parejas responde otro jugador de la mesa).
     const thinkingSeat = m.turn;
     m.thinkTimer = setTimeout(() => {
       if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
       m.thinkCount = (m.thinkCount || 0) + 1;
-      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila'][(m.thinkCount - 1) % 5];
+      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba'][(m.thinkCount - 1) % 6];
       m.thinkJokeSeat = thinkingSeat;
+      m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
+      if (m.thinkLevel === 'kimba') {
+        const n = matchCount(room);
+        m.thinkAskSeat = (thinkingSeat + 1) % n;
+        m.thinkAnswerSeat = room.settings.mode === 'parejas'
+          ? (thinkingSeat + 2) % n
+          : (n > 2 ? (thinkingSeat + 2) % n : (thinkingSeat + 1) % n);
+        m.thinkPhase = 1;
+        const seq = m.thinkCount;
+        clearTimeout(m.thinkPhaseTimer);
+        m.thinkPhaseTimer = setTimeout(() => {
+          if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.thinkCount !== seq || m.thinkLevel !== 'kimba') return;
+          m.thinkPhase = 2;
+          pushState(room);
+        }, THINK_PHASE_MS);
+      }
       pushState(room);
-    }, 20000);
+    }, THINK_MS);
   }
   pushState(room);
+}
+
+// Broma de Renier (2026-12-22): al que le queda una sola ficha y la
+// tiene puesta, antes de jugar anuncia que se pega, en rotación sin
+// repetirse seguida. No en Carga Tasajo (ahí se roba hasta llevar).
+function maybeAnnouncePegue(room) {
+  const m = room.match;
+  if (!m || isTasajo(room) || room.phase !== 'playing') return false;
+  const seat = m.turn;
+  if (!m.hands[seat] || m.hands[seat].length !== 1 || !m.chain || !m.chain.length) return false;
+  if (!playableMoves(room, seat).length) return false;
+  const key = m.handNumber + '|' + seat + '|' + m.chain.length;
+  if (m.pegueKey === key) return false;
+  m.pegueKey = key;
+  m.pegueCount = (m.pegueCount || 0) + 1;
+  const levels = ['mepegue', 'clases', 'noganaagua', 'maternidad'];
+  m.pegueLevel = levels[(m.pegueCount - 1) % levels.length];
+  m.pegueSeat = seat; m.peguePhase = 1;
+  clearTimeout(m.pegueTimer);
+  const seq = m.pegueCount;
+  m.pegueTimer = setTimeout(() => {
+    if (m.pegueCount !== seq) return;
+    m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0;
+    if (rooms.has(room.code)) pushState(room);
+  }, fastMs(2600, 320));
+  return true;
+}
+
+// Broma de Renier (2026-12-22): cuando a un jugador le queda una sola
+// ficha, el que está arriba de él (el siguiente en turno) le dice
+// «Dame esa, que me pego» y variantes, en rotación sin repetirse
+// seguida. Una vez por jugador y data. No en Carga Tasajo.
+function maybeAnnounceUna(room, seat) {
+  const m = room.match;
+  if (!m || isTasajo(room) || room.phase !== 'playing') return false;
+  if (!m.hands[seat] || m.hands[seat].length !== 1) return false;
+  if (!m.unaUsed) m.unaUsed = [false, false, false, false];
+  if (m.unaUsed[seat]) return false;
+  m.unaUsed[seat] = true;
+  m.unaCount = (m.unaCount || 0) + 1;
+  const levels = ['dameesa', 'venconesta', 'dameesta'];
+  m.unaLevel = levels[(m.unaCount - 1) % levels.length];
+  m.unaSeat = seat;
+  m.unaSpeaker = (seat + 1) % matchCount(room);
+  m.unaPhase = 1;
+  clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer);
+  const seq = m.unaCount;
+  m.unaTimer = setTimeout(() => {
+    if (m.unaCount !== seq) return;
+    m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0;
+    if (rooms.has(room.code)) pushState(room);
+  }, fastMs(2600, 320));
+  return true;
 }
 
 // Pase automático: suena el toc toc, se ve «Pasa» junto a su nombre durante
@@ -1354,6 +1675,7 @@ function autoPass(room, seat) {
   if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
   if (playableMoves(room, seat).length > 0) return false;
   m.passingSeat = seat;
+  if (m.lastPassAction) m.lastPassAction[seat] = true; // para cazar al agachao
   m.passCounts[seat]++; m.handPasses++;
   // Broma de Renier: tercer pase seguido del mismo jugador → letrero
   // «¿Qué cogiste, números o letras?» y pausa un poco más larga para leerlo.
@@ -1361,6 +1683,10 @@ function autoPass(room, seat) {
   if (m.playStreak) m.playStreak[seat] = 0; // pasarse corta la racha del taladro
   const joke = m.passStreak[seat] >= 3;
   if (joke) { m.jokeSeat = seat; m.passStreak[seat] = 0; }
+  // Cada pase lleva su broma en rotación (12 frases de Renier), sin
+  // repetirse seguidas dentro del partido.
+  m.passJokeCount = (m.passJokeCount || 0) + 1;
+  m.passJokeLevel = (m.passJokeCount - 1) % 12;
   // Broma del enemigo en parejas: el compañero cambió una cabeza que el
   // afectado tenía en la mano (le mató la ficha) y ahora se pasa.
   let enemyJoke = false;
@@ -1374,14 +1700,23 @@ function autoPass(room, seat) {
       // un contrario después.
       const hadMove = G.legalMoves(m.hands[seat], lp.endsBefore).length > 0;
       const leftWithNone = G.legalMoves(m.hands[seat], lp.endsAfter).length === 0;
-      if (hadMove && leftWithNone) { enemyJoke = true; m.enemyJoke = { affected: seat, partner }; m.enemyJokeUsed[seat] = true; }
+      if (hadMove && leftWithNone) { enemyJoke = true; m.enemyJokeCount = (m.enemyJokeCount || 0) + 1; m.enemyJoke = { affected: seat, partner, level: (m.enemyJokeCount - 1) % 3, seq: m.enemyJokeCount }; m.enemyJokeUsed[seat] = true; }
     }
   }
-  m.lastEvent = { type: 'pass', seat, auto: true, joke };
+  // Broma de Renier (2026-12-22): si el contrario se pasa a tu
+  // salida (justo tras la ficha de salida), quien salió le dice
+  // «¡Te cogí cagando!». No en Carga Tasajo.
+  m.cagandoSeat = null;
+  if (!isTasajo(room) && m.chain && m.chain.length === 1 && m.leader !== null && m.leader !== undefined && m.leader !== seat
+      && (room.settings.mode !== 'parejas' || (m.leader % 2) !== (seat % 2))) {
+    m.cagandoCount = (m.cagandoCount || 0) + 1;
+    m.cagandoSeat = m.leader;
+  }
+  m.lastEvent = { type: 'pass', seat, auto: true, joke, passJokeLevel: m.passJokeLevel, passJokeSeq: m.passJokeCount, cagandoSeat: m.cagandoSeat, cagandoSeq: m.cagandoCount || 0 };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
   m.passTimer = setTimeout(() => {
-    m.passingSeat = null; m.jokeSeat = null; m.enemyJoke = null;
+    m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.enemyJoke = null; m.cagandoSeat = null;
     if (!rooms.has(room.code) || room.phase !== 'playing') return;
     if (isQuincena(room)) {
       if (qBlocked(m.hands, m.qBoard)) return endHand(room, { quincenaTranque: true });
@@ -1389,7 +1724,7 @@ function autoPass(room, seat) {
     m.turn = (seat + 1) % matchCount(room);
     pushState(room);
     scheduleTurn(room);
-  }, fastMs((joke || enemyJoke) ? 2600 : 1200, 60)); // intervalo del toc toc: se oye el golpe y se lee el «¡Me paso!»
+  }, fastMs((joke || enemyJoke) ? 2600 : 2000, 60)); // intervalo del toc toc: se oye el golpe y se lee la broma del pase
   return true;
 }
 
@@ -1428,93 +1763,272 @@ function triggerDoubleJokes(room, seat, tile) {
   // Broma del doble blanco: cuatro frases que rotan en el partido.
   if (tile[0] === 0 && tile[1] === 0) {
     m.blancoCount = (m.blancoCount || 0) + 1;
-    const blancoLevels = ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma'];
+    const blancoLevels = ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma', 'pela', 'cajadeleche', 'blanquitasricas', 'whiteparaguay', 'bajita'];
     m.blancoLevel = blancoLevels[(m.blancoCount - 1) % blancoLevels.length];
     m.blancoSeat = seat;
     clearTimeout(m.blancoTimer);
-    m.blancoTimer = setTimeout(() => { m.blancoSeat = null; m.blancoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.blancoTimer = setTimeout(() => { m.blancoSeat = null; m.blancoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 1: cuatro nombres que rotan en el partido.
   if (tile[0] === 1 && tile[1] === 1) {
     m.pullaCount = (m.pullaCount || 0) + 1;
-    const pullaLevels = ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito'];
+    const pullaLevels = ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito', 'puntilla', 'caballo', 'puntapregunta', 'unarrascas', 'puntoandabuscando', 'unicoremedio'];
     m.pullaLevel = pullaLevels[(m.pullaCount - 1) % pullaLevels.length];
     m.pullaSeat = seat;
     clearTimeout(m.pullaTimer);
-    m.pullaTimer = setTimeout(() => { m.pullaSeat = null; m.pullaLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.pullaTimer = setTimeout(() => { m.pullaSeat = null; m.pullaLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 2: cuatro nombres que rotan en el partido.
   if (tile[0] === 2 && tile[1] === 2) {
     m.dulceCount = (m.dulceCount || 0) + 1;
-    const dulceLevels = ['dulce', 'copelia', 'dulcinea', 'duque', 'patico', 'cisne', 'parejita', 'dueto'];
+    const dulceLevels = ['dulce', 'copelia', 'dulcinea', 'duque', 'patico', 'cisne', 'parejita', 'dueto', 'duquesne', 'pato', 'dulcecoco', 'maridoelda', 'dondesino', 'perramanolo', 'jimaguas', 'duquesaexpresa', 'duquebuckingham', 'duduloco'];
     m.dulceLevel = dulceLevels[(m.dulceCount - 1) % dulceLevels.length];
     m.dulceSeat = seat;
     clearTimeout(m.dulceTimer);
-    m.dulceTimer = setTimeout(() => { m.dulceSeat = null; m.dulceLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.dulceTimer = setTimeout(() => { m.dulceSeat = null; m.dulceLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 3: siete nombres que rotan en el partido.
   if (tile[0] === 3 && tile[1] === 3) {
     m.tribiCount = (m.tribiCount || 0) + 1;
-    const tribiLevels = ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza', 'tridente', 'trespatines', 'triangulo', 'trilogia'];
+    const tribiLevels = ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza', 'tridente', 'trespatines', 'triangulo', 'trilogia', 'teresamimujer', 'horalola', 'tristejosejose', 'trenzapelo', 'teresadulcera', 'trenmejor', 'trinosinsonte', 'tristecamino', 'trestristestigres', 'teresitaniurka', 'tripacorazon'];
     m.tribiLevel = tribiLevels[(m.tribiCount - 1) % tribiLevels.length];
     m.tribiSeat = seat;
     clearTimeout(m.tribiTimer);
-    m.tribiTimer = setTimeout(() => { m.tribiSeat = null; m.tribiLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.tribiTimer = setTimeout(() => { m.tribiSeat = null; m.tribiLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 4: seis nombres que rotan en el partido.
   if (tile[0] === 4 && tile[1] === 4) {
     m.cuartoCount = (m.cuartoCount || 0) + 1;
-    const cuartoLevels = ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas', 'mesa', 'silla', 'cuarteto', 'cuatroesquinas'];
+    const cuartoLevels = ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas', 'mesa', 'silla', 'cuarteto', 'cuatroesquinas', 'tulacandela', 'cuartelmoncada', 'cuacara', 'cuarticoigualito', 'corralpuerco', 'murieronpanduro', 'cuatraca', 'cuatropatasmesa'];
     m.cuartoLevel = cuartoLevels[(m.cuartoCount - 1) % cuartoLevels.length];
     m.cuartoSeat = seat;
     clearTimeout(m.cuartoTimer);
-    m.cuartoTimer = setTimeout(() => { m.cuartoSeat = null; m.cuartoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.cuartoTimer = setTimeout(() => { m.cuartoSeat = null; m.cuartoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 5: cinco nombres que rotan en el partido.
   if (tile[0] === 5 && tile[1] === 5) {
     m.comerCount = (m.comerCount || 0) + 1;
-    const comerLevels = ['comer', 'curvas', 'quintin', 'monja', 'murieron5', 'quincena', 'manita', 'quinteto', 'cincoesquinas'];
+    const comerLevels = ['comer', 'curvas', 'quintin', 'monja', 'murieron5', 'quincena', 'manita', 'quinteto', 'cincoesquinas', 'cincomentarios', 'sincolapatos', 'sinculorabuses', 'quinque', 'cincolatinos', 'sincolapez', 'mojatelospies', 'kikitomas'];
     m.comerLevel = comerLevels[(m.comerCount - 1) % comerLevels.length];
     m.comerSeat = seat;
     clearTimeout(m.comerTimer);
-    m.comerTimer = setTimeout(() => { m.comerSeat = null; m.comerLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.comerTimer = setTimeout(() => { m.comerSeat = null; m.comerLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 6: cinco nombres que rotan en el partido.
   if (tile[0] === 6 && tile[1] === 6) {
     m.locoCount = (m.locoCount || 0) + 1;
-    const locoLevels = ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6', 'mediadocena', 'sexteto', 'seisdeenero'];
+    const locoLevels = ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6', 'mediadocena', 'sexteto', 'seisdeenero', 'septetopinero', 'sextolanina', 'sextetosantiaguero', 'ceibamocha', 'hombresierra', 'sehizopanoir', 'seisseismatematicas', 'aceiteagua', 'sevillaespana', 'serviliochofer'];
     m.locoLevel = locoLevels[(m.locoCount - 1) % locoLevels.length];
     m.locoSeat = seat;
     clearTimeout(m.locoTimer);
-    m.locoTimer = setTimeout(() => { m.locoSeat = null; m.locoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.locoTimer = setTimeout(() => { m.locoSeat = null; m.locoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 7: cuatro nombres que rotan en el partido.
   if (tile[0] === 7 && tile[1] === 7) {
     m.sieteCount = (m.sieteCount || 0) + 1;
-    const sieteLevels = ['septiembre', 'sucio', 'nadie', 'murieron7', 'septeto', 'sietecolores', 'semana', 'suerte'];
+    const sieteLevels = ['septiembre', 'sucio', 'nadie', 'murieron7', 'septeto', 'sietecolores', 'semana', 'suerte', 'septimoarte', 'apestoso', 'harryelsucio', 'quenoseda'];
     m.sieteLevel = sieteLevels[(m.sieteCount - 1) % sieteLevels.length];
     m.sieteSeat = seat;
     clearTimeout(m.sieteTimer);
-    m.sieteTimer = setTimeout(() => { m.sieteSeat = null; m.sieteLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.sieteTimer = setTimeout(() => { m.sieteSeat = null; m.sieteLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 8: tres nombres que rotan en el partido.
   if (tile[0] === 8 && tile[1] === 8) {
     m.ochoCount = (m.ochoCount || 0) + 1;
-    const ochoLevels = ['ochoa', 'octavio', 'oshun', 'octeto', 'ochocalles', 'infinito', 'gafas'];
+    const ochoLevels = ['ochoa', 'octavio', 'oshun', 'octeto', 'ochocalles', 'infinito', 'gafas', 'octaviotabo', 'horchatafria'];
     m.ochoLevel = ochoLevels[(m.ochoCount - 1) % ochoLevels.length];
     m.ochoSeat = seat;
     clearTimeout(m.ochoTimer);
-    m.ochoTimer = setTimeout(() => { m.ochoSeat = null; m.ochoLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.ochoTimer = setTimeout(() => { m.ochoSeat = null; m.ochoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
   // Broma del doble 9: siete nombres que rotan en el partido.
   if (tile[0] === 9 && tile[1] === 9) {
     m.nueveCount = (m.nueveCount || 0) + 1;
-    const nueveLevels = ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas', 'noventa', 'nuevevidas', 'nuevemeses', 'nueveesquinas'];
+    const nueveLevels = ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas', 'noventa', 'nuevevidas', 'nuevemeses', 'nueveesquinas', 'cajadelager', 'nuevoenbarrio', 'noviembre', 'lanegra', 'eltanque', 'gordamanteca', 'cajacerezas', 'novenasinfonia', 'novenoinning', 'nananina', 'novatropin'];
     m.nueveLevel = nueveLevels[(m.nueveCount - 1) % nueveLevels.length];
     m.nueveSeat = seat;
     clearTimeout(m.nueveTimer);
-    m.nueveTimer = setTimeout(() => { m.nueveSeat = null; m.nueveLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+    m.nueveTimer = setTimeout(() => { m.nueveSeat = null; m.nueveLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
   }
+}
+
+// Bromas de Renier (2026-12-22): Salida Casino, el que se va a doblar,
+// el agachao, matar su salida/ficha dura y el pajarito apretado. Se
+// ordenan para leerse sin taparse: primero la Salida Casino (1,6 s),
+// después la frase de doblarse (1,4 s), luego el nombre del doble
+// (2,6 s, su temporizador ya dura 4 s), el agachao (2,6 s), la de
+// matar la salida (2,6 s) y al final la del pajarito (2,6 s). Cada
+// una rota en el partido sin repetirse seguida.
+//
+// Criterio de «mata su salida o su ficha dura» (decisión a su
+// veredicto, anotada en la hoja de prueba): en los modos de dos
+// cabezas (parejas, 1 contra 1 y sólo pa' sólo; no en Carga Tasajo
+// ni La Quincena), se cuenta cuántas veces en la data ha respondido
+// cada jugador a cada número de cabeza. Si responde por tercera vez
+// o más al mismo número, con esa jugada se le acaba ese número en la
+// mano (era su última ficha con él) y la cabeza queda muerta (ninguna
+// de las dos cabezas sigue siendo ese número), sale la frase. Es su
+// salida si el número es uno de los de su ficha de salida y su ficha
+// dura si al salir tenía 3+ fichas con ese número; la frase sale
+// igual cuando se le acaba el número tras las repeticiones, aunque
+// no fuera su salida ni su dura.
+function triggerPlayJokes(room, seat, tile, opts) {
+  const m = room.match;
+  const opening = !!(opts && opts.opening);
+  const casino = opening && tile[0] <= 2 && tile[1] <= 2;
+  const dobla = !isTasajo(room) && G.isDouble(tile);
+  let agachao = false;
+  if (room.settings.mode === 'parejas' && !opening && opts && (opts.end === 'L' || opts.end === 'R')
+      && m.lastPassAction && m.lastPassAction[(seat + 2) % 4] && m.endOwners) {
+    const otherEnd = opts.end === 'L' ? 'R' : 'L';
+    const otherOwner = m.endOwners[otherEnd === 'L' ? 0 : 1];
+    // No mata la cabeza del contrario pudiendo hacerlo, y su
+    // compañero se está pasando: tremendo agachao.
+    agachao = otherOwner !== null && otherOwner !== undefined && (otherOwner % 2) !== (seat % 2)
+      && (opts.movesBefore || []).some((mv) => mv.end === otherEnd);
+  }
+  let mata = false;
+  if (!opening && opts && opts.headNum !== null && opts.headNum !== undefined && !isTasajo(room) && !isQuincena(room)) {
+    if (!m.mataResp || !m.mataResp[seat]) m.mataResp = Array.from({ length: matchCount(room) }, () => Array(10).fill(0));
+    m.mataResp[seat][opts.headNum] = (m.mataResp[seat][opts.headNum] || 0) + 1;
+    const remaining = (m.hands[seat] || []).filter((t) => t[0] === opts.headNum || t[1] === opts.headNum).length;
+    const headDead = !(opts.endsAfter || []).includes(opts.headNum);
+    mata = m.mataResp[seat][opts.headNum] >= 3 && remaining === 0 && headDead;
+  }
+  // Broma de Renier (2026-12-22): lo aprietan y se ve obligado a
+  // jugar una bajita (blanco-pulla [0|1] o doble blanco [0|0])
+  // porque era su única ficha jugable en ese turno. Si tenía otra
+  // jugable y eligió la bajita, no sale; tampoco en la salida de la
+  // data. Vale en parejas, 1 contra 1 y sólo pa' sólo; no en Carga
+  // Tasajo ni en La Quincena, como las demás bromas clásicas.
+  // «Única jugable» se cuenta por ficha: si la bajita casa por las
+  // dos cabezas sigue siendo una sola ficha y cuenta como obligado.
+  const bajita = (tile[0] === 0 && tile[1] === 1) || (tile[0] === 1 && tile[1] === 0)
+    || (tile[0] === 0 && tile[1] === 0);
+  const playableTiles = new Set(((opts && opts.movesBefore) || []).map((mv) => mv.idx));
+  const pajarito = !opening && !isTasajo(room) && !isQuincena(room) && bajita && playableTiles.size === 1;
+  // Broma de Renier (2026-12-22): jugar el 7/1 por un siete (la
+  // ficha [7|1] casando por la cabeza 7) es «La pulla por el siete».
+  const pullaSiete = !opening && !isTasajo(room) && !isQuincena(room)
+    && ((tile[0] === 7 && tile[1] === 1) || (tile[0] === 1 && tile[1] === 7))
+    && opts && opts.headNum === 7;
+  let delay = 0;
+  if (casino) {
+    m.casinoCount = (m.casinoCount || 0) + 1;
+    m.casinoSeat = seat; m.casinoPhase = 1;
+    clearTimeout(m.casinoTimer);
+    const seq = m.casinoCount;
+    m.casinoTimer = setTimeout(() => {
+      if (m.casinoCount !== seq) return;
+      m.casinoSeat = null; m.casinoPhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(1600, 120));
+    delay += 1600;
+  }
+  if (dobla) {
+    m.doblaCount = (m.doblaCount || 0) + 1;
+    const doblaLevels = ['lager', 'dormir', 'te', 'tabaco', 'pueblo', 'jorobo'];
+    m.doblaLevel = doblaLevels[(m.doblaCount - 1) % doblaLevels.length];
+    m.doblaSeat = seat; m.doblaPhase = casino ? 0 : 1;
+    clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
+    const seq = m.doblaCount;
+    if (casino) {
+      m.doblaPhaseTimer = setTimeout(() => {
+        if (m.doblaCount !== seq || m.doblaSeat === null) return;
+        m.doblaPhase = 1;
+        if (rooms.has(room.code)) pushState(room);
+      }, fastMs(1600, 120));
+    }
+    m.doblaTimer = setTimeout(() => {
+      if (m.doblaCount !== seq) return;
+      m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(delay + 1400, 200));
+    delay += 4000; // frase de doblarse (1,4 s) + nombre del doble (2,6 s)
+  }
+  if (agachao) {
+    m.agachaoCount = (m.agachaoCount || 0) + 1;
+    const agachaoLevels = ['tremendo', 'cucarachas', 'feo', 'debajomesa', 'nogana'];
+    m.agachaoLevel = agachaoLevels[(m.agachaoCount - 1) % agachaoLevels.length];
+    m.agachaoSeat = seat; m.agachaoPhase = delay ? 0 : 1;
+    clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer);
+    const seq = m.agachaoCount;
+    if (delay) {
+      m.agachaoPhaseTimer = setTimeout(() => {
+        if (m.agachaoCount !== seq || m.agachaoSeat === null) return;
+        m.agachaoPhase = 1;
+        if (rooms.has(room.code)) pushState(room);
+      }, fastMs(delay, 240));
+    }
+    m.agachaoTimer = setTimeout(() => {
+      if (m.agachaoCount !== seq) return;
+      m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(delay + 2600, 320));
+    broadcast(room, { type: 'sound', sound: 'trompetilla' });
+  }
+  if (mata) {
+    m.mataCount = (m.mataCount || 0) + 1;
+    const mataLevels = ['pajaro', 'piedra', 'montolio', 'mojon'];
+    m.mataLevel = mataLevels[(m.mataCount - 1) % mataLevels.length];
+    const mataDelay = delay + (agachao ? 2600 : 0);
+    m.mataSeat = seat; m.mataPhase = mataDelay ? 0 : 1;
+    clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer);
+    const seq = m.mataCount;
+    if (mataDelay) {
+      m.mataPhaseTimer = setTimeout(() => {
+        if (m.mataCount !== seq || m.mataSeat === null) return;
+        m.mataPhase = 1;
+        if (rooms.has(room.code)) pushState(room);
+      }, fastMs(mataDelay, 280));
+    }
+    m.mataTimer = setTimeout(() => {
+      if (m.mataCount !== seq) return;
+      m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(mataDelay + 2600, 360));
+  }
+  if (pajarito) {
+    m.pajaritoCount = (m.pajaritoCount || 0) + 1;
+    const pajaritoLevels = ['pajarito', 'laguna'];
+    m.pajaritoLevel = pajaritoLevels[(m.pajaritoCount - 1) % pajaritoLevels.length];
+    const pajaritoDelay = delay + (agachao ? 2600 : 0) + (mata ? 2600 : 0);
+    m.pajaritoSeat = seat; m.pajaritoPhase = pajaritoDelay ? 0 : 1;
+    clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer);
+    const seq = m.pajaritoCount;
+    if (pajaritoDelay) {
+      m.pajaritoPhaseTimer = setTimeout(() => {
+        if (m.pajaritoCount !== seq || m.pajaritoSeat === null) return;
+        m.pajaritoPhase = 1;
+        if (rooms.has(room.code)) pushState(room);
+      }, fastMs(pajaritoDelay, 400));
+    }
+    m.pajaritoTimer = setTimeout(() => {
+      if (m.pajaritoCount !== seq) return;
+      m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(pajaritoDelay + 2600, 480));
+  }
+  if (pullaSiete) {
+    m.pullaSieteCount = (m.pullaSieteCount || 0) + 1;
+    const pullaSieteDelay = delay + (agachao ? 2600 : 0) + (mata ? 2600 : 0) + (pajarito ? 2600 : 0);
+    m.pullaSieteSeat = seat; m.pullaSietePhase = pullaSieteDelay ? 0 : 1;
+    clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
+    const seq = m.pullaSieteCount;
+    if (pullaSieteDelay) {
+      m.pullaSietePhaseTimer = setTimeout(() => {
+        if (m.pullaSieteCount !== seq || m.pullaSieteSeat === null) return;
+        m.pullaSietePhase = 1;
+        if (rooms.has(room.code)) pushState(room);
+      }, fastMs(pullaSieteDelay, 520));
+    }
+    m.pullaSieteTimer = setTimeout(() => {
+      if (m.pullaSieteCount !== seq) return;
+      m.pullaSieteSeat = null; m.pullaSietePhase = 0;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(pullaSieteDelay + 2600, 600));
+  }
+  return { casino, dobla, agachao, mata, pajarito, pullaSiete };
 }
 
 function playTile(room, seat, idx, end, auto = false) {
@@ -1525,13 +2039,16 @@ function playTile(room, seat, idx, end, auto = false) {
   if (!tile) return false;
   if (m.forcedTile && G.tileId(tile) !== m.forcedTile) return false;
   const movesBefore = isQuincena(room) ? qLegalMoves(hand, m.qBoard) : G.legalMoves(hand, m.ends);
+  const openingPlay = !m.chain || m.chain.length === 0;
+  if (m.lastPassAction) m.lastPassAction[seat] = false; // jugar corta su pase
   if (isQuincena(room)) {
     const resQ = qApply(m.qBoard, tile, end || 'E');
     if (!resQ) return false;
     hand.splice(idx, 1);
     if (m.passStreak) m.passStreak[seat] = 0;
-    clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
+    clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
     triggerDoubleJokes(room, seat, tile);
+    triggerPlayJokes(room, seat, tile, { opening: openingPlay, end, movesBefore });
     m.qBoard = resQ.board;
     m.chain.push({ tile: tile.slice(), end: resQ.armDir, placed: resQ.placed });
     m.ends = m.qBoard.arms.map((a) => a.open);
@@ -1550,6 +2067,7 @@ function playTile(room, seat, idx, end, auto = false) {
     m.lastEvent = { type: 'play', seat, tile, end: resQ.armDir, auto, quincena: { sum, score, pegado } };
     broadcast(room, { type: 'sound', sound: 'toc' });
     if (pegado) return endHand(room, { quincenaPegado: seat });
+    maybeAnnounceUna(room, seat);
     if (qBlocked(m.hands, m.qBoard)) return endHand(room, { quincenaTranque: true });
     m.turn = (seat + 1) % matchCount(room);
     pushState(room);
@@ -1560,7 +2078,9 @@ function playTile(room, seat, idx, end, auto = false) {
     const resT = G.applyMove(m.chain, m.ends, tile, end || 'L');
     if (!resT) return false;
     hand.splice(idx, 1);
-    clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
+    clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
+    triggerPlayJokes(room, seat, tile, { opening: openingPlay, end: end || 'L', movesBefore });
+    m.endOwners = openingPlay ? [seat, seat] : ((end || 'L') === 'L' ? [seat, (m.endOwners || [null, null])[1]] : [(m.endOwners || [null, null])[0], seat]);
     m.chain = resT.chain; m.ends = resT.ends; m.forcedTile = null; m.swapOffer = [];
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
     m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
@@ -1586,7 +2106,7 @@ function playTile(room, seat, idx, end, auto = false) {
   hand.splice(idx, 1);
   if (m.lastPlayBySeat) m.lastPlayBySeat[seat] = { endsBefore, endsAfter: res.ends ? res.ends.slice() : null };
   if (m.passStreak) m.passStreak[seat] = 0; // jugar corta la racha de pases
-  clearTimeout(m.thinkTimer); m.thinkJokeSeat = null;
+  clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
   // Broma del taladro: 6 turnos seguidos jugando sin pasarse
   // (Renier lo subió de 4 a 6 el 2026-12-20), con tres frases que
   // rotan en el partido para no repetirse: el taladro, la lata de
@@ -1616,7 +2136,22 @@ function playTile(room, seat, idx, end, auto = false) {
       }
     }
   }
+  // Para la broma de matar la salida: al salir se guarda quién salió
+  // y con qué números, y los números duros de cada mano (3+ fichas
+  // con ese número). La cabeza respondida es la del extremo jugado.
+  if (openingPlay) {
+    m.mataSalida = { seat, numbers: [tile[0], tile[1]] };
+    m.mataHard = m.hands.map((h, s2) => {
+      const counts = Array(10).fill(0);
+      const full = s2 === seat ? h.concat([tile]) : h;
+      full.forEach((t) => { counts[t[0]]++; if (t[1] !== t[0]) counts[t[1]]++; });
+      return counts.map((c, num) => (c >= 3 ? num : null)).filter((x) => x !== null);
+    });
+  }
+  const headNum = !openingPlay && endsBefore ? endsBefore[(end || 'L') === 'L' ? 0 : 1] : null;
   triggerDoubleJokes(room, seat, tile);
+  triggerPlayJokes(room, seat, tile, { opening: openingPlay, end: end || 'L', movesBefore, headNum, endsAfter: res.ends ? res.ends.slice() : null });
+  m.endOwners = openingPlay ? [seat, seat] : ((end || 'L') === 'L' ? [seat, (m.endOwners || [null, null])[1]] : [(m.endOwners || [null, null])[0], seat]);
   m.chain = res.chain; m.ends = res.ends; m.forcedTile = null;
   m.swapOffer = [];
   m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
@@ -1624,6 +2159,7 @@ function playTile(room, seat, idx, end, auto = false) {
   broadcast(room, { type: 'sound', sound: 'toc' });
   if (hand.length === 0) return endHand(room, { dominoSeat: seat, capicua: res.capicua });
   if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
+  maybeAnnounceUna(room, seat);
   m.turn = (seat + 1) % matchCount(room);
   pushState(room);
   scheduleTurn(room);
@@ -1640,10 +2176,28 @@ function passTurn(room, seat, auto = false) {
   return autoPass(room, seat);
 }
 
+// Cola de letreros de fin de data: se anuncian uno a uno en la mesa
+// (capicúa en grande primero si coincide con otra broma).
+function queueEndJokes(room, jokes) {
+  const m = room.match;
+  m.endJokeQueue = (jokes || []).slice();
+  const showNext = () => {
+    if (!rooms.has(room.code)) return;
+    const next = m.endJokeQueue.shift();
+    m.endJoke = next || null;
+    if (next) {
+      clearTimeout(m.endJokeTimer);
+      m.endJokeTimer = setTimeout(showNext, fastMs(next.dur || 3000, 400));
+    }
+    pushState(room);
+  };
+  showNext();
+}
+
 function endHand(room, outcome) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer);
-  m.passingSeat = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null;
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer); clearTimeout(m.polloTimer); clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer); clearTimeout(m.pegueTimer); clearTimeout(m.endJokeTimer); clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer); clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
+  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
   const mode = room.settings.mode;
   if (isQuincena(room)) {
     // Fin de la data de La Quincena: los tantos ya se anotaron jugada
@@ -1670,6 +2224,8 @@ function endHand(room, outcome) {
       points: (m.qHandScores || [])[nextLeader] || 0,
       handScores: (m.qHandScores || []).slice(), individual,
       sum: m.qSum || 0, last: m.qLast || null,
+      // Broma de Renier: quedarse con muchas fichas (5+) al final.
+      guardaSeats: m.hands.map((h, s2) => (s2 !== nextLeader && h.length >= 5 ? s2 : null)).filter((x) => x !== null),
     };
     broadcast(room, { type: 'sound', sound: pegadoSeat !== null ? 'capicua' : 'tranque' });
     if (m.scores.some((v) => v >= room.settings.target)) return endMatch(room);
@@ -1708,7 +2264,13 @@ function endHand(room, outcome) {
   if (scored.tie) {
     m.dataDoble = true;
     m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room) });
-    m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [] };
+    // Broma de Renier (2026-12-22): al trancarse o cerrarse el
+    // dominó, «Se trancó el dominó, saque usted sus propias
+    // conclusiones» (también en el empate por cierre/tranque).
+    m.conclusionesCount = (m.conclusionesCount || 0) + 1;
+    scored.endJokes = [{ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: 3000 }];
+    queueEndJokes(room, scored.endJokes);
+    m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [], endJokes: scored.endJokes };
     room.phase = 'handEnd';
     pushState(room);
     // Pausa de conteo: todos viran sus fichas y se ven los puntos de cada
@@ -1723,6 +2285,76 @@ function endHand(room, outcome) {
   // agua: «Da agua tú, que Mayoral no pica caña».
   scored.mayoralSeats = [];
   Object.keys(sides).forEach((sd) => { if (Number(sd) !== Number(scored.winSide)) scored.mayoralSeats.push(...sides[sd]); });
+  // Y rotan sin repetirse seguida (2026-12-22): Mayoral → revuelve
+  // pa' que el guagüero te vea → van a coger brazo aquí dando agua.
+  m.mayoralCount = (m.mayoralCount || 0) + 1;
+  const mayoralLevels = ['mayoral', 'guaguero', 'brazo'];
+  scored.mayoralLevel = mayoralLevels[(m.mayoralCount - 1) % mayoralLevels.length];
+  scored.mayoralSeq = m.mayoralCount;
+  // Broma de Renier (2026-12-22): si el contrario se queda con
+  // muchas fichas al final de la data (5 o más, criterio a su
+  // veredicto), «Guárdalas pa' la data que viene».
+  scored.guardaSeats = [];
+  Object.keys(sides).forEach((sd) => {
+    if (Number(sd) !== Number(scored.winSide)) {
+      sides[sd].forEach((s2) => { if (m.hands[s2] && m.hands[s2].length >= 5) scored.guardaSeats.push(s2); });
+    }
+  });
+  // Bromas de fin de data de Renier (2026-12-22), en cola de
+  // letreros para toda la mesa y también en el conteo:
+  // - capicúa en grande: «¡CAPICÚA!» (antes solo sonaba y salía en
+  //   el texto del conteo);
+  // - cierre o tranque ganado porque el ganador está bajito (menos
+  //   puntos en la mano al virar): «¡A comer aquí!» y variantes
+  //   rotando, dichas por el ganador;
+  // - trancar pensando que va a ganar y perder la data: seis frases
+  //   en rotación (quien jugó la última ficha que trancó, si su
+  //   bando perdió);
+  // - pegarse el contrario y quedarse con el doble 9: «Te quedaste
+  //   con la lechona echada» / «Te quedaste con la puerca» rotando;
+  // - lo mismo con el doble 6: «Te quedaste con la caja del muerto».
+  scored.endJokes = [];
+  if (outcome.dominoSeat === undefined) {
+    // Cierre o tranque: primero el anuncio de Renier, después las
+    // demás bromas de fin de data en la misma cola.
+    m.conclusionesCount = (m.conclusionesCount || 0) + 1;
+    scored.endJokes.push({ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: 3000 });
+  }
+  if (outcome.dominoSeat !== undefined && outcome.capicua) {
+    m.capicuaCount = (m.capicuaCount || 0) + 1;
+    scored.endJokes.push({ kind: 'capicua', seats: [outcome.dominoSeat], seq: m.capicuaCount, dur: 3200 });
+  }
+  if (outcome.dominoSeat === undefined && scored.winnerSeat !== null && scored.winnerSeat !== undefined) {
+    // Cierre o tranque (no empate: ese sale antes): gana la mano más
+    // bajita, y el ganador lo anuncia en rotación sin repetirse seguida.
+    m.bajitoCount = (m.bajitoCount || 0) + 1;
+    const bajitoLevels = ['acomer', 'crucen', 'voltus'];
+    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: bajitoLevels[(m.bajitoCount - 1) % bajitoLevels.length], seq: m.bajitoCount, dur: 3000 });
+  }
+  if (scored.tranque && m.lastPlayInfo) {
+    const tranqueSeat = m.lastPlayInfo.seat;
+    const tranqueSide = Object.keys(sides).find((sd) => sides[sd].includes(tranqueSeat));
+    if (Number(tranqueSide) !== Number(scored.winSide)) {
+      m.tranqueJokeCount = (m.tranqueJokeCount || 0) + 1;
+      const tranqueLevels = ['quintopiso', 'trenandando', 'rueda', 'potrero', 'pichon', 'gavilan'];
+      scored.endJokes.push({ kind: 'tranquePerdio', seats: [tranqueSeat], level: tranqueLevels[(m.tranqueJokeCount - 1) % tranqueLevels.length], seq: m.tranqueJokeCount, dur: 3000 });
+    }
+  }
+  if (outcome.dominoSeat !== undefined) {
+    const loserSeats = [];
+    Object.keys(sides).forEach((sd) => { if (Number(sd) !== Number(scored.winSide)) loserSeats.push(...sides[sd]); });
+    const con9 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 9 && t[1] === 9));
+    if (con9.length) {
+      m.queda9Count = (m.queda9Count || 0) + 1;
+      scored.endJokes.push({ kind: 'queda9', seats: con9, level: (m.queda9Count % 2 === 1) ? 'lechona' : 'puerca', seq: m.queda9Count, dur: 3000 });
+    }
+    const con6 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 6 && t[1] === 6));
+    if (con6.length) {
+      m.queda6Count = (m.queda6Count || 0) + 1;
+      scored.endJokes.push({ kind: 'queda6', seats: con6, seq: m.queda6Count, dur: 3000 });
+    }
+  }
+  queueEndJokes(room, scored.endJokes);
   m.scores[sides[scored.winSide][0]] += scored.points;
   const ss = sideScores(room);
   m.handHistory.push({ hand: m.handNumber, winSide: Number(scored.winSide), points: scored.points, kind: scored.kind, capicua: !!scored.capicua, tranque: !!scored.tranque, dataDoble: wasDataDoble, winnerSeat: scored.winnerSeat, passes: m.handPasses, running: ss });
