@@ -35,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-3';
+const CLIENT_BUILD = '2026-12-22-4';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -1084,7 +1084,9 @@ function renderTable() {
       crucen: 'Crucen, que no vienen carros',
       voltus: 'Vamos, únete como Voltus 5',
     }[ej.level] || '¡A comer aquí!';
-    sign.textContent = ej.kind === 'conclusiones'
+    sign.textContent = ej.kind === 'gallinaDientes'
+      ? '🐔😂 ' + ejNames + ': «La gallina tenía dientes»'
+      : ej.kind === 'conclusiones'
       ? '😂 Se trancó el dominó, saque usted sus propias conclusiones'
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + ejNames + ' 🔥'
@@ -1898,7 +1900,9 @@ function renderCount(m, counting) {
       crucen: 'Crucen, que no vienen carros',
       voltus: 'Vamos, únete como Voltus 5',
     }[ej.level] || '¡A comer aquí!';
-    h += '<div class="countNote">' + (ej.kind === 'conclusiones'
+    h += '<div class="countNote">' + (ej.kind === 'gallinaDientes'
+      ? '🐔😂 ' + namesE + ': «La gallina tenía dientes»'
+      : ej.kind === 'conclusiones'
       ? '😂 Se trancó el dominó, saque usted sus propias conclusiones'
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + namesE + ' — cuenta doble 🔥'
