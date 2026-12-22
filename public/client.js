@@ -248,9 +248,12 @@ $('modeSel').onchange = () => {
   const esTasajo = $('modeSel').value === 'tasajo';
   const esQuincena = $('modeSel').value === 'quincena';
   $('tasajoSack').classList.toggle('hidden', !esTasajo);
-  // Carga Tasajo es Exprés sí o sí: 20 segundos por turno.
-  $('paceSel').disabled = esTasajo;
+  // Carga Tasajo es Exprés sí o sí (20 s) y La Quincena es
+  // 1 minuto por turno sí o sí: ritmo fijo de cada modalidad.
+  $('paceSel').disabled = esTasajo || esQuincena;
   if (esTasajo) $('paceSel').value = 'expres';
+  if (esQuincena) $('paceSel').value = 'minuto';
+  if (!esTasajo && !esQuincena && $('paceSel').value === 'minuto') $('paceSel').value = 'clasica';
   $('targetSel').disabled = esTasajo;
   $('campeonesChk').disabled = esTasajo || esQuincena;
   if (esTasajo || esQuincena) $('campeonesChk').checked = false;
@@ -1847,15 +1850,14 @@ function playSound(kind) {
   } catch (e) { /* sin audio */ }
 }
 
-// ---------- Música de sala: timba cubana sintetizada, sin derechos ----------
-// Bucle original de 2 compases a 122 bpm, todo generado con WebAudio:
-// clave 3-2, bombo y caja de timba, campana, conga (slap y tonos
-// abiertos), cáscara de timbal, maracas, bajo tumbao y montuno de
-// piano agresivo; el segundo compás entra en «presión» con el bombo
-// marcando los tiempos. Renier eligió timba cubana (2026-12-20).
-// Suena de fondo mientras se configura la mesa (pantalla inicial y
-// sala); al empezar la partida se apaga para no distraer ni tapar
-// el toc toc, y vuelve a la sala al terminar.
+// ---------- Música de sala: salsa aprobada por Renier ----------
+// Principio de salsa libre de derechos que Renier trajo y aprobó de
+// oído (2026-12-22, «la musica esta perfecta»): assets/musica-sala.mp3,
+// bucle de ~40 s con enlace suave, bajito de fondo mientras se
+// configura la mesa (pantalla inicial y sala); al empezar la partida
+// se apaga para no distraer ni tapar el toc toc, y vuelve a la sala
+// al terminar. Si el archivo no carga, cae a la timba sintetizada de
+// abajo (bucle original de 2 compases a 122 bpm con WebAudio).
 const MUSIC_BPM = 122;
 const MUSIC_STEP_DUR = 60 / MUSIC_BPM / 2; // una corchea
 const MUSIC_STEPS = 16; // 2 compases de 8 corcheas
@@ -1875,8 +1877,28 @@ const MUSIC_CONGA_OPEN = [3, 7, 11, 15];
 const MUSIC_BOMBO = [0, 4, 8, 10, 12, 14];
 const MUSIC_CAJA = [4, 12];
 const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
-const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true };
+const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
+const MUSIC_FILE_VOLUME = 0.35; // bajito de sala
+function musicFile() {
+  if (!MUSIC.file) {
+    const a = new Audio('assets/musica-sala.mp3');
+    a.loop = true; a.preload = 'auto'; a.volume = 0;
+    a.addEventListener('error', () => { MUSIC.fileOk = false; updateMusic(); });
+    MUSIC.file = a;
+  }
+  return MUSIC.file;
+}
+function musicFileFade(target, done) {
+  const a = musicFile();
+  if (MUSIC.fadeTimer) { clearInterval(MUSIC.fadeTimer); MUSIC.fadeTimer = null; }
+  const from = a.volume, steps = 12; let i = 0;
+  MUSIC.fadeTimer = setInterval(() => {
+    i++;
+    a.volume = Math.max(0, Math.min(1, from + (target - from) * (i / steps)));
+    if (i >= steps) { clearInterval(MUSIC.fadeTimer); MUSIC.fadeTimer = null; if (done) done(); }
+  }, 60);
+}
 
 function musicBassOn(ctx, dest, freq, t) {
   toneOn(ctx, dest, freq, t, 0.30, 'sine', 0.34);
@@ -1934,13 +1956,32 @@ function musicBus() {
 }
 // Solo suena configurando la mesa: pantalla inicial (sin sala) y sala.
 function musicShouldPlay() { return MUSIC.enabled && (!state || state.phase === 'lobby'); }
+function musicSynthStop(ctx, bus) {
+  if (!MUSIC.timer) return;
+  clearInterval(MUSIC.timer); MUSIC.timer = null;
+  const now = ctx.currentTime;
+  bus.gain.cancelScheduledValues(now);
+  bus.gain.setValueAtTime(bus.gain.value, now);
+  bus.gain.linearRampToValueAtTime(0, now + 0.4); // sale suave
+}
 function updateMusic() {
   try {
     const ctx = ac();
     if (ctx.state !== 'running') return; // aún sin gesto del jugador
     const bus = musicBus();
     const now = ctx.currentTime;
-    if (musicShouldPlay() && !MUSIC.timer) {
+    if (musicShouldPlay() && MUSIC.fileOk) {
+      // Salsa de Renier en bucle bajito; la timba sintetizada calla.
+      musicSynthStop(ctx, bus);
+      const a = musicFile();
+      if (a.paused) {
+        const p = a.play();
+        if (p && p.catch) p.catch(() => { /* sin gesto aún: reintenta al próximo toque */ });
+        musicFileFade(MUSIC_FILE_VOLUME);
+      }
+    } else if (musicShouldPlay() && !MUSIC.timer) {
+      // El archivo no cargó: timba sintetizada de respaldo.
+      if (MUSIC.file && !MUSIC.file.paused) MUSIC.file.pause();
       MUSIC.step = 0; MUSIC.nextTime = now + 0.08;
       bus.gain.cancelScheduledValues(now);
       bus.gain.setValueAtTime(bus.gain.value, now);
@@ -1951,11 +1992,9 @@ function updateMusic() {
           MUSIC.scheduled++; MUSIC.step++; MUSIC.nextTime += MUSIC_STEP_DUR;
         }
       }, 100);
-    } else if (!musicShouldPlay() && MUSIC.timer) {
-      clearInterval(MUSIC.timer); MUSIC.timer = null;
-      bus.gain.cancelScheduledValues(now);
-      bus.gain.setValueAtTime(bus.gain.value, now);
-      bus.gain.linearRampToValueAtTime(0, now + 0.4); // sale suave
+    } else if (!musicShouldPlay()) {
+      musicSynthStop(ctx, bus);
+      if (MUSIC.file && !MUSIC.file.paused) musicFileFade(0, () => MUSIC.file.pause());
     }
     updateMusicBtn();
   } catch (e) { /* sin audio: el juego sigue */ }
@@ -1975,7 +2014,10 @@ updateMusicBtn();
 window.__dominoMusic = {
   scheduleStep: musicScheduleStep, stepDur: MUSIC_STEP_DUR, steps: MUSIC_STEPS, update: updateMusic,
   state: () => ({
-    enabled: MUSIC.enabled, playing: !!MUSIC.timer, scheduled: MUSIC.scheduled,
+    enabled: MUSIC.enabled, playing: !!MUSIC.timer || !!(MUSIC.file && !MUSIC.file.paused),
+    fileOk: MUSIC.fileOk, filePlaying: !!(MUSIC.file && !MUSIC.file.paused),
+    fileVolume: MUSIC.file ? MUSIC.file.volume : 0,
+    scheduled: MUSIC.scheduled,
     gain: MUSIC.gainNode ? MUSIC.gainNode.gain.value : 0, phase: state ? state.phase : null,
   }),
 };
