@@ -71,16 +71,23 @@
     <label class="selBox selRitmo">Ritmo
       <select id="paceSel"><option value="clasica">Clásica</option><option value="expres">Exprés 30s</option><option value="minuto">1 minuto por turno</option></select>
     </label>
+    <label id="jugadoresBox" class="selBox selModalidad hidden">Jugadores
+      <select id="jugadoresSel"><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select>
+    </label>
     <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100 tantos, el que gana se queda)</label>
     <label><input type="checkbox" id="sinMaquinasChk" checked> Sin máquinas: esperar jugadores</label>
     <label><input type="checkbox" id="botsChk"> Rellenar con máquinas si faltan jugadores</label>
     <button id="startBtn" class="big">¡A jugar!</button>
   </div>
   <p id="lobbyHint" class="hint"></p>
+  <button id="salaGeneralLobbyBtn" type="button" class="big alt">🏠 Volver a la sala general</button>
 </section>
 
 <section id="table" class="hidden">
-  <div id="scorebar"></div>
+  <div id="tableTop">
+    <div id="scorebar"></div>
+    <button id="salaGeneralBtn" type="button" title="Volver a la sala general para jugar otra mesa sin salir de la app">🏠 Sala general</button>
+  </div>
   <div id="opponents"></div>
   <div id="board">
     <button id="endL" class="endBtn hidden">◀ aquí</button>
