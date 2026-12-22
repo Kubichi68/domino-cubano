@@ -290,3 +290,45 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 .pullaHow{margin:6px 0 6px 18px;padding:0;font-size:14px}
 #pullaToast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#123;color:#fff;border:2px solid #ffd54d;border-radius:999px;padding:8px 18px;font-weight:800;z-index:90;box-shadow:0 6px 18px rgba(0,0,0,.4)}
 #pullaToast.hidden{display:none}
+
+/* Selectores de la sala con color propio (Renier, 2026-12-22):
+   Modalidad azul, Tantos rojo y Ritmo blanco con dorado, como su
+   bandera y su mesa. Nunca verde. */
+.selBox{border-radius:12px;padding:8px 10px;font-weight:800}
+.selBox select{margin-top:5px;font-weight:800}
+.selModalidad{background:#002a8f;color:#fff}
+.selModalidad select{background:#e8eefc;color:#002a8f;border:3px solid #7fb0ff}
+.selTantos{background:#cf142b;color:#fff}
+.selTantos select{background:#fdecec;color:#8f0d1d;border:3px solid #ff9aa5}
+.selRitmo{background:#f7f3e8;color:#17233b;border:2px solid #d9a514}
+.selRitmo select{background:#fffdf4;color:#6b5200;border:3px solid #d9a514}
+.sortAlwaysLabel{display:inline-flex;align-items:center;gap:4px;font-weight:700;cursor:pointer}
+.sortAlwaysLabel input{width:auto;margin:0}
+/* La Quincena: cruz de 4 brazos y botones de cabeza */
+#chain .qTile{width:var(--qT,34px);height:var(--qL,64px)}
+#chain .qTile.horiz{width:var(--qL,64px);height:var(--qT,34px)}
+#chain .qTile .face{width:calc(var(--qT,34px) - 4px);height:calc(var(--qT,34px) - 4px)}
+.endBtn.endN{position:absolute;left:50%;top:4px;transform:translateX(-50%);z-index:15}
+.endBtn.endS{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);z-index:15}
+/* Pullas en la celebración de victoria: monedas cayendo una sola vez */
+.pullaRain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pullaRain img{position:absolute;top:-64px;width:52px;height:52px;border-radius:50%;animation:pullaFall 2.6s ease-in both}
+@keyframes pullaFall{
+  0%{transform:translateY(0) rotate(0deg);opacity:0}
+  12%{opacity:1}
+  100%{transform:translateY(105vh) rotate(340deg);opacity:0}
+}
+.pullaWin{display:flex;align-items:center;justify-content:center;gap:9px;font-size:clamp(19px,4vw,28px);font-weight:900;color:#ffd54d;text-shadow:0 2px 0 #000}
+.pullaWin img{width:44px;height:44px;border-radius:50%;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+#celebration{overflow:hidden}
+/* Carga Tasajo: saco transparente y fichas restantes a la vista para
+   robar eligiendo (Renier, 2026-12-22). La entrada termina visible
+   (jokeIn con fill both): nada de reaparecer al acabar la animación. */
+#tasajoSackPanel{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;background:rgba(0,42,143,.88);border:3px solid #d9a514;border-radius:16px;padding:10px 14px;margin:8px auto;max-width:96vw;animation:jokeIn .35s both}
+#tasajoSackPanel>img{height:96px;width:auto;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
+.tasajoSackText{color:#fff;font-weight:900;font-size:clamp(16px,3.4vw,22px);text-align:center;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.tasajoSackText span{color:#ffd54d;font-size:.78em}
+#tasajoBoneyard{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:520px}
+#tasajoBoneyard .back{width:30px;height:56px}
+#tasajoBoneyard .back.drawable{cursor:pointer;outline:2px solid #ffd54d;outline-offset:1px;border-radius:5px}
+#tasajoBoneyard .back.drawable:active{transform:scale(.94)}

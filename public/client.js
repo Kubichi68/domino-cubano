@@ -35,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-21-9';
+const CLIENT_BUILD = '2026-12-22-1';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -246,12 +246,16 @@ $('modeSel').onchange = () => {
   // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
   const esTasajo = $('modeSel').value === 'tasajo';
+  const esQuincena = $('modeSel').value === 'quincena';
   $('tasajoSack').classList.toggle('hidden', !esTasajo);
   // Carga Tasajo es Exprés sí o sí: 20 segundos por turno.
   $('paceSel').disabled = esTasajo;
   if (esTasajo) $('paceSel').value = 'expres';
-  $('targetSel').disabled = esTasajo; $('campeonesChk').disabled = esTasajo;
-  if (esTasajo) $('campeonesChk').checked = false;
+  $('targetSel').disabled = esTasajo;
+  $('campeonesChk').disabled = esTasajo || esQuincena;
+  if (esTasajo || esQuincena) $('campeonesChk').checked = false;
+  // La Quincena: a 150 tantos por defecto, con opción de 200.
+  if (esQuincena && $('targetSel').value === '100') $('targetSel').value = '150';
   sendSettings();
 };
 $('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; sendSettings(); };
@@ -294,9 +298,14 @@ $('swapBtn').onclick = () => send({ type: 'swap' });
 $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textContent = rotateMode ? '✅ Listo' : '🔄 Girar fichas'; renderHand(); };
 // «Ordenar»: agrupa la mano uniendo los números iguales (todos los 9 juntos,
 // luego los 8…) con el número mayor arriba, para verla mejor y elegir la data.
-$('sortBtn').onclick = () => {
+// Se puede ordenar en cualquier momento de la mano (Renier, 2026-12-22) y
+// con «Ordenar siempre» la mano se mantiene ordenada sola.
+let sortAlways = localStorage.getItem('dominoOrdenarSiempre') === '1';
+function sortHandOrder() {
   const m = state && state.match; if (!m || !m.yourHand) return;
   const byId = {}; m.yourHand.forEach((t) => { byId[t[0] + '-' + t[1]] = t; });
+  handOrder = handOrder.filter((id) => byId[id]);
+  m.yourHand.forEach((t) => { const id = t[0] + '-' + t[1]; if (!handOrder.includes(id)) handOrder.push(id); });
   handOrder.sort((x, y) => {
     const a = byId[x], b = byId[y];
     const amax = Math.max(a[0], a[1]), bmax = Math.max(b[0], b[1]);
@@ -304,10 +313,19 @@ $('sortBtn').onclick = () => {
     return Math.min(b[0], b[1]) - Math.min(a[0], a[1]);
   });
   handOrder.forEach((id) => { const t = byId[id]; flipped[id] = t[0] < t[1]; });
+}
+$('sortBtn').onclick = () => { sortHandOrder(); renderHand(); };
+$('sortAlwaysChk').checked = sortAlways;
+$('sortAlwaysChk').onchange = () => {
+  sortAlways = $('sortAlwaysChk').checked;
+  localStorage.setItem('dominoOrdenarSiempre', sortAlways ? '1' : '0');
+  if (sortAlways) sortHandOrder();
   renderHand();
 };
 $('endL').onclick = () => playSelected('L');
 $('endR').onclick = () => playSelected('R');
+$('endN').onclick = () => playSelected('N');
+$('endS').onclick = () => playSelected('S');
 
 // Puntitos tradicionales del dominó (pips) para valores 0-9, con los
 // diseños de las fichas reales de Renier (fotos del doble 8, 6, 7, 6-5 y
@@ -472,7 +490,82 @@ function layoutChain() {
     chain.appendChild(t);
   });
 }
-window.addEventListener('resize', layoutChain);
+
+// La Quincena en pantalla: el doble de salida en el centro y sus 4
+// brazos en cruz (derecha, izquierda, arriba y abajo), cadena
+// extremo con extremo y dobles atravesados, como en la mesa. Si un
+// brazo llega al borde, gira en esquina. Las fichas se achican según
+// el brazo más largo para que la cruz quepa en el móvil en horizontal.
+function layoutQuincena(m) {
+  const chain = $('chain'); if (!chain) return;
+  chain.innerHTML = '';
+  const board = m.quincena && m.quincena.board;
+  if (!board) { chain.style.height = ''; return; }
+  const W = Math.max(chain.clientWidth || 360, 320);
+  const maxArm = Math.max(1, ...board.arms.map((a) => a.tiles.length));
+  const L = Math.max(34, Math.min(64, Math.floor((W / 2 - 14) / Math.max(2, maxArm * 0.72)), Math.floor(330 / Math.max(2, maxArm * 0.72))));
+  const T = Math.round(L * 0.53);
+  const cx = W / 2;
+  const placedTiles = [];
+  const center = board.center;
+  const centerDbl = center[0] === center[1];
+  placedTiles.push({ tile: center, placed: center, x: cx, y: 0, horiz: !centerDbl, dbl: centerDbl });
+  const dirs = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
+  const turnTo = { E: 'S', W: 'N', N: 'E', S: 'W' };
+  for (const arm of board.arms) {
+    let dir = arm.dir;
+    // Cursor: borde del centro (o de la última ficha) en la dirección del brazo.
+    let ex = cx + dirs[dir][0] * ((centerDbl ? T : L) / 2);
+    let ey = dirs[dir][1] * (centerDbl ? L / 2 : T / 2);
+    if (dir === 'N' || dir === 'S') ex = cx;
+    if (dir === 'E' || dir === 'W') ey = 0;
+    for (const item of arm.tiles) {
+      const dbl = item.tile[0] === item.tile[1];
+      const horiz = (dir === 'E' || dir === 'W') ? !dbl : dbl;
+      const w = horiz ? L : T;
+      const h = horiz ? T : L;
+      let x = ex + dirs[dir][0] * (w / 2);
+      let y = ey + dirs[dir][1] * (h / 2);
+      if (x - w / 2 < 2 || x + w / 2 > W - 2) {
+        // Esquina: el brazo gira y sigue pegado a la última ficha.
+        dir = turnTo[dir];
+        const horiz2 = (dir === 'E' || dir === 'W') ? !dbl : dbl;
+        const w2 = horiz2 ? L : T;
+        const h2 = horiz2 ? T : L;
+        x = ex + dirs[dir][0] * (w2 / 2) - (dirs[dir][0] ? 0 : 0);
+        y = ey + dirs[dir][1] * (h2 / 2);
+        placedTiles.push({ tile: item.tile, placed: item.placed, x, y, horiz: horiz2, dbl, dir });
+        ex = x + dirs[dir][0] * (w2 / 2);
+        ey = y + dirs[dir][1] * (h2 / 2);
+        continue;
+      }
+      placedTiles.push({ tile: item.tile, placed: item.placed, x, y, horiz, dbl, dir });
+      ex = x + dirs[dir][0] * (w / 2);
+      ey = y + dirs[dir][1] * (h / 2);
+    }
+  }
+  const minTop = Math.min(...placedTiles.map((t) => t.y - (t.horiz ? T : L) / 2));
+  const maxBottom = Math.max(...placedTiles.map((t) => t.y + (t.horiz ? T : L) / 2));
+  chain.style.height = (maxBottom - minTop) + 'px';
+  chain.style.setProperty('--qL', L + 'px');
+  chain.style.setProperty('--qT', T + 'px');
+  for (const t of placedTiles) {
+    const w = t.horiz ? L : T;
+    const h = t.horiz ? T : L;
+    const el = document.createElement('div');
+    el.className = 'tile qTile' + (t.horiz ? ' horiz' : '') + (t.dbl ? ' double' : '');
+    el.style.left = (t.x - w / 2) + 'px';
+    el.style.top = (t.y - h / 2 - minTop) + 'px';
+    el.setAttribute('aria-label', 'Ficha ' + t.placed[0] + '-' + t.placed[1]);
+    // La cara que casa queda pegada a la ficha anterior del brazo.
+    let a = t.placed[0], b = t.placed[1];
+    if (t.dir === 'W' || t.dir === 'N') { a = t.placed[1]; b = t.placed[0]; }
+    el.innerHTML = tileFacesHTML(a, b);
+    chain.appendChild(el);
+  }
+}
+
+window.addEventListener('resize', () => { if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else layoutChain(); });
 
 // Horizontal obligatorio en móvil: aviso en vertical y mesa girada por CSS si el contenedor no gira.
 function checkOrientation() {
@@ -501,6 +594,7 @@ function seatName(seat) {
   // sala; su nombre sigue saliendo desde la foto de nombres del servidor.
   const m = state.match;
   if (m && m.tasajo && m.tasajo.names && m.tasajo.names[seat]) return m.tasajo.names[seat];
+  if (m && m.quincena && m.quincena.names && m.quincena.names[seat]) return m.quincena.names[seat];
   if (m && m.result && m.result.names && m.result.names[seat]) return m.result.names[seat];
   return 'Asiento ' + seat;
 }
@@ -544,12 +638,14 @@ function renderLobby() {
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
   $('botsChk').checked = !!state.settings.fillBots;
   const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
-  const waiting = state.settings.mode === 'tasajo'
+  const waiting = (state.settings.mode === 'tasajo' || state.settings.mode === 'quincena')
     ? (!state.settings.fillBots && seatedHumans < 2)
     : !!state.settings.sinMaquinas && seatedHumans < n;
   $('waitBox').classList.toggle('hidden', !waiting);
   if (waiting) {
-    $('waitText').textContent = state.settings.mode === 'tasajo'
+    $('waitText').textContent = state.settings.mode === 'quincena'
+      ? 'La Quincena: con 2 ya se juega (2, 3 o 4 individual)… comparte el enlace de la sala'
+      : state.settings.mode === 'tasajo'
       ? 'Carga Tasajo: con 2 ya se juega… comparte el enlace de la sala'
       : state.settings.mode === '1v1'
         ? 'Esperando a tu rival… comparte el enlace de la sala'
@@ -580,7 +676,14 @@ function sideName(sd) {
 // Fichas de mi mano que casan ahora mismo (con salida obligada si la hay).
 function myPlayable(m) {
   if (!m.yourHand) return [];
-  const moves = m.yourHand.filter((t) => !m.ends || t[0] === m.ends[0] || t[1] === m.ends[0] || t[0] === m.ends[1] || t[1] === m.ends[1]);
+  let moves;
+  if (state.settings.mode === 'quincena') {
+    const board = m.quincena && m.quincena.board;
+    moves = !board ? m.yourHand.slice()
+      : m.yourHand.filter((t) => board.arms.some((a) => t[0] === a.open || t[1] === a.open));
+  } else {
+    moves = m.yourHand.filter((t) => !m.ends || t[0] === m.ends[0] || t[1] === m.ends[0] || t[0] === m.ends[1] || t[1] === m.ends[1]);
+  }
   return m.forcedTile ? moves.filter((t) => (t[0] + '-' + t[1]) === m.forcedTile) : moves;
 }
 
@@ -829,6 +932,12 @@ function renderTable() {
   if (state.settings.mode === 'tasajo' && m.tasajo) {
     $('scorebar').innerHTML = '<img class="sackIcon" src="assets/saco-tasajo.png" alt=""> Carga Tasajo · fichas en la mesa: ' + m.tasajo.boneyard +
       (m.tasajo.exited.length ? ' · ya ganaron: ' + m.tasajo.exited.map(seatName).join(', ') : ' · el último pierde');
+  } else if (state.settings.mode === 'quincena' && m.quincena) {
+    const q = m.quincena;
+    $('scorebar').textContent = 'La Quincena · ' + Object.keys(ss).map((sd) => seatName(Number(sd)) + ' ' + ss[sd]).join(' · ') +
+      ' · a ' + m.target + ' tantos' +
+      (q.board ? ' · cabezas suman ' + q.sum : '') +
+      (q.last && q.last.score ? ' · +' + q.last.score + ' para ' + seatName(q.last.seat) : '');
   } else $('scorebar').textContent = Object.keys(ss).map((sd) => {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
     return names + ' ' + ss[sd];
@@ -872,7 +981,8 @@ function renderTable() {
   // al extremo. Posiciones calculadas: sin huecos ni solapes; los dobles van
   // atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
   lastChain = m.chain;
-  layoutChain();
+  if (state.settings.mode === 'quincena' && m.quincena && m.quincena.board) layoutQuincena(m);
+  else layoutChain();
   if (!m.chain.length && !picking) $('chain').textContent = 'La mesa espera la salida…';
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
   const myMoves = myTurn ? myPlayable(m) : [];
@@ -888,8 +998,10 @@ function renderTable() {
     m.passingSeat !== null && m.passingSeat !== undefined ? (m.passingSeat === (mine && mine.seat) ? 'No tienes ficha que case: pasas… toc toc' : seatName(m.passingSeat) + ' pasa… toc toc') :
     myTurn ? (state.settings.mode === 'tasajo' && !myMoves.length
         ? (m.tasajo && m.tasajo.boneyard > 0 ? (tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'No llevas: Carga tu Tasajo y Roba Fichas') : 'No llevas y la mesa se acabó: róbale una ficha a ' + seatName(m.tasajo ? m.tasajo.stealVictim : m.turn))
-        : '¡Tu turno!' + (m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
-      : 'Turno de ' + seatName(m.turn) + (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : '');
+        : '¡Tu turno!' + (state.settings.mode === 'quincena' && !m.chain.length
+            ? (m.forcedTile ? ' Se cantó tu doble: sales por las 4 cabezas.' : ' Sales libre: busca múltiplo de 5 (9/6 suma 15).')
+            : m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
+      : 'Turno de ' + seatName(m.turn) + (state.settings.mode === 'quincena' && !m.chain.length && m.forcedTile ? ' (se cantó su doble)' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : ''));
   renderAbandon(m);
   // Carga Tasajo: si ya gané mi puesto y quedé libre, la barra lo
   // recuerda y deja salir a jugar otra mesa al momento (o seguir
@@ -908,11 +1020,24 @@ function renderTable() {
   const pb = $('passBtn');
   const db = $('drawBtn');
   const tasajoRobar = state.settings.mode === 'tasajo' && myTurn && !myMoves.length && m.tasajo && m.tasajo.boneyard > 0;
+  // Renier (2026-12-22): al que no lleva le sale el saco transparente con
+  // fichas y su texto, y las fichas restantes a la vista por el dorso
+  // para elegir cuál robar tocándola, una a una hasta que lleve.
+  const sackPanel = $('tasajoSackPanel');
+  if (tasajoRobar) {
+    const by = $('tasajoBoneyard');
+    by.innerHTML = Array.from({ length: m.tasajo.boneyard }, (_, i) =>
+      '<span class="back drawable" data-draw="' + i + '" title="Robar esta ficha">' + cubaBackSVG() + '</span>').join('');
+    by.querySelectorAll('.back.drawable').forEach((el) => {
+      el.onclick = () => { tasajoRobos++; send({ type: 'draw', index: Number(el.dataset.draw) }); };
+    });
+    sackPanel.classList.remove('hidden');
+  } else sackPanel.classList.add('hidden');
   // Textos de Renier: al primer robo «Carga tu Tasajo y Roba Fichas»;
   // si robó y sigue sin llevar, «Sigue Robando hasta que lleves».
   if (!myTurn) tasajoRobos = 0;
   db.textContent = tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'Carga tu Tasajo y Roba Fichas';
-  db.classList.toggle('hidden', !tasajoRobar);
+  db.classList.add('hidden'); // el robo ahora se elige en el saco, a la vista
   pb.classList.toggle('hidden', !!(myTurn && myMoves.length));
   pb.disabled = true;
   pb.textContent = (mine && m.passingSeat === mine.seat) ? 'Pasando…' : 'Pasar';
@@ -988,6 +1113,10 @@ function renderTable() {
       none: '¡El none!',
       nuevecito: '¡Nuevecito de paquete!',
       nuevitas: '¡Nuevitas Puerto de Mar!',
+      noventa: '¡La noventa!',
+      nuevevidas: '¡Nueve vidas!',
+      nuevemeses: '¡Nueve meses!',
+      nueveesquinas: '¡Nueve Esquinas!',
     }[m.nueveLevel] || '¡La gorda!';
     const isMe9 = mine && m.nueveSeat === mine.seat;
     sign.textContent = isMe9 ? '🐷😂 ' + nueveTxt : '🐷😂 ' + seatName(m.nueveSeat) + ': ' + nueveTxt;
@@ -1008,6 +1137,10 @@ function renderTable() {
       ochoa: '¡Ochoa Mendieta!',
       octavio: '¡Octavio!',
       oshun: '¡Oshún!',
+      octeto: '¡El octeto!',
+      ochocalles: '¡Ocho Calles!',
+      infinito: '¡El infinito!',
+      gafas: '¡Las gafas!',
     }[m.ochoLevel] || '¡Ochoa Mendieta!';
     const isMe8 = mine && m.ochoSeat === mine.seat;
     sign.textContent = isMe8 ? '😂 ' + ochoTxt : '😂 ' + seatName(m.ochoSeat) + ': ' + ochoTxt;
@@ -1029,6 +1162,10 @@ function renderTable() {
       sucio: '¡El sucio!',
       nadie: '¡La que no le gusta a nadie!',
       murieron7: '¡Siete mil y más murieron!',
+      septeto: '¡El septeto!',
+      sietecolores: '¡Siete colores!',
+      semana: '¡La semana!',
+      suerte: '¡La suerte!',
     }[m.sieteLevel] || '¡Septiembre, el mes de las calabazas!';
     const isMe7 = mine && m.sieteSeat === mine.seat;
     sign.textContent = isMe7 ? '🎃😂 ' + sieteTxt : '🎃😂 ' + seatName(m.sieteSeat) + ': ' + sieteTxt;
@@ -1051,6 +1188,9 @@ function renderTable() {
       ceiba: '¡Ceiba del agua!',
       aceite: '¡Aceite pa\'l pelo!',
       murieron6: '¡Seis mil y más murieron!',
+      mediadocena: '¡Media docena!',
+      sexteto: '¡El sexteto!',
+      seisdeenero: '¡Seis de enero!',
     }[m.locoLevel] || '¡Se hizo el loco!';
     const isMeL = mine && m.locoSeat === mine.seat;
     sign.textContent = isMeL ? '🤪😂 ' + locoTxt : '🤪😂 ' + seatName(m.locoSeat) + ': ' + locoTxt;
@@ -1073,6 +1213,10 @@ function renderTable() {
       quintin: '¡Quintín Banderas!',
       monja: '¡La monja!',
       murieron5: '¡Cinco mil y más murieron!',
+      quincena: '¡La quincena!',
+      manita: '¡La manita!',
+      quinteto: '¡El quinteto!',
+      cincoesquinas: '¡Cinco Esquinas!',
     }[m.comerLevel] || '¡Sin comer no se puede vivir!';
     const isMe5 = mine && m.comerSeat === mine.seat;
     sign.textContent = isMe5 ? '🍽️😂 ' + comerTxt : '🍽️😂 ' + seatName(m.comerSeat) + ': ' + comerTxt;
@@ -1096,6 +1240,10 @@ function renderTable() {
       gato: '¡El Gato!',
       murieron: '¡Cuatro mil y más murieron!',
       escuelas: '¡Cuarteles que son escuelas!',
+      mesa: '¡La mesa!',
+      silla: '¡La silla!',
+      cuarteto: '¡El cuarteto!',
+      cuatroesquinas: '¡Cuatro Esquinas!',
     }[m.cuartoLevel] || '¡El cuarto de Tula!';
     const isMeC = mine && m.cuartoSeat === mine.seat;
     sign.textContent = isMeC ? '😂 ' + cuartoTxt : '😂 ' + seatName(m.cuartoSeat) + ': ' + cuartoTxt;
@@ -1120,6 +1268,10 @@ function renderTable() {
       teresa: '¡Teresa!',
       cuello: '¡Te partí el cuello!',
       tristeza: '¡Tristeza me dan tus penas!',
+      tridente: '¡El tridente!',
+      trespatines: '¡Tres Patines!',
+      triangulo: '¡El triángulo!',
+      trilogia: '¡La trilogía!',
     }[m.tribiLevel] || '¡Tribilín Candela!';
     const isMeT = mine && m.tribiSeat === mine.seat;
     sign.textContent = isMeT ? '🔥😂 ' + tribiTxt : '🔥😂 ' + seatName(m.tribiSeat) + ': ' + tribiTxt;
@@ -1141,6 +1293,10 @@ function renderTable() {
       copelia: '¡Duquelia Copelia!',
       dulcinea: '¡Dulcinea del Toboso!',
       duque: '¡Duque Hernández!',
+      patico: '¡El patico!',
+      cisne: '¡El cisne!',
+      parejita: '¡La parejita!',
+      dueto: '¡El dueto!',
     }[m.dulceLevel] || '¡El dulce pa\' los muchachos!';
     const isMeD = mine && m.dulceSeat === mine.seat;
     sign.textContent = isMeD ? '🍬😂 ' + dulceTxt : '🍬😂 ' + seatName(m.dulceSeat) + ': ' + dulceTxt;
@@ -1162,6 +1318,10 @@ function renderTable() {
       buey: '¡La que saca el buey del fango!',
       una: '¡La uña!',
       pulla: '¡La pulla!',
+      chicharo: '¡El chícharo!',
+      palito: '¡El palito!',
+      fosforo: '¡El fósforo!',
+      clavito: '¡El clavito!',
     }[m.pullaLevel] || '¡La pulla!';
     const isMeP = mine && m.pullaSeat === mine.seat;
     sign.textContent = isMeP ? '😂 ' + pullaTxt : '😂 ' + seatName(m.pullaSeat) + ': ' + pullaTxt;
@@ -1183,6 +1343,10 @@ function renderTable() {
       blanquita: '¡La Blanquita!',
       pesa: '¡La que más pesa!',
       carcel: '¡La que lleva el negro a la cárcel!',
+      nieve: '¡La nieve!',
+      hueso: '¡El hueso!',
+      coco: '¡El coco!',
+      fantasma: '¡El fantasma!',
     }[m.blancoLevel] || '¡Blanquizal de Jaruco!';
     const isMeW = mine && m.blancoSeat === mine.seat;
     sign.textContent = isMeW ? '⚪😂 ' + blancoTxt : '⚪😂 ' + seatName(m.blancoSeat) + ': ' + blancoTxt;
@@ -1277,6 +1441,8 @@ function renderTable() {
 
 function handEndText(m) {
   const e = m.lastEvent || {};
+  if (e.quincena && e.kind === 'quincenaPegado') return '¡Se pegó ' + seatName(e.winnerSeat) + '! Le toca la salida libre de la siguiente data. Virando fichas para el conteo…';
+  if (e.quincena && e.kind === 'quincenaTranque') return '¡DATA! Tranque en La Quincena: nadie anota por el tranque y sale ' + seatName(e.winnerSeat) + ', la mano más bajita. Virando fichas para el conteo…';
   if (e.type === 'tie') return '¡Data empatada! La siguiente data cuenta doble. Virando fichas para el conteo…';
   if (e.kind === 'domino') return '¡Dominó' + (e.capicua ? ' y CAPICÚA (cuenta doble)' : '') + '! ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + '. Virando fichas para el conteo…';
   return '¡DATA!' + (e.tranque ? ' (tranque)' : ' (cierre)') + ' ' + sideLabel(e.winnerSeat) + ' suma ' + e.points + ' (los tantos de los perdedores). Virando fichas para el conteo…';
@@ -1321,7 +1487,9 @@ function renderCount(m, counting) {
       ? '😂 ¡Da agua tú, que Mayoral no pica caña!'
       : '😂 ' + names + ': «Da agua tú, que Mayoral no pica caña»') + '</div>';
   }
-  if (e.type === 'tie') {
+  if (e.quincena && e.handScores) {
+    h += '<div class="countNote">En esta data anotaron: ' + e.handScores.map((v, seat) => escapeHtml(seatName(seat)) + ' +' + v).join(' · ') + '.</div>';
+  } else if (e.type === 'tie') {
     h += '<div class="countNote">Empate: nadie suma; la siguiente data cuenta doble.</div>';
   } else if (hist.points !== undefined) {
     const mult = (hist.capicua ? ' ×2 por capicúa' : '') + (hist.dataDoble ? ' ×2 por data doble' : '');
@@ -1374,13 +1542,13 @@ function resultHtml(m) {
   h += '<table class="resultTable"><tr><th>Mano</th><th>Ganó</th><th>Puntos</th><th>Nota</th><th>Pases</th></tr>';
   m.handHistory.forEach((x) => {
     h += '<tr><td>' + x.hand + '</td><td>' + (x.winSide === null ? 'Empate' : sideName(x.winSide)) + '</td><td>' + x.points + '</td><td>' +
-      (x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
+      (x.kind === 'quincenaPegado' ? 'Se pegó' : x.kind === 'quincenaTranque' ? 'Tranque' : x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
   });
   h += '</table>';
   h += '<h4>Datos del partido</h4><ul class="summaryList">';
   h += '<li>Manos jugadas: ' + (s.handsPlayed ?? m.handHistory.length) + '</li>';
   if (s.bestHand) h += '<li>Mano de más puntos: la ' + s.bestHand.hand + ', ' + s.bestHand.points + ' tantos para ' + sideName(s.bestHand.winSide) + '</li>';
-  h += '<li>Capicúas: ' + (s.capicuas ?? 0) + '</li>';
+  if (state.settings.mode !== 'quincena') h += '<li>Capicúas: ' + (s.capicuas ?? 0) + '</li>';
   h += '<li>Pases con toc toc: ' + (s.totalPasses ?? 0) + (s.passesBySeat ? ' (' + s.passesBySeat.map((v, seat) => seatName(seat) + ' ' + v).join(' · ') + ')' : '') + '</li>';
   h += '</ul>';
   return h;
@@ -1491,7 +1659,9 @@ function renderHand() {
   const m = state.match; const mine = me();
   const wrap = $('myHand'); wrap.innerHTML = '';
   $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
+  $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
   if (!m || !m.yourHand) return;
+  if (sortAlways) sortHandOrder();
   // Orden propio (arrastrar para organizar); se respeta entre renders.
   const ids = m.yourHand.map((t) => t[0] + '-' + t[1]);
   handOrder = handOrder.filter((id) => ids.includes(id));
@@ -1515,6 +1685,21 @@ function onTileClick(id, t) {
   if (!mine || m.turn !== mine.seat || state.phase !== 'playing') return;
   selectedTile = id;
   renderHand();
+  if (state.settings.mode === 'quincena') {
+    const board = m.quincena && m.quincena.board;
+    if (!board) { playSelected('E'); return; }
+    const fits = board.arms.filter((a) => t[0] === a.open || t[1] === a.open).map((a) => a.dir);
+    if (fits.length === 1) playSelected(fits[0]);
+    else if (fits.length > 1) {
+      // Casa por varias cabezas: elige en la mesa por dónde va.
+      if (fits.includes('W')) $('endL').classList.remove('hidden');
+      if (fits.includes('E')) $('endR').classList.remove('hidden');
+      if (fits.includes('N')) $('endN').classList.remove('hidden');
+      if (fits.includes('S')) $('endS').classList.remove('hidden');
+      $('turnInfo').textContent = 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.';
+    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; renderHand(); }
+    return;
+  }
   if (!m.ends) { playSelected('L'); return; }
   const fitsL = t[0] === m.ends[0] || t[1] === m.ends[0];
   const fitsR = t[0] === m.ends[1] || t[1] === m.ends[1];
@@ -1532,7 +1717,8 @@ function playSelected(end) {
   send({ type: 'play', tileId: selectedTile, end });
   selectedTile = null;
   $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
-  layoutChain();
+  $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
+  if (!(state && state.settings.mode === 'quincena')) layoutChain();
 }
 
 // ---------- Sonidos (WebAudio) ----------
@@ -1872,6 +2058,17 @@ function celebrate(kind, marks, youWon, msg) {
     tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);
   } else { // 'fin': espectador, pantalla neutra
     html = '<div class="bigText">Fin del partido</div>' + winnerLine + scoreLine;
+  }
+  // Pullas ganadas en este partido (Renier, 2026-12-22): la moneda
+  // cae sobre la celebración y el titular dice cuántas fueron.
+  const pullaAward = marks && marks.pullaAward ? marks.pullaAward : 0;
+  if (youWon && pullaAward) {
+    let coins = '<div class="pullaRain" aria-hidden="true">';
+    for (let i = 0; i < 14; i++) {
+      coins += '<img src="assets/pulla.png" alt="" style="left:' + (4 + i * 6.8) + '%;animation-delay:' + (i * 0.13).toFixed(2) + 's">';
+    }
+    coins += '</div>';
+    html = coins + html + '<p class="pullaWin"><img src="assets/pulla.png" alt="Pulla"> +' + pullaAward + ' pullas en este partido</p>';
   }
   if (libre) {
     // Libre al momento: seguir jugando en otra mesa ya, o quedarse

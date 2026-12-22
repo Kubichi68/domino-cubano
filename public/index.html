@@ -56,18 +56,19 @@
   </div>
   <div id="seats"></div>
   <div id="hostSettings" class="hidden">
-    <label>Modalidad <img id="tasajoSack" class="hidden" src="assets/saco-tasajo.png" alt="Saco del Carga Tasajo">
+    <label class="selBox selModalidad">Modalidad <img id="tasajoSack" class="hidden" src="assets/saco-tasajo.png" alt="Saco del Carga Tasajo">
       <select id="modeSel">
         <option value="parejas">Por parejas</option>
         <option value="1v1">1 contra 1</option>
         <option value="solo">Sólo pa' sólo</option>
         <option value="tasajo">Carga Tasajo</option>
+        <option value="quincena">La Quincena</option>
       </select>
     </label>
-    <label>Partida a tantos
+    <label class="selBox selTantos">Tantos
       <select id="targetSel"><option>100</option><option selected>150</option><option>200</option></select>
     </label>
-    <label>Ritmo
+    <label class="selBox selRitmo">Ritmo
       <select id="paceSel"><option value="clasica">Clásica</option><option value="expres">Exprés 30s</option></select>
     </label>
     <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100 tantos, el que gana se queda)</label>
@@ -83,6 +84,8 @@
   <div id="opponents"></div>
   <div id="board">
     <button id="endL" class="endBtn hidden">◀ aquí</button>
+    <button id="endN" class="endBtn endN hidden">▲ aquí</button>
+    <button id="endS" class="endBtn endS hidden">aquí ▼</button>
     <div id="pickGrid" class="hidden" aria-label="Dar agua: elige tus fichas"></div>
     <div id="salidaGrid" class="hidden"></div>
     <div id="chain"></div>
@@ -92,11 +95,17 @@
   <div id="turnInfo"></div>
   <div id="abandonInfo" class="hidden" aria-live="polite"></div>
   <div id="tasajoFreeBar" class="hidden"></div>
+  <div id="tasajoSackPanel" class="hidden" aria-live="polite">
+    <img src="assets/saco-tasajo.png" alt="Saco transparente con fichas del Carga Tasajo">
+    <div class="tasajoSackText">Si no llevas, Roba fichas y Carga tu Tasajo hasta que lleves…<br><span>Toca la ficha que quieras robar</span></div>
+    <div id="tasajoBoneyard"></div>
+  </div>
   <div id="countBox" class="hidden" aria-live="polite"></div>
   <div id="myHandWrap">
     <div class="row small">
       <span>Tu mano</span>
       <button id="sortBtn">🔢 Ordenar</button>
+      <label class="sortAlwaysLabel"><input type="checkbox" id="sortAlwaysChk"> Ordenar siempre</label>
       <button id="rotateBtn">🔄 Girar fichas</button>
       <button id="swapBtn" class="hidden">Cambiar dobles</button>
       <button id="passBtn">Pasar</button>
