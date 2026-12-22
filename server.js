@@ -15,7 +15,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-22-3';
+const BUILD = '2026-12-22-4';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -780,7 +780,7 @@ function startMatch(room) {
     // tranque perdedor, lechona/puerca con el doble 9, caja del
     // muerto con el doble 6), en rotación.
     endJoke: null, endJokeQueue: [], endJokeTimer: null,
-    capicuaCount: 0, tranqueJokeCount: 0, queda9Count: 0, queda6Count: 0, bajitoCount: 0,
+    capicuaCount: 0, tranqueJokeCount: 0, queda9Count: 0, queda6Count: 0, bajitoCount: 0, gallinaDientesCount: 0,
     // Bromas de Renier (2026-12-22): perdedores que dan agua en
     // rotación (Mayoral / guagüero / brazo); buena mano con 5+ de un
     // mismo número y su respuesta; África/playa de vez en cuando
@@ -2541,8 +2541,17 @@ function endHand(room, outcome) {
       scored.endJokes.push({ kind: 'queda6', seats: con6, seq: m.queda6Count, dur: 3000 });
     }
   }
-  queueEndJokes(room, scored.endJokes);
+  // Broma de Renier (2026-12-22): bando a cero con el contrario a
+  // tiro de cerrar (riesgo de pollona) que anota por primera vez y
+  // se salva del pollo: «La gallina tenía dientes».
+  const preScores = sideScores(room);
+  const leaderPre = Math.max(0, ...Object.values(preScores).map((v) => v || 0));
+  if ((preScores[scored.winSide] || 0) === 0 && scored.points > 0 && leaderPre > 0 && room.settings.target - leaderPre <= 50) {
+    m.gallinaDientesCount = (m.gallinaDientesCount || 0) + 1;
+    scored.endJokes.unshift({ kind: 'gallinaDientes', seats: (sides[scored.winSide] || []).slice(), seq: m.gallinaDientesCount, dur: 3200 });
+  }
   m.scores[sides[scored.winSide][0]] += scored.points;
+  queueEndJokes(room, scored.endJokes);
   const ss = sideScores(room);
   m.handHistory.push({ hand: m.handNumber, winSide: Number(scored.winSide), points: scored.points, kind: scored.kind, capicua: !!scored.capicua, tranque: !!scored.tranque, dataDoble: wasDataDoble, winnerSeat: scored.winnerSeat, passes: m.handPasses, running: ss });
   m.lastEvent = { type: 'handEnd', ...scored };
