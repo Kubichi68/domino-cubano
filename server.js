@@ -15,7 +15,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-22-2';
+const BUILD = '2026-12-22-3';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -36,6 +36,12 @@ const fastMs = (ms, fast) => (TEST_FAST ? fast : ms);
 // Solo para pruebas: acorta el reloj de la broma de pensar (20 s en real).
 const THINK_MS = Number(process.env.DOMINO_TEST_THINK_MS) > 0 ? Number(process.env.DOMINO_TEST_THINK_MS) : 20000;
 const THINK_PHASE_MS = Number(process.env.DOMINO_TEST_THINK_MS) > 0 ? 200 : 1800;
+// Vigilante de máquinas (Renier, 2026-12-22: «pasó el tiempo y Damaris
+// no ha jugado»): si un turno de máquina (o una fase que depende de
+// ella) se queda colgado unos segundos, el sistema lo resuelve —
+// juega una válida o se pasa — para que la mesa nunca se pare.
+// DOMINO_BOT_STUCK_MS solo acorta la espera en las pruebas.
+const BOT_STUCK_MS = Number(process.env.DOMINO_BOT_STUCK_MS) > 0 ? Number(process.env.DOMINO_BOT_STUCK_MS) : (TEST_FAST ? 1200 : 4000);
 function testRnd(handNumber, matchSeq) {
   const seed = Number(process.env.DOMINO_TEST_SEED);
   if (!Number.isFinite(seed) || !process.env.DOMINO_TEST_SEED) return null;
@@ -446,6 +452,7 @@ function deleteRoom(room) {
   clearTimeout(room.tasajoTimer);
   const m = room.match;
   if (m) {
+    clearTransition(m);
     clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer);
     clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearPickTimers(m); clearTimeout(m.saleTimer);
     clearTimeout(m.salidaTimer); clearAllAbandon(room);
@@ -806,6 +813,7 @@ function startMatch(room) {
 function startPicking(room, leaderSeat) {
   const m = room.match;
   const n = matchCount(room);
+  clearTransition(m);
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.saleTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   const rnd = testRnd(m.handNumber + 1, room.matchSeq || 1);
   m.deck = rnd ? G.shuffle(G.buildSet(), rnd) : G.shuffle(G.buildSet());
@@ -980,7 +988,7 @@ function autoPick(room, seat) {
   if (!free.length) return;
   m.pickStalled[seat] = true; // este jugador sigue tardando: las próximas le llegan cada 4 s
   m.lastEvent = { type: 'autoPick', seat, count: m.hands[seat].length + 1 };
-  doPick(room, seat, free[Math.floor(Math.random() * free.length)]);
+  if (!doPick(room, seat, free[Math.floor(Math.random() * free.length)])) schedulePick(room);
 }
 
 // Quita de la cola las fichas que ya no están libres.
@@ -1047,8 +1055,8 @@ function botPick(room, seat) {
   const p = playerAtSeat(room, seat);
   if (!p || !p.bot) { schedulePick(room); return; } // el asiento cambió: reprogramar según quién sea ahora
   const free = m.taken.map((v, i) => (v === null ? i : -1)).filter((i) => i >= 0);
-  if (!free.length) return;
-  doPick(room, seat, free[Math.floor(Math.random() * free.length)]);
+  if (!free.length) { schedulePick(room); return; }
+  if (!doPick(room, seat, free[Math.floor(Math.random() * free.length)])) autoPick(room, seat);
 }
 
 function doPick(room, seat, idx, quiet = false) {
@@ -1330,27 +1338,27 @@ function tasajoSalidaReveal(room) {
   if (winners.length > 1) {
     m.lastEvent = { type: 'salidaTie', draws, contenders: winners.map((d) => d.seat) };
     pushState(room);
-    setTimeout(() => {
-      if (!rooms.has(room.code) || room.phase !== 'salida' || !m.salida) return;
+    scheduleTransition(room, fastMs(2600, 200), () => {
+      if (!rooms.has(room.code) || room.phase !== 'salida' || !m.salida || !m.salida.draws) return;
       m.sleeping = G.shuffle(m.sleeping);
       m.salida = { round: m.salida.round + 1, contenders: winners.map((d) => d.seat), picks: {}, draws: null, winner: null };
       m.lastEvent = { type: 'salidaPick', round: m.salida.round };
       pushState(room);
       tasajoSalidaSchedule(room);
-    }, 2600);
+    });
     return true;
   }
   m.leader = winners[0].seat; m.turn = m.leader; m.forcedTile = null;
   m.salida.winner = m.leader;
   m.lastEvent = { type: 'salida', seat: m.leader, draws };
   pushState(room);
-  setTimeout(() => {
+  scheduleTransition(room, fastMs(3200, 250), () => {
     if (!rooms.has(room.code) || room.phase !== 'salida') return;
     room.phase = 'playing';
     m.salida = null;
     pushState(room);
     scheduleTurn(room);
-  }, 3200);
+  });
   return true;
 }
 
@@ -1494,11 +1502,12 @@ function tasajoBotStep(room) {
   if (!p || !p.bot) return;
   if (tasajoCanPlay(room, seat)) {
     const mv = G.botChooseMove(m.hands[seat], m.ends);
-    if (mv) playTile(room, seat, mv.idx, mv.end, true);
+    if (mv && playTile(room, seat, mv.idx, mv.end, true)) return;
+    tasajoAuto(room); // la elegida no entró: robar/jugar a la fuerza
     return;
   }
-  if (m.sleeping.length) tasajoDraw(room, seat);
-  else tasajoSteal(room, seat, -1);
+  const ok = m.sleeping.length ? tasajoDraw(room, seat) : tasajoSteal(room, seat, -1);
+  if (!ok) tasajoAuto(room);
 }
 
 function doSwap(room, seat) {
@@ -1530,13 +1539,185 @@ function playableMoves(room, seat) {
   return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
 
+
+// Transiciones de fase con red de seguridad: la función queda guardada
+// y si su reloj se pierde, el vigilante la ejecuta al vencer de sobra.
+function scheduleTransition(room, ms, fn) {
+  const m = room.match;
+  if (!m) return;
+  clearTimeout(m.transitionTimer);
+  m.transitionAt = Date.now() + ms;
+  m.transitionFn = fn;
+  m.transitionTimer = setTimeout(() => {
+    if (m.transitionFn !== fn) return;
+    m.transitionFn = null;
+    try { fn(); } catch (e) { console.error('transición:', e); }
+  }, ms);
+}
+function clearTransition(m) {
+  if (!m) return;
+  clearTimeout(m.transitionTimer); m.transitionTimer = null; m.transitionFn = null; m.transitionAt = null;
+}
+
+// Elegir jugada automática respetando la salida obligada. Antes la
+// máquina clásica elegía sin mirar la ficha forzada: si salía ella
+// con el doble más alto y elegía otra, el servidor rechazaba la
+// jugada, nadie reintentaba y en Clásica (sin reloj) la mesa se
+// paraba para siempre en su turno (Damaris, 2026-12-22).
+function chooseAutoMove(room, seat) {
+  const m = room.match;
+  if (isQuincena(room)) return qBotChoose(room, seat);
+  const moves = playableMoves(room, seat);
+  if (!moves.length) return null;
+  const hand = m.hands[seat];
+  let best = null;
+  for (const mv of moves) {
+    const t = hand[mv.idx];
+    let score = G.tileSum(t) * 2;
+    if (G.isDouble(t)) score += 3;
+    if (m.ends) {
+      const other = t[0] === (mv.end === 'L' ? m.ends[0] : m.ends[1]) ? t[1] : t[0];
+      const rest = hand.filter((_, i) => i !== mv.idx);
+      if (rest.some((x) => x[0] === other || x[1] === other)) score += 4;
+      if (rest.length === 0 && ((t[0] === m.ends[0] && t[1] === m.ends[1]) || (t[1] === m.ends[0] && t[0] === m.ends[1]))) score += 20;
+    }
+    score += Math.random() * 2;
+    if (!best || score > best.score) best = { ...mv, score };
+  }
+  return best;
+}
+
+// Resolver a la fuerza el turno en curso: jugar la primera válida
+// que entre o pasarse. En Carga Tasajo, robar hasta llevar y jugar.
+function forceTurn(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'playing') return false;
+  if (m.passingSeat !== null) return forceAdvancePass(room);
+  const seat = m.turn;
+  if (isTasajo(room)) { tasajoAuto(room); return true; }
+  for (const mv of playableMoves(room, seat)) {
+    try { if (playTile(room, seat, mv.idx, mv.end, true)) return true; } catch (e) { console.error('forceTurn:', e); }
+  }
+  return autoPass(room, seat);
+}
+
+// Pase colgado (su reloj se perdió): avanzar el turno como haría el
+// reloj del pase.
+function forceAdvancePass(room) {
+  const m = room.match;
+  if (!m || room.phase !== 'playing' || m.passingSeat === null) return false;
+  const seat = m.passingSeat;
+  clearTimeout(m.passTimer);
+  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.enemyJoke = null; m.cagandoSeat = null;
+  if (isQuincena(room)) {
+    if (qBlocked(m.hands, m.qBoard)) return endHand(room, { quincenaTranque: true });
+  } else if (!isTasajo(room) && G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
+  m.turn = isTasajo(room) ? nextActiveSeat(room, seat) : (seat + 1) % matchCount(room);
+  pushState(room);
+  scheduleTurn(room);
+  return true;
+}
+
+function watchSignature(room) {
+  const m = room.match;
+  if (!m) return room.phase;
+  return [
+    room.phase, m.handNumber, m.turn, m.passingSeat,
+    m.chain ? m.chain.length : 0,
+    (m.hands || []).map((h) => h.length).join(','),
+    (m.sleeping || []).length,
+    m.taken ? m.taken.filter((v) => v !== null).length : 0,
+    m.salida ? Object.keys(m.salida.picks || {}).length + (m.salida.draws ? 'd' : '') + (m.salida.winner !== null && m.salida.winner !== undefined ? 'w' : '') : '',
+    m.saleTu ? m.saleTu.chooserSeat : '',
+    (m.exited || []).join(','),
+  ].join('|');
+}
+
+// El vigilante: cada segundo mira las mesas. Si el estado no avanza
+// en BOT_STUCK_MS y lo que espera es una máquina (o un asiento vacío,
+// o una transición vencida), lo resuelve. El humano en Clásica puede
+// pensar lo que quiera: a él no se le toca el turno.
+function watchdogRoom(room, now) {
+  const m = room.match;
+  if (!m || room.phase === 'lobby' || room.phase === 'matchEnd') { if (m) { m.watchSig = null; m.watchSince = null; } return; }
+  const sig = watchSignature(room);
+  if (sig !== m.watchSig) { m.watchSig = sig; m.watchSince = now; return; }
+  const stuckFor = now - (m.watchSince || now);
+  if (stuckFor < BOT_STUCK_MS) return;
+  // Transición de fase vencida de sobra (conteo, salida del Tasajo…).
+  if (m.transitionFn && now > (m.transitionAt || 0) + BOT_STUCK_MS) {
+    const fn = m.transitionFn;
+    clearTransition(m);
+    m.watchSig = null; m.watchSince = now;
+    fn();
+    return;
+  }
+  let acted = false;
+  if (room.phase === 'playing') {
+    if (m.passingSeat !== null) acted = forceAdvancePass(room);
+    else {
+      const p = playerAtSeat(room, m.turn);
+      if (!p || p.bot) acted = forceTurn(room);
+      else if (m.timerEnds && now > m.timerEnds + BOT_STUCK_MS) acted = forceTurn(room); // reloj Exprés/Quincena/Tasajo perdido
+    }
+  } else if (room.phase === 'picking') {
+    const target = handTarget(room);
+    for (let seat = 0; seat < matchCount(room); seat++) {
+      if (!m.hands[seat] || m.hands[seat].length >= target) continue;
+      const p = playerAtSeat(room, seat);
+      if (!p || p.bot) { botPick(room, seat); acted = true; }
+      else if (m.pickAutoAtBySeat && m.pickAutoAtBySeat[seat] && now > m.pickAutoAtBySeat[seat] + BOT_STUCK_MS) { autoPick(room, seat); acted = true; }
+    }
+  } else if (room.phase === 'salida' && m.salida && !m.salida.draws) {
+    for (const seat of m.salida.contenders) {
+      if (m.salida.picks[seat] !== undefined) continue;
+      const p = playerAtSeat(room, seat);
+      if (!p || p.bot) {
+        const taken = new Set(Object.values(m.salida.picks));
+        const free = m.sleeping.map((_, i) => i).filter((i) => !taken.has(i));
+        if (free.length) { tasajoSalidaPick(room, seat, free[Math.floor(Math.random() * free.length)]); acted = true; }
+      }
+    }
+    if (!acted && m.salida.endsAt && now > m.salida.endsAt + BOT_STUCK_MS) {
+      for (const seat of m.salida.contenders) {
+        if (m.salida.picks[seat] === undefined) {
+          const taken = new Set(Object.values(m.salida.picks));
+          const free = m.sleeping.map((_, i) => i).filter((i) => !taken.has(i));
+          if (free.length) m.salida.picks[seat] = free[Math.floor(Math.random() * free.length)];
+        }
+      }
+      tasajoSalidaReveal(room);
+      acted = true;
+    }
+  } else if (room.phase === 'saleTu' && m.saleTu) {
+    const chooser = playerAtSeat(room, m.saleTu.chooserSeat);
+    if (!chooser || chooser.bot) { resolveSaleTu(room, m.saleTu.chooserSeat); acted = true; }
+    else if (stuckFor > 15000 + BOT_STUCK_MS) { resolveSaleTu(room, m.saleTu.chooserSeat); acted = true; }
+  } else if (room.phase === 'handEnd' && !m.transitionFn && stuckFor > 6000 + BOT_STUCK_MS) {
+    startPicking(room, m.pendingLeader !== null && m.pendingLeader !== undefined ? m.pendingLeader : m.leader);
+    acted = true;
+  }
+  // Reintentar solo tras otro rato colgado: nada de bucles.
+  m.watchSig = null; m.watchSince = now;
+  return acted;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    try { watchdogRoom(room, now); } catch (e) { console.error('vigilante:', e); }
+  }
+}, fastMs(1000, 150)).unref();
+
 function scheduleTurn(room, keepDeadline = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
+  // En plena pausa del pase no se toca nada: borrar su reloj dejaba
+  // el pase colgado para siempre (p. ej. un cambio de dobles ajeno).
+  if (m.passingSeat !== null) return;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   m.thinkJokeSeat = null;
   const p = playerAtSeat(room, m.turn);
-  if (!p) return;
+  if (!p) { pushState(room); return; } // asiento vacío: el vigilante juega por él
   if (isTasajo(room)) {
     if (tasajoDeadlocked(room)) {
       let loser = m.turn; let most = -1;
@@ -1562,7 +1743,7 @@ function scheduleTurn(room, keepDeadline = false) {
       m.timerSeat = m.turn;
     }
     m.timer = setTimeout(() => { tasajoAuto(room); }, remaining);
-    if (p.bot) m.botTimer = setTimeout(() => tasajoBotStep(room), 800 + Math.random() * 600);
+    if (p.bot) m.botTimer = setTimeout(() => { try { tasajoBotStep(room); } catch (e) { console.error('tasajoBotStep:', e); forceTurn(room); } }, 800 + Math.random() * 600);
     pushState(room);
     return;
   }
@@ -1580,7 +1761,7 @@ function scheduleTurn(room, keepDeadline = false) {
     m.timerEnds = Date.now() + 30000;
     m.timer = setTimeout(() => { autoMove(room); }, 30000);
   } else m.timerEnds = null;
-  if (p.bot) m.botTimer = setTimeout(() => botTurn(room), fastMs(900 + Math.random() * 700, 30));
+  if (p.bot) m.botTimer = setTimeout(() => { try { botTurn(room); } catch (e) { console.error('botTurn:', e); forceTurn(room); } }, fastMs(900 + Math.random() * 700, 30));
   else {
     // Bromas de Renier: a los 20 s pensando sale una frase que rota
     // en el partido para no repetirse: el ajedrez, Martí, el mañana,
@@ -1738,14 +1919,19 @@ function tasajoAuto(room) {
     if (room.phase !== 'playing') return;
   }
   const mv = G.botChooseMove(m.hands[m.turn], m.ends);
-  if (mv) playTile(room, m.turn, mv.idx, mv.end, true);
+  if (mv && playTile(room, m.turn, mv.idx, mv.end, true)) return;
+  for (const alt of G.legalMoves(m.hands[m.turn], m.ends)) {
+    if (playTile(room, m.turn, alt.idx, alt.end, true)) return;
+  }
 }
 
 function autoMove(room) {
   const m = room.match;
-  const move = isQuincena(room) ? qBotChoose(room, m.turn) : G.botChooseMove(m.hands[m.turn], m.ends);
-  if (move) playTile(room, m.turn, move.idx, move.end, true);
-  else passTurn(room, m.turn, true);
+  if (!m || room.phase !== 'playing') return false;
+  const move = chooseAutoMove(room, m.turn);
+  if (move && playTile(room, m.turn, move.idx, move.end, true)) return true;
+  // La elegida no entró (o no había): primera válida que entre o pase.
+  return forceTurn(room);
 }
 
 function botTurn(room) {
@@ -1753,7 +1939,8 @@ function botTurn(room) {
   if (!m || room.phase !== 'playing') return;
   const p = playerAtSeat(room, m.turn);
   if (!p || !p.bot) return;
-  autoMove(room);
+  const seat = m.turn;
+  if (!autoMove(room) && room.phase === 'playing' && m.turn === seat && m.passingSeat === null) forceTurn(room);
 }
 
 // Bromas de Renier: cada doble tiene sus nombres y rotan en el
@@ -2231,7 +2418,7 @@ function endHand(room, outcome) {
     if (m.scores.some((v) => v >= room.settings.target)) return endMatch(room);
     room.phase = 'handEnd';
     pushState(room);
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, nextLeader); }, fastMs(6000, 300));
+    scheduleTransition(room, fastMs(6000, 300), () => { if (rooms.has(room.code) && room.phase === 'handEnd') startPicking(room, nextLeader); });
     return true;
   }
   let scored;
@@ -2275,7 +2462,7 @@ function endHand(room, outcome) {
     pushState(room);
     // Pausa de conteo: todos viran sus fichas y se ven los puntos de cada
     // mano antes de dar agua otra vez.
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, m.leader); }, fastMs(6000, 300));
+    scheduleTransition(room, fastMs(6000, 300), () => { if (rooms.has(room.code) && room.phase === 'handEnd') startPicking(room, m.leader); });
     return true;
   }
   m.dataDoble = false;
@@ -2368,20 +2555,20 @@ function endHand(room, outcome) {
   if (mode === 'parejas') {
     const chooserSeat = scored.winnerSeat;
     const partnerSeat = sides[scored.winSide].find((s) => s !== chooserSeat);
-    setTimeout(() => {
+    scheduleTransition(room, fastMs(6000, 300), () => {
       if (!rooms.has(room.code) || room.phase !== 'handEnd') return;
       const chooser = playerAtSeat(room, chooserSeat);
       m.saleTu = { chooserSeat, options: [chooserSeat, partnerSeat] };
       room.phase = 'saleTu';
       pushState(room);
       if (chooser && chooser.bot) {
-        setTimeout(() => resolveSaleTu(room, Math.random() < 0.5 ? chooserSeat : partnerSeat), 1200);
+        m.saleTimer = setTimeout(() => resolveSaleTu(room, Math.random() < 0.5 ? chooserSeat : partnerSeat), fastMs(1200, 100));
       } else {
         m.saleTimer = setTimeout(() => resolveSaleTu(room, chooserSeat), 15000);
       }
-    }, fastMs(6000, 300));
+    });
   } else {
-    setTimeout(() => { if (rooms.has(room.code)) startPicking(room, scored.winnerSeat); }, fastMs(6000, 300));
+    scheduleTransition(room, fastMs(6000, 300), () => { if (rooms.has(room.code) && room.phase === 'handEnd') startPicking(room, scored.winnerSeat); });
   }
   return true;
 }
@@ -2398,7 +2585,7 @@ function resolveSaleTu(room, leaderSeat) {
 function endMatch(room, forced) {
   const m = room.match;
   const mode = room.settings.mode;
-  clearPickTimers(m); clearAllAbandon(room); clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.saleTimer); clearTimeout(m.salidaTimer);
+  clearTransition(m); clearPickTimers(m); clearAllAbandon(room); clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.saleTimer); clearTimeout(m.salidaTimer);
   let marks;
   if (isQuincena(room)) {
     // La Quincena: sin capicúa, pollona, zapato ni Culillo (decisión
@@ -2702,4 +2889,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD };
+module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn };
