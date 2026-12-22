@@ -31,6 +31,11 @@ button.alt{background:#2471a3}button.big{width:100%;margin:8px 0;font-size:18px;
 #waitBox p{margin:0 0 8px;font-weight:700}
 button:disabled{background:#999;cursor:not-allowed;opacity:.7}
 #scorebar{background:var(--barra);color:#fff;padding:8px 12px;font-weight:700;text-align:center;line-height:1.5;overflow-wrap:anywhere}
+/* Botón de Renier (2026-12-22): regresar a la sala general para volver
+   a jugar sin salir de la app, visible en la mesa junto al marcador. */
+#tableTop{display:flex;align-items:stretch;gap:0;background:var(--barra)}
+#tableTop #scorebar{flex:1 1 auto}
+#salaGeneralBtn{flex:0 0 auto;margin:6px 8px 6px 0;padding:8px 12px;border-radius:999px;background:#2471a3;color:#fff;font-size:14px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 #opponents{display:flex;justify-content:space-around;gap:8px;padding:8px;flex-wrap:wrap}
 .opp{text-align:center;font-size:13px}.opp.turn{outline:3px solid gold;border-radius:10px}
 .backs{display:flex;gap:2px;justify-content:center;margin-top:4px;flex-wrap:wrap}

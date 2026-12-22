@@ -35,7 +35,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-1';
+const CLIENT_BUILD = '2026-12-22-2';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -1012,8 +1012,8 @@ function renderTable() {
   const freeBar = $('tasajoFreeBar');
   if (m.tasajo && m.tasajo.yourPlace && state.phase === 'playing') {
     const puesto = m.tasajo.yourPlace === 1 ? 'primer lugar' : m.tasajo.yourPlace === 2 ? 'segundo lugar' : 'tercer lugar';
-    freeBar.innerHTML = '<span>🏆 Ya ganaste tu puesto (' + puesto + ') y quedaste libre.</span> <button id="freePlayBtn">Seguir jugando</button>';
-    $('freePlayBtn').onclick = exitToHome;
+    freeBar.innerHTML = '<span>🏆 Ya ganaste tu puesto (' + puesto + ') y quedaste libre.</span> <button id="freePlayBtn">🏠 Sala general: seguir jugando</button>';
+    $('freePlayBtn').onclick = goSalaGeneral;
     freeBar.classList.remove('hidden');
   } else freeBar.classList.add('hidden');
   // Pasar: teniendo jugada no se puede pasar (botón oculto); sin jugada el
@@ -1814,8 +1814,9 @@ function renderTable() {
     copy.className = 'alt'; copy.textContent = '📋 Copiar resumen';
     copy.onclick = () => copySummary(m, copy);
     const exit = document.createElement('button');
-    exit.className = 'alt'; exit.textContent = 'Salir';
-    exit.onclick = exitToHome;
+    exit.className = 'alt'; exit.textContent = '🏠 Sala general';
+    exit.title = 'Volver a la sala general para jugar otra mesa sin salir de la app';
+    exit.onclick = goSalaGeneral;
     btns.append(rem, copy, exit);
     rb.appendChild(btns);
   } else rb.classList.add('hidden');
@@ -2019,7 +2020,25 @@ function exitToHome() {
   $('lobby').classList.add('hidden');
   $('chatBox').classList.add('hidden');
   $('home').classList.remove('hidden');
+  updateMusic(); // en la sala general vuelve la música de sala
 }
+
+// Botón «🏠 Sala general» (Renier, 2026-12-22): regresar a la sala
+// general para volver a jugar otra mesa sin salir de la app. Si la
+// partida sigue en curso y estás sentado, salir cuenta como abandono:
+// tu asiento se guarda 20 s por si vuelves con el código de la sala y,
+// si no vuelves, la victoria es de quien sigue sentado. Por eso se
+// pregunta antes; si el partido ya terminó, se vuelve sin preguntar.
+function goSalaGeneral() {
+  const mine = me();
+  const enPartida = state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase)
+    && mine && mine.seat !== null && mine.seat !== undefined
+    && !(state.match && state.match.tasajo && state.match.tasajo.yourPlace);
+  if (enPartida && !confirm('¿Volver a la sala general?\n\nLa partida sigue: tu asiento se guarda 20 segundos por si vuelves con el código de esta sala. Si no vuelves, la victoria es de quien sigue sentado.')) return;
+  exitToHome();
+}
+$('salaGeneralBtn').onclick = goSalaGeneral;
+$('salaGeneralLobbyBtn').onclick = goSalaGeneral;
 
 // Organizar la mano con el dedo: arrastrar una ficha la mueve (las demás se
 // apartan abriendo el hueco) y al soltar el orden queda fijo; un toque corto
@@ -2544,12 +2563,15 @@ function celebrate(kind, marks, youWon, msg) {
     // Libre al momento: seguir jugando en otra mesa ya, o quedarse
     // mirando esta sin obligación. La pantalla espera tu elección.
     c.innerHTML = html + '<div class="resultBtns">' +
-      '<button id="seguirJugandoBtn" class="big">Seguir jugando</button>' +
+      '<button id="seguirJugandoBtn" class="big">🏠 Sala general: seguir jugando</button>' +
       '<button id="quedarmeBtn" class="big alt">Quedarme mirando</button></div>';
-    $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); exitToHome(); };
+    $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); goSalaGeneral(); };
     $('quedarmeBtn').onclick = () => c.classList.add('hidden');
   } else {
-    c.innerHTML = html + '<button onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button>';
+    c.innerHTML = html + '<div class="resultBtns">' +
+      '<button id="celeSalaBtn" class="big">🏠 Sala general</button>' +
+      '<button class="big alt" onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button></div>';
+    $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
     celebrateTimer = setTimeout(() => c.classList.add('hidden'), 9000);
   }
   c.classList.remove('hidden');
