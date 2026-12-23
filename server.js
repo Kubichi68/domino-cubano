@@ -15,7 +15,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-22-8';
+const BUILD = '2026-12-23-1';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -513,36 +513,11 @@ function publicState(room, forPlayer) {
       drillSeq: m.drillCount || 0,
       botaSeat: m.botaSeat !== undefined ? m.botaSeat : null,
       botaSeq: m.botaSeq || 0,
-      blancoSeat: m.blancoSeat !== undefined ? m.blancoSeat : null,
-      blancoLevel: m.blancoLevel || null,
-      blancoSeq: m.blancoCount || 0,
-      pullaSeat: m.pullaSeat !== undefined ? m.pullaSeat : null,
-      pullaLevel: m.pullaLevel || null,
-      pullaSeq: m.pullaCount || 0,
-      dulceSeat: m.dulceSeat !== undefined ? m.dulceSeat : null,
-      dulceLevel: m.dulceLevel || null,
-      dulceSeq: m.dulceCount || 0,
-      tribiSeat: m.tribiSeat !== undefined ? m.tribiSeat : null,
-      tribiLevel: m.tribiLevel || null,
-      tribiSeq: m.tribiCount || 0,
-      cuartoSeat: m.cuartoSeat !== undefined ? m.cuartoSeat : null,
-      cuartoLevel: m.cuartoLevel || null,
-      cuartoSeq: m.cuartoCount || 0,
-      comerSeat: m.comerSeat !== undefined ? m.comerSeat : null,
-      comerLevel: m.comerLevel || null,
-      comerSeq: m.comerCount || 0,
-      locoSeat: m.locoSeat !== undefined ? m.locoSeat : null,
-      locoLevel: m.locoLevel || null,
-      locoSeq: m.locoCount || 0,
-      sieteSeat: m.sieteSeat !== undefined ? m.sieteSeat : null,
-      sieteLevel: m.sieteLevel || null,
-      sieteSeq: m.sieteCount || 0,
-      ochoSeat: m.ochoSeat !== undefined ? m.ochoSeat : null,
-      ochoLevel: m.ochoLevel || null,
-      ochoSeq: m.ochoCount || 0,
-      nueveSeat: m.nueveSeat !== undefined ? m.nueveSeat : null,
-      nueveLevel: m.nueveLevel || null,
-      nueveSeq: m.nueveCount || 0,
+      numSeat: m.numSeat !== undefined ? m.numSeat : null,
+      numLevel: m.numLevel || null,
+      numNumber: m.numNumber !== undefined ? m.numNumber : null,
+      numSeq: m.numCount || 0,
+      numPhase: m.numPhase || 0,
       agachaoSeat: m.agachaoSeat !== undefined ? m.agachaoSeat : null,
       agachaoLevel: m.agachaoLevel || null,
       agachaoSeq: m.agachaoCount || 0,
@@ -714,43 +689,13 @@ function startMatch(room) {
     // Broma de Renier: quien siempre tira fichas altas pudiendo tirar
     // más bajas es un «bota gorda».
     botaCount: [0, 0, 0, 0], botaUsed: [false, false, false, false], botaSeat: null, botaTimer: null,
-    // Broma de Renier: quien juega el doble blanco recibe una de cuatro
-    // frases que rotan durante el partido para no repetirse.
-    blancoCount: 0, blancoSeat: null, blancoLevel: null, blancoTimer: null,
-    // Broma de Renier: el doble 1 tiene cuatro nombres que rotan:
-    // el lunar de Lola, la que saca el buey del fango, la uña y la pulla.
-    pullaCount: 0, pullaSeat: null, pullaLevel: null, pullaTimer: null,
-    // Broma de Renier: el doble 2 tiene cuatro nombres que rotan: el
-    // dulce pa' los muchachos, Duquelia Copelia, Dulcinea del Toboso y
-    // Duque Hernández.
-    dulceCount: 0, dulceSeat: null, dulceLevel: null, dulceTimer: null,
-    // Broma de Renier: el doble 3 rota siete nombres: Tribilín Candela,
-    // Tripita, Trío Matamoros, Triquiti, Teresa, Te partí el cuello y
-    // Tristeza me dan tus penas.
-    tribiCount: 0, tribiSeat: null, tribiLevel: null, tribiTimer: null,
-    // Broma de Renier: el doble 4 rota seis nombres: el cuarto de Tula,
-    // cuatrero en la pradera, cuartel de bomberos, el Gato, cuatro mil
-    // y más murieron y cuarteles que son escuelas.
-    cuartoCount: 0, cuartoSeat: null, cuartoLevel: null, cuartoTimer: null,
-    // Broma de Renier: el doble 5 rota cinco nombres: sin comer no se
-    // puede vivir, sin curvas no hay carreteras, Quintín Banderas, la
-    // monja y cinco mil y más murieron.
-    comerCount: 0, comerSeat: null, comerLevel: null, comerTimer: null,
-    // Broma de Renier: el doble 6 rota cinco nombres: se hizo el loco,
-    // Sixto Batista, Ceiba del agua, aceite pa'l pelo y seis mil y
-    // más murieron.
-    locoCount: 0, locoSeat: null, locoLevel: null, locoTimer: null,
-    // Broma de Renier: el doble 7 rota cuatro nombres: Septiembre el
-    // mes de las calabazas, el sucio, la que no le gusta a nadie y
-    // siete mil y más murieron.
-    sieteCount: 0, sieteSeat: null, sieteLevel: null, sieteTimer: null,
-    // Broma de Renier: el doble 8 rota tres nombres: Ochoa Mendieta,
-    // Octavio y Oshún.
-    ochoCount: 0, ochoSeat: null, ochoLevel: null, ochoTimer: null,
-    // Broma de Renier: el doble 9 rota siete nombres: la que menos
-    // pesa, la puerca, la gorda, novena de pelota, el none, nuevecito
-    // de paquete y Nuevitas Puerto de Mar.
-    nueveCount: 0, nueveSeat: null, nueveLevel: null, nueveTimer: null,
+    // Corrección de Renier (2026-12-23): las frases de cada número
+    // («La gorda», «El cuarto de Tula», «La pulla»…) salen al jugar
+    // ese NÚMERO en cualquier ficha (la cabeza nueva que pone en la
+    // mesa), ya no solo al jugar su doble. Al doble le quedan solo
+    // las frases de acostarse. Rotación por número sin repetirse
+    // seguida, al azar de su lista; un solo letrero de número a la vez (numSeq).
+    numCounts: Array(10).fill(0), numLastIdx: Array(10).fill(-1), numCount: 0, prevSungNumber: null, numSeat: null, numLevel: null, numNumber: null, numPhase: 0, numTimer: null, numPhaseTimer: null,
     // Broma de Renier: el agachao en parejas (no mata la cabeza del
     // contrario pudiendo y su compañero se está pasando), con
     // trompetilla; rota con dos frases nuevas suyas (2026-12-22).
@@ -844,16 +789,7 @@ function startPicking(room, leaderSeat) {
   m.lastPlayBySeat = [null, null, null, null]; m.enemyJoke = null; m.enemyJokeUsed = [false, false, false, false];
   m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; m.drillLevel = null; clearTimeout(m.drillTimer);
   m.botaCount = [0, 0, 0, 0]; m.botaUsed = [false, false, false, false]; m.botaSeat = null; clearTimeout(m.botaTimer);
-  m.blancoSeat = null; m.blancoLevel = null; clearTimeout(m.blancoTimer);
-  m.pullaSeat = null; m.pullaLevel = null; clearTimeout(m.pullaTimer);
-  m.dulceSeat = null; m.dulceLevel = null; clearTimeout(m.dulceTimer);
-  m.tribiSeat = null; m.tribiLevel = null; clearTimeout(m.tribiTimer);
-  m.cuartoSeat = null; m.cuartoLevel = null; clearTimeout(m.cuartoTimer);
-  m.comerSeat = null; m.comerLevel = null; clearTimeout(m.comerTimer);
-  m.locoSeat = null; m.locoLevel = null; clearTimeout(m.locoTimer);
-  m.sieteSeat = null; m.sieteLevel = null; clearTimeout(m.sieteTimer);
-  m.ochoSeat = null; m.ochoLevel = null; clearTimeout(m.ochoTimer);
-  m.nueveSeat = null; m.nueveLevel = null; clearTimeout(m.nueveTimer); clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer); clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer); clearTimeout(m.casinoTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.polloTimer);
+  m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.prevSungNumber = null; clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
   m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer);
   m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
   m.casinoSeat = null; m.casinoPhase = 0; clearTimeout(m.casinoTimer);
@@ -1886,6 +1822,7 @@ function autoPass(room, seat) {
   if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
   if (playableMoves(room, seat).length > 0) return false;
   m.passingSeat = seat;
+  m.prevSungNumber = null; // quien se pasa no cantó número: el siguiente puede cantarlo
   if (m.lastPassAction) m.lastPassAction[seat] = true; // para cazar al agachao
   m.passCounts[seat]++; m.handPasses++;
   // Broma de Renier: tercer pase seguido del mismo jugador → letrero
@@ -1973,109 +1910,67 @@ function botTurn(room) {
   if (!autoMove(room) && room.phase === 'playing' && m.turn === seat && m.passingSeat === null) forceTurn(room);
 }
 
-// Bromas de Renier: cada doble tiene sus nombres y rotan en el
-// partido para no repetirse (ampliados el 2026-12-22 a pedido suyo).
-function triggerDoubleJokes(room, seat, tile) {
+// Corrección de Renier (2026-12-23): las frases de cada número
+// salen al jugar ese número en cualquier ficha (la cabeza nueva),
+// elegidas al azar de su lista sin repetirse seguida («cuando se
+// juega los numeros decir sus frases aleatorias», 2026-12-23).
+// Al doble no le sale
+// frase de número: solo la de acostarse (triggerPlayJokes). Las
+// listas son las mismas de siempre, solo cambia el disparador.
+// El letrero es cortico (~2 s) y espera en cola tras las demás
+// bromas de la jugada (delayMs) para no taparlas; si llega otra
+// jugada antes de que le toque, manda la nueva.
+const NUMBER_LEVELS = [
+  ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma', 'pela', 'cajadeleche', 'blanquitasricas', 'whiteparaguay', 'bajita'],
+  ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito', 'puntilla', 'caballo', 'puntapregunta', 'unarrascas', 'puntoandabuscando', 'unicoremedio'],
+  ['dulce', 'copelia', 'dulcinea', 'duque', 'patico', 'cisne', 'parejita', 'dueto', 'duquesne', 'pato', 'dulcecoco', 'maridoelda', 'dondesino', 'perramanolo', 'jimaguas', 'duquesaexpresa', 'duquebuckingham', 'duduloco'],
+  ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza', 'tridente', 'trespatines', 'triangulo', 'trilogia', 'teresamimujer', 'horalola', 'tristejosejose', 'trenzapelo', 'teresadulcera', 'trenmejor', 'trinosinsonte', 'tristecamino', 'trestristestigres', 'teresitaniurka', 'tripacorazon'],
+  ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas', 'mesa', 'silla', 'cuarteto', 'cuatroesquinas', 'tulacandela', 'cuartelmoncada', 'cuacara', 'cuarticoigualito', 'corralpuerco', 'murieronpanduro', 'cuatraca', 'cuatropatasmesa'],
+  ['comer', 'curvas', 'quintin', 'monja', 'murieron5', 'quincena', 'manita', 'quinteto', 'cincoesquinas', 'cincomentarios', 'sincolapatos', 'sinculorabuses', 'quinque', 'cincolatinos', 'sincolapez', 'mojatelospies', 'kikitomas'],
+  ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6', 'mediadocena', 'sexteto', 'seisdeenero', 'septetopinero', 'sextolanina', 'sextetosantiaguero', 'ceibamocha', 'hombresierra', 'sehizopanoir', 'seisseismatematicas', 'aceiteagua', 'sevillaespana', 'serviliochofer'],
+  ['septiembre', 'sucio', 'nadie', 'murieron7', 'septeto', 'sietecolores', 'semana', 'suerte', 'septimoarte', 'apestoso', 'harryelsucio', 'quenoseda'],
+  ['ochoa', 'octavio', 'oshun', 'octeto', 'ochocalles', 'infinito', 'gafas', 'octaviotabo', 'horchatafria'],
+  ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas', 'noventa', 'nuevevidas', 'nuevemeses', 'nueveesquinas', 'cajadelager', 'nuevoenbarrio', 'noviembre', 'lanegra', 'eltanque', 'gordamanteca', 'cajacerezas', 'novenasinfonia', 'novenoinning', 'nananina', 'novatropin']
+];
+function triggerNumberJoke(room, seat, number, delayMs) {
   const m = room.match;
-  // Broma del doble blanco: cuatro frases que rotan en el partido.
-  if (tile[0] === 0 && tile[1] === 0) {
-    m.blancoCount = (m.blancoCount || 0) + 1;
-    const blancoLevels = ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma', 'pela', 'cajadeleche', 'blanquitasricas', 'whiteparaguay', 'bajita'];
-    m.blancoLevel = blancoLevels[(m.blancoCount - 1) % blancoLevels.length];
-    m.blancoSeat = seat;
-    clearTimeout(m.blancoTimer);
-    m.blancoTimer = setTimeout(() => { m.blancoSeat = null; m.blancoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
+  if (number === null || number === undefined || number < 0 || number > 9) return false;
+  if (!m.numCounts) m.numCounts = Array(10).fill(0);
+  if (!m.numLastIdx) m.numLastIdx = Array(10).fill(-1);
+  m.numCounts[number] = (m.numCounts[number] || 0) + 1;
+  const levels = NUMBER_LEVELS[number];
+  let idx = Math.floor(Math.random() * levels.length);
+  if (levels.length > 1 && idx === m.numLastIdx[number]) idx = (idx + 1 + Math.floor(Math.random() * (levels.length - 1))) % levels.length;
+  m.numLastIdx[number] = idx;
+  m.numLevel = levels[idx];
+  m.numCount = (m.numCount || 0) + 1;
+  m.numSeat = seat; m.numNumber = number; m.numPhase = delayMs ? 0 : 1;
+  clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
+  const seq = m.numCount;
+  if (delayMs) {
+    m.numPhaseTimer = setTimeout(() => {
+      if (m.numCount !== seq || m.numSeat === null) return;
+      m.numPhase = 1;
+      if (rooms.has(room.code)) pushState(room);
+    }, fastMs(delayMs, 640));
   }
-  // Broma del doble 1: cuatro nombres que rotan en el partido.
-  if (tile[0] === 1 && tile[1] === 1) {
-    m.pullaCount = (m.pullaCount || 0) + 1;
-    const pullaLevels = ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito', 'puntilla', 'caballo', 'puntapregunta', 'unarrascas', 'puntoandabuscando', 'unicoremedio'];
-    m.pullaLevel = pullaLevels[(m.pullaCount - 1) % pullaLevels.length];
-    m.pullaSeat = seat;
-    clearTimeout(m.pullaTimer);
-    m.pullaTimer = setTimeout(() => { m.pullaSeat = null; m.pullaLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 2: cuatro nombres que rotan en el partido.
-  if (tile[0] === 2 && tile[1] === 2) {
-    m.dulceCount = (m.dulceCount || 0) + 1;
-    const dulceLevels = ['dulce', 'copelia', 'dulcinea', 'duque', 'patico', 'cisne', 'parejita', 'dueto', 'duquesne', 'pato', 'dulcecoco', 'maridoelda', 'dondesino', 'perramanolo', 'jimaguas', 'duquesaexpresa', 'duquebuckingham', 'duduloco'];
-    m.dulceLevel = dulceLevels[(m.dulceCount - 1) % dulceLevels.length];
-    m.dulceSeat = seat;
-    clearTimeout(m.dulceTimer);
-    m.dulceTimer = setTimeout(() => { m.dulceSeat = null; m.dulceLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 3: siete nombres que rotan en el partido.
-  if (tile[0] === 3 && tile[1] === 3) {
-    m.tribiCount = (m.tribiCount || 0) + 1;
-    const tribiLevels = ['tribilin', 'tripita', 'trio', 'triquiti', 'teresa', 'cuello', 'tristeza', 'tridente', 'trespatines', 'triangulo', 'trilogia', 'teresamimujer', 'horalola', 'tristejosejose', 'trenzapelo', 'teresadulcera', 'trenmejor', 'trinosinsonte', 'tristecamino', 'trestristestigres', 'teresitaniurka', 'tripacorazon'];
-    m.tribiLevel = tribiLevels[(m.tribiCount - 1) % tribiLevels.length];
-    m.tribiSeat = seat;
-    clearTimeout(m.tribiTimer);
-    m.tribiTimer = setTimeout(() => { m.tribiSeat = null; m.tribiLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 4: seis nombres que rotan en el partido.
-  if (tile[0] === 4 && tile[1] === 4) {
-    m.cuartoCount = (m.cuartoCount || 0) + 1;
-    const cuartoLevels = ['tula', 'cuatrero', 'bomberos', 'gato', 'murieron', 'escuelas', 'mesa', 'silla', 'cuarteto', 'cuatroesquinas', 'tulacandela', 'cuartelmoncada', 'cuacara', 'cuarticoigualito', 'corralpuerco', 'murieronpanduro', 'cuatraca', 'cuatropatasmesa'];
-    m.cuartoLevel = cuartoLevels[(m.cuartoCount - 1) % cuartoLevels.length];
-    m.cuartoSeat = seat;
-    clearTimeout(m.cuartoTimer);
-    m.cuartoTimer = setTimeout(() => { m.cuartoSeat = null; m.cuartoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 5: cinco nombres que rotan en el partido.
-  if (tile[0] === 5 && tile[1] === 5) {
-    m.comerCount = (m.comerCount || 0) + 1;
-    const comerLevels = ['comer', 'curvas', 'quintin', 'monja', 'murieron5', 'quincena', 'manita', 'quinteto', 'cincoesquinas', 'cincomentarios', 'sincolapatos', 'sinculorabuses', 'quinque', 'cincolatinos', 'sincolapez', 'mojatelospies', 'kikitomas'];
-    m.comerLevel = comerLevels[(m.comerCount - 1) % comerLevels.length];
-    m.comerSeat = seat;
-    clearTimeout(m.comerTimer);
-    m.comerTimer = setTimeout(() => { m.comerSeat = null; m.comerLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 6: cinco nombres que rotan en el partido.
-  if (tile[0] === 6 && tile[1] === 6) {
-    m.locoCount = (m.locoCount || 0) + 1;
-    const locoLevels = ['loco', 'sixto', 'ceiba', 'aceite', 'murieron6', 'mediadocena', 'sexteto', 'seisdeenero', 'septetopinero', 'sextolanina', 'sextetosantiaguero', 'ceibamocha', 'hombresierra', 'sehizopanoir', 'seisseismatematicas', 'aceiteagua', 'sevillaespana', 'serviliochofer'];
-    m.locoLevel = locoLevels[(m.locoCount - 1) % locoLevels.length];
-    m.locoSeat = seat;
-    clearTimeout(m.locoTimer);
-    m.locoTimer = setTimeout(() => { m.locoSeat = null; m.locoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 7: cuatro nombres que rotan en el partido.
-  if (tile[0] === 7 && tile[1] === 7) {
-    m.sieteCount = (m.sieteCount || 0) + 1;
-    const sieteLevels = ['septiembre', 'sucio', 'nadie', 'murieron7', 'septeto', 'sietecolores', 'semana', 'suerte', 'septimoarte', 'apestoso', 'harryelsucio', 'quenoseda'];
-    m.sieteLevel = sieteLevels[(m.sieteCount - 1) % sieteLevels.length];
-    m.sieteSeat = seat;
-    clearTimeout(m.sieteTimer);
-    m.sieteTimer = setTimeout(() => { m.sieteSeat = null; m.sieteLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 8: tres nombres que rotan en el partido.
-  if (tile[0] === 8 && tile[1] === 8) {
-    m.ochoCount = (m.ochoCount || 0) + 1;
-    const ochoLevels = ['ochoa', 'octavio', 'oshun', 'octeto', 'ochocalles', 'infinito', 'gafas', 'octaviotabo', 'horchatafria'];
-    m.ochoLevel = ochoLevels[(m.ochoCount - 1) % ochoLevels.length];
-    m.ochoSeat = seat;
-    clearTimeout(m.ochoTimer);
-    m.ochoTimer = setTimeout(() => { m.ochoSeat = null; m.ochoLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
-  // Broma del doble 9: siete nombres que rotan en el partido.
-  if (tile[0] === 9 && tile[1] === 9) {
-    m.nueveCount = (m.nueveCount || 0) + 1;
-    const nueveLevels = ['pesa9', 'puerca', 'gorda', 'novena', 'none', 'nuevecito', 'nuevitas', 'noventa', 'nuevevidas', 'nuevemeses', 'nueveesquinas', 'cajadelager', 'nuevoenbarrio', 'noviembre', 'lanegra', 'eltanque', 'gordamanteca', 'cajacerezas', 'novenasinfonia', 'novenoinning', 'nananina', 'novatropin'];
-    m.nueveLevel = nueveLevels[(m.nueveCount - 1) % nueveLevels.length];
-    m.nueveSeat = seat;
-    clearTimeout(m.nueveTimer);
-    m.nueveTimer = setTimeout(() => { m.nueveSeat = null; m.nueveLevel = null; if (rooms.has(room.code)) pushState(room); }, 4000);
-  }
+  m.numTimer = setTimeout(() => {
+    if (m.numCount !== seq) return;
+    m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0;
+    if (rooms.has(room.code)) pushState(room);
+  }, fastMs((delayMs || 0) + 2000, 720));
+  return true;
 }
 
 // Bromas de Renier (2026-12-22): Salida Casino, el que se va a doblar,
 // el agachao, matar su salida/ficha dura y el pajarito apretado. Se
 // ordenan para leerse sin taparse: primero la Salida Casino (1,6 s),
-// después la frase de doblarse (1,4 s), luego el nombre del doble
-// (2,6 s, su temporizador ya dura 4 s), el agachao (2,6 s), la de
-// matar la salida (2,6 s) y al final la del pajarito (2,6 s). Cada
-// una rota en el partido sin repetirse seguida.
+// después la frase de doblarse (1,4 s, solo al doble), el agachao
+// (2,6 s), la de matar la salida (2,6 s), la del pajarito (2,6 s) y
+// al final la frase del número jugado (~2 s, corrección del
+// 2026-12-23: en cualquier ficha que no sea doble, por la cabeza
+// nueva; en Carga Tasajo no sale, como antes los nombres). Cada una
+// rota en el partido sin repetirse seguida.
 //
 // Criterio de «mata su salida o su ficha dura» (decisión a su
 // veredicto, anotada en la hoja de prueba): en los modos de dos
@@ -2161,7 +2056,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
       m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0;
       if (rooms.has(room.code)) pushState(room);
     }, fastMs(delay + 1400, 200));
-    delay += 4000; // frase de doblarse (1,4 s) + nombre del doble (2,6 s)
+    delay += 1400; // solo la frase de acostarse: al doble ya no le sigue el nombre del número
   }
   if (agachao) {
     m.agachaoCount = (m.agachaoCount || 0) + 1;
@@ -2245,7 +2140,31 @@ function triggerPlayJokes(room, seat, tile, opts) {
       if (rooms.has(room.code)) pushState(room);
     }, fastMs(pullaSieteDelay + 2600, 600));
   }
-  return { casino, dobla, agachao, mata, pajarito, pullaSiete };
+  // Frase del número jugado (2026-12-23): cualquier ficha que no
+  // sea doble anuncia su cabeza nueva, solo si ese número entra
+  // nuevo a la mesa: si ya lo cantó el jugador anterior o ya estaba
+  // de cabeza en la mesa, no se repite («no hay que repetir por Ej:
+  // el dulce porque ya lo canto el jugador anterior», y «esto va
+  // para todas las jugadas»). Espera tras las demás bromas
+  // de la jugada para no taparlas (Casino, agachao, mata, pajarito,
+  // pulla por el siete, y también una/taladro/bota/pegue si están
+  // en pantalla o van a salir con esta jugada).
+  const numero = !isTasajo(room) && !G.isDouble(tile) && opts && opts.newHead !== null && opts.newHead !== undefined
+    && opts.newHead !== m.prevSungNumber && !opts.headAlreadyOnTable;
+  if (numero) {
+    const unaViene = !isTasajo(room) && m.hands[seat] && m.hands[seat].length === 1 && !(m.unaUsed && m.unaUsed[seat]);
+    const numDelay = (casino ? 1600 : 0) + (agachao ? 2600 : 0) + (mata ? 2600 : 0)
+      + (pajarito ? 2600 : 0) + (pullaSiete ? 2600 : 0) + (unaViene ? 2600 : 0)
+      + (m.drillSeat !== null && m.drillSeat !== undefined ? 2600 : 0)
+      + (m.botaSeat !== null && m.botaSeat !== undefined ? 2600 : 0)
+      + (m.pegueSeat !== null && m.pegueSeat !== undefined ? 2600 : 0);
+    triggerNumberJoke(room, seat, opts.newHead, numDelay);
+  }
+  // Lo cantado en esta jugada manda para la siguiente: si esta no
+  // cantó número (doble, repetido o ya en mesa), la próxima puede
+  // cantar ese número otra vez.
+  m.prevSungNumber = numero ? opts.newHead : null;
+  return { casino, dobla, agachao, mata, pajarito, pullaSiete, numero };
 }
 
 function playTile(room, seat, idx, end, auto = false) {
@@ -2259,13 +2178,13 @@ function playTile(room, seat, idx, end, auto = false) {
   const openingPlay = !m.chain || m.chain.length === 0;
   if (m.lastPassAction) m.lastPassAction[seat] = false; // jugar corta su pase
   if (isQuincena(room)) {
+    const qHeadsBefore = m.qBoard ? m.qBoard.arms.map((a) => a.open) : [];
     const resQ = qApply(m.qBoard, tile, end || 'E');
     if (!resQ) return false;
     hand.splice(idx, 1);
     if (m.passStreak) m.passStreak[seat] = 0;
     clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
-    triggerDoubleJokes(room, seat, tile);
-    triggerPlayJokes(room, seat, tile, { opening: openingPlay, end, movesBefore });
+    triggerPlayJokes(room, seat, tile, { opening: openingPlay, end, movesBefore, newHead: resQ.placed[1], headAlreadyOnTable: qHeadsBefore.includes(resQ.placed[1]) });
     m.qBoard = resQ.board;
     m.chain.push({ tile: tile.slice(), end: resQ.armDir, placed: resQ.placed });
     m.ends = m.qBoard.arms.map((a) => a.open);
@@ -2366,8 +2285,7 @@ function playTile(room, seat, idx, end, auto = false) {
     });
   }
   const headNum = !openingPlay && endsBefore ? endsBefore[(end || 'L') === 'L' ? 0 : 1] : null;
-  triggerDoubleJokes(room, seat, tile);
-  triggerPlayJokes(room, seat, tile, { opening: openingPlay, end: end || 'L', movesBefore, headNum, endsAfter: res.ends ? res.ends.slice() : null });
+  triggerPlayJokes(room, seat, tile, { opening: openingPlay, end: end || 'L', movesBefore, headNum, endsAfter: res.ends ? res.ends.slice() : null, newHead: openingPlay ? tile[1] : res.ends[(end || 'L') === 'L' ? 0 : 1], headAlreadyOnTable: !openingPlay && !!endsBefore && endsBefore.includes(res.ends[(end || 'L') === 'L' ? 0 : 1]) });
   m.endOwners = openingPlay ? [seat, seat] : ((end || 'L') === 'L' ? [seat, (m.endOwners || [null, null])[1]] : [(m.endOwners || [null, null])[0], seat]);
   m.chain = res.chain; m.ends = res.ends; m.forcedTile = null;
   m.swapOffer = [];
@@ -2413,8 +2331,8 @@ function queueEndJokes(room, jokes) {
 
 function endHand(room, outcome) {
   const m = room.match;
-  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.blancoTimer); clearTimeout(m.pullaTimer); clearTimeout(m.dulceTimer); clearTimeout(m.tribiTimer); clearTimeout(m.cuartoTimer); clearTimeout(m.comerTimer); clearTimeout(m.locoTimer); clearTimeout(m.sieteTimer); clearTimeout(m.ochoTimer); clearTimeout(m.nueveTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer); clearTimeout(m.polloTimer); clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer); clearTimeout(m.pegueTimer); clearTimeout(m.endJokeTimer); clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer); clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
-  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.blancoSeat = null; m.blancoLevel = null; m.pullaSeat = null; m.pullaLevel = null; m.dulceSeat = null; m.dulceLevel = null; m.tribiSeat = null; m.tribiLevel = null; m.cuartoSeat = null; m.cuartoLevel = null; m.comerSeat = null; m.comerLevel = null; m.locoSeat = null; m.locoLevel = null; m.sieteSeat = null; m.sieteLevel = null; m.ochoSeat = null; m.ochoLevel = null; m.nueveSeat = null; m.nueveLevel = null; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
+  clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer); clearTimeout(m.polloTimer); clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer); clearTimeout(m.pegueTimer); clearTimeout(m.endJokeTimer); clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer); clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
+  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
   const mode = room.settings.mode;
   if (isQuincena(room)) {
     // Fin de la data de La Quincena: los tantos ya se anotaron jugada
