@@ -41,7 +41,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-23-1';
+const CLIENT_BUILD = '2026-12-23-2';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -69,6 +69,11 @@ if (ES_APP) {
 // ¿Quiero volver a mi sala al conectar? Sí mientras no salga a
 // propósito con «Salir» ni la sala haya dejado de existir.
 let wantRejoin = !!localStorage.getItem('dominoRoom');
+// Último intento de entrar a una sala: si fue automático al abrir y la
+// sala ya no existe, se limpia en silencio (Renier, 2026-12-23: al abrir
+// la app saltaba el aviso del navegador por una sala vieja). El aviso
+// solo sale, dentro de la app, si el código se escribió a mano.
+let intentoJoin = null;
 function connect() {
   // En la app (Capacitor/file/localhost) no hay host web: se conecta al
   // servidor público de Render. En la web se usa el host actual, como siempre.
@@ -88,13 +93,14 @@ function connect() {
     const nombre = localStorage.getItem('dominoName') || '';
     if (guardada && nombre && localStorage.getItem('dominoNormas') === '1' && wantRejoin) {
       $('code').value = guardada;
+      intentoJoin = { origen: 'auto', codigo: guardada };
       send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup() });
     }
   };
-  ws.onclose = () => { clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
+  ws.onclose = () => { intentoJoin = null; clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; localStorage.setItem('dominoRoom', msg.code); }
+    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') {
       // Si esta pestaña cargó una versión anterior del juego, se recarga
       // sola una vez para jugar con el código nuevo.
@@ -106,9 +112,23 @@ function connect() {
       state = msg; render(); updateMusic();
     }
     if (msg.type === 'error') {
-      // La sala guardada ya no existe: no insistir en volver a ella.
-      if (/no existe/i.test(msg.message || '')) { wantRejoin = false; localStorage.removeItem('dominoRoom'); }
-      $('homeErr').textContent = msg.message; alert(msg.message);
+      const intento = intentoJoin; intentoJoin = null;
+      const salaMuerta = /no existe/i.test(msg.message || '');
+      if (salaMuerta) {
+        // La sala guardada ya no existe: no insistir en volver a ella.
+        wantRejoin = false; localStorage.removeItem('dominoRoom');
+        if (intento && intento.origen === 'auto') {
+          // Al abrir/reconectar: silencio, casilla limpia y a la sala
+          // general. Nada de alert() del navegador.
+          if ($('code').value.trim().toUpperCase() === intento.codigo) $('code').value = '';
+          $('homeErr').textContent = '';
+          return;
+        }
+      }
+      // Código escrito a mano (u otro error): aviso bonito dentro de la
+      // app, nunca alert() del navegador.
+      $('homeErr').textContent = msg.message;
+      if (state) pullaToast(msg.message);
     }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
@@ -144,7 +164,7 @@ $('normasAccept').onclick = () => {
 };
 $('normasCancel').onclick = () => { pendingEntry = null; $('normasBox').classList.add('hidden'); };
 $('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup() })); };
-$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'join', code: $('code').value.trim().toUpperCase(), name: n, token, pid, pullaBackup: pullaBackup() })); };
+$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => { const codigo = $('code').value.trim().toUpperCase(); intentoJoin = { origen: 'manual', codigo }; send({ type: 'join', code: codigo, name: n, token, pid, pullaBackup: pullaBackup() }); }); };
 
 // ---------- La Pulla: saldo, calendario, tienda y tabla de la casa ----------
 // El soporte de cada contrario se ve bajo sus dorsos, con su rango.
