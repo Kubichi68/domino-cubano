@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-7';
+const BUILD = '2026-12-23-8';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -139,8 +139,19 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, updatedAt: pullaNow() };
 }
+// Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
+// de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
+// misma cartera que la Pulla, así que se guarda en el aparato de
+// cada cual con respaldo al servidor igual que las pullas, y un
+// redespliegue de Render no lo borra si vuelve con el mismo aparato.
+function sanitizeStats(raw) {
+  const num = (v) => Math.min(1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const st = raw && typeof raw === 'object' ? raw : {};
+  return { won: num(st.won), lost: num(st.lost), pollonas: num(st.pollonas), zapatos: num(st.zapatos), culillos: num(st.culillos) };
+}
+function ensureStats(w) { w.stats = sanitizeStats(w.stats); return w.stats; }
 function adoptBackup(pid, name, backup) {
   const w = newWallet(pid, name);
   if (!backup || typeof backup !== 'object') return w;
@@ -153,6 +164,8 @@ function adoptBackup(pid, name, backup) {
   w.owned = [...new Set(['madera', ...(Array.isArray(backup.owned) ? backup.owned.filter((x) => valid.has(x)) : [])])];
   w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
   w.wins = num(backup.wins, 1000000);
+  w.stats = sanitizeStats(backup.stats);
+  w.avatar = validAvatar(backup.avatar);
   return w;
 }
 function attachWallet(player, msg) {
@@ -162,7 +175,11 @@ function attachWallet(player, msg) {
   if (!pid) return null;
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
+  ensureStats(w);
   if (player.name) w.name = player.name;
+  // La foto de perfil se ve en la sala (y en el ranking de la sala
+  // general); en la mesa no va (Renier, 2026-12-23).
+  if (player.avatar !== undefined) w.avatar = validAvatar(player.avatar);
   return w;
 }
 function walletOf(player) { return player && player.pid ? wallets.get(player.pid) || null : null; }
@@ -188,9 +205,26 @@ function pullaTable(forPid) {
   const pos = forPid ? all.findIndex((w) => w.pid === forPid) + 1 : 0;
   return { top: all.slice(0, 20).map((w) => ({ name: w.name, lifetime: w.lifetime, rank: rankOf(w.lifetime).name })), yourPos: pos || null, total: all.length };
 }
+function rankingTable(forPid) {
+  // Solo humanos con algún partido de tantos jugado; las máquinas
+  // no tienen cartera y quedan fuera, como en la tabla de pullas.
+  // Orden: ganadas, y las pollonas desempatan.
+  const all = [...wallets.values()]
+    .filter((w) => !w.bot && !BOT_NAMES.includes(w.name))
+    .map((w) => ({ w, st: ensureStats(w) }))
+    .filter((x) => x.st.won + x.st.lost > 0)
+    .sort((a, b) => b.st.won - a.st.won || b.st.pollonas - a.st.pollonas || b.st.zapatos - a.st.zapatos || b.st.culillos - a.st.culillos || a.st.lost - b.st.lost || a.w.name.localeCompare(b.w.name));
+  const pos = forPid ? all.findIndex((x) => x.w.pid === forPid) + 1 : 0;
+  return {
+    top: all.slice(0, 20).map((x) => ({ name: x.w.name, avatar: validAvatar(x.w.avatar), won: x.st.won, lost: x.st.lost, pollonas: x.st.pollonas, zapatos: x.st.zapatos, culillos: x.st.culillos })),
+    yourPos: pos || null, total: all.length,
+  };
+}
 function pullaPayload(w) {
   const cal = pullaCalendarInfo(w);
   const table = pullaTable(w.pid);
+  const ranking = rankingTable(w.pid);
+  const stats = ensureStats(w);
   return {
     type: 'pulla', build: BUILD, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
     streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
@@ -198,7 +232,8 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins },
+    stats: { ...stats }, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -244,6 +279,44 @@ function selectRack(player, rackId) {
   w.rack = rackId; w.updatedAt = pullaNow();
   saveWalletsSoon();
   sendPulla(player);
+}
+// Ranking de la mesa: se cuenta por partido terminado de tantos
+// (Dos Pa' Dos, 1 contra 1 y Sólo pa' sólo), no por data. Cada
+// jugador humano del bando ganador suma una ganada (en parejas, los
+// dos) y cada humano del bando perdedor una perdida; pollona,
+// zapato y Culillo suman una vez por partido a cada ganador cuando
+// ocurren, con las definiciones de siempre (pollona: rival a cero,
+// que en el marcador de la sala sigue contando como dos partidas
+// ganadas; zapato: rival que solo sumó en una mano; Culillo:
+// remontar cuando al otro le faltaban 10 tantos o menos). Carga
+// Tasajo y La Quincena no entran en este ranking. La victoria por
+// abandono cuenta ganada/perdida, sin pollona, zapato ni Culillo.
+function recordMatchStats(room, marks) {
+  const mode = room.settings.mode;
+  if (!['parejas', '1v1', 'solo'].includes(mode)) return false;
+  const sides = G.sidesOf(mode, seatCountFor(mode));
+  const pollona = !!(marks.pollonaSides && marks.pollonaSides.length);
+  const zapato = !!(marks.zapatoSides && marks.zapatoSides.length);
+  const culillo = !!marks.culillo;
+  for (const [side, seats] of Object.entries(sides)) {
+    const wonSide = String(side) === String(marks.winnerSide);
+    for (const seat of seats) {
+      const p = playerAtSeat(room, seat);
+      if (!p || p.bot) continue; // las máquinas fuera del ranking
+      const w = walletOf(p);
+      if (!w) continue;
+      const st = ensureStats(w);
+      if (wonSide) {
+        st.won += 1;
+        if (pollona) st.pollonas += 1;
+        if (zapato) st.zapatos += 1;
+        if (culillo) st.culillos += 1;
+      } else st.lost += 1;
+      w.updatedAt = pullaNow();
+    }
+  }
+  saveWalletsSoon();
+  return true;
 }
 // Premios de fin de partido (modos de tantos): victoria 25 pullas por
 // jugador del bando ganador; pollona +25, zapato +15 y Culillo +25
@@ -2632,7 +2705,12 @@ function endMatch(room, forced) {
     const p = playerAtSeat(room, seat);
     if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + gain;
   });
+  if (!m.statsRecorded) { m.statsRecorded = true; recordMatchStats(room, marks); }
   marks.pullaAward = awardMatchPullas(room, marks, forced);
+  // Ranking y respaldo al día para todos los humanos de la mesa,
+  // también para quien perdió (su copia del aparato guarda la
+  // perdida y sobrevive a un redespliegue).
+  for (const p of room.players.values()) if (!p.bot) sendPulla(p);
   // Pantallas finales por jugador: la victoria solo le sale al ganador;
   // a cada perdedor su «Perdiste» con su marca (gallina si quedó a cero,
   // bota si es zapato, culillo si le remontaron). Nada de celebrar victoria
@@ -2653,6 +2731,15 @@ wss.on('connection', (ws) => {
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (msg.type === 'hello') {
+      // Sala general: sin entrar en ninguna sala, el jugador pide su
+      // cartera y el ranking de la mesa para verlos en la pantalla
+      // inicial. No crea sala ni asiento.
+      const visita = { name: censor(msg.name || '').slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      attachWallet(visita, msg);
+      sendPulla(visita);
+      return;
+    }
     if (msg.type === 'create') {
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
@@ -2671,6 +2758,7 @@ wss.on('connection', (ws) => {
         me = existing; me.ws = ws; me.connected = true;
         if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
         if (!me.pid) attachWallet(me, msg);
+        else { const w = walletOf(me); if (w) { ensureStats(w); if (msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar); } }
         // Reincorporación: vuelve a su asiento y a su mano tal cual
         // estaban; su cuenta de abandono se cancela.
         if (me.seat !== null && me.seat !== undefined) {
@@ -2828,6 +2916,7 @@ wss.on('connection', (ws) => {
         // Cambiar o quitar mi foto estando en la sala: se valida igual
         // que al entrar y la mesa la ve al momento.
         me.avatar = validAvatar(msg.avatar);
+        { const w = walletOf(me); if (w) { w.avatar = me.avatar; saveWalletsSoon(); } }
         pushState(room);
         break;
       }
@@ -2893,4 +2982,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes };
+module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, attachWallet, wallets };
