@@ -468,6 +468,18 @@ function deleteRoom(room) {
 }
 
 function send(p, obj) { if (p && p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(obj)); }
+
+// Foto de perfil de cada jugador (Renier, 2026-12-23): cada cual pone
+// la suya desde su aparato (guardada en su localStorage, recortada a
+// 128x128) y la manda al crear/entrar; todos en la mesa ven la foto de
+// cada cual junto a su nombre. Sin cuentas: la foto solo vive en la
+// sala en memoria y se comparte con esa mesa. Aquí se valida: solo
+// data URL de imagen jpeg/png/webp de hasta ~60 KB; cualquier otra
+// cosa se ignora (null) sin romper la partida.
+function validAvatar(v) {
+  if (typeof v !== 'string' || v.length > 60000) return null;
+  return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : null;
+}
 function broadcast(room, obj) { for (const p of room.players.values()) send(p, obj); }
 
 function publicState(room, forPlayer) {
@@ -483,6 +495,8 @@ function publicState(room, forPlayer) {
       // rango sale junto a su nombre.
       rack: w ? w.rack : 'madera',
       rank: w ? rankOf(w.lifetime).name : null,
+      // Foto de perfil de cada jugador; las máquinas, con su inicial.
+      avatar: p.bot ? null : (p.avatar || null),
     };
   });
   const state = {
@@ -1136,11 +1150,14 @@ function maybeAnnouncePollo(room) {
 // - Buena mano: si alguien cogió 5 o más fichas de un mismo número,
 //   lo dice rotando y otro jugador le contesta rotando. La frase ya
 //   insinúa la mano (es su mesa); no se revela ningún número.
-// - África/playa, de vez en cuando y NO muy seguido (criterio a su
-//   veredicto): solo si una mano es extrema (gordo: 95+ puntos en la
-//   mano; bajito: 45 o menos) y como mucho una vez cada 4 datas.
-//   Dice «Estoy en África» o «Estoy en la playa» y un contrario le
-//   contesta con lo del dominó y el mudo, en rotación.
+// - Arranque extremo, de vez en cuando y NO muy seguido (criterio a
+//   su veredicto): solo si una mano es extrema (gordo: 95+ puntos en
+//   la mano; bajito: 45 o menos) y como mucho una vez cada 4 datas.
+//   Dice en rotación general, sin repetirse seguida y sin atar la
+//   frase a gordo/bajito: «Estoy en África», «Estoy en la playa» y
+//   las tres de Renier del 2026-12-23, «Estoy enyerbao», «Tengo
+//   buena data» y «Estoy en tanga». Un contrario le contesta con lo
+//   del dominó y el mudo, en rotación.
 // Si en la misma data hay buena mano, manda esa y África/playa espera.
 function maybeAnnounceStartJoke(room, delayMs) {
   const m = room.match;
@@ -1183,10 +1200,11 @@ function maybeAnnounceStartJoke(room, delayMs) {
       m.lastAfricaHand = m.handNumber;
       m.africaCount = (m.africaCount || 0) + 1;
       m.mudoCount = (m.mudoCount || 0) + 1;
+      const startLevels = ['africa', 'playaStart', 'enyerbao', 'buenadata', 'tanga'];
       const mudoLevels = ['ciegomudo', 'mudo'];
       joke = {
         kind, seat, responder: contraryOf(seat),
-        level: kind,
+        level: startLevels[(m.africaCount - 1) % startLevels.length],
         replyLevel: mudoLevels[(m.mudoCount - 1) % mudoLevels.length],
       };
     }
@@ -1803,7 +1821,7 @@ function maybeAnnounceUna(room, seat) {
   if (m.unaUsed[seat]) return false;
   m.unaUsed[seat] = true;
   m.unaCount = (m.unaCount || 0) + 1;
-  const levels = ['dameesa', 'venconesta', 'dameesta'];
+  const levels = ['dameesa', 'venconesta', 'dameesta', 'espaldaenjabonao'];
   m.unaLevel = levels[(m.unaCount - 1) % levels.length];
   m.unaSeat = seat;
   m.unaSpeaker = (seat + 1) % matchCount(room);
@@ -1834,10 +1852,10 @@ function autoPass(room, seat) {
   if (m.playStreak) m.playStreak[seat] = 0; // pasarse corta la racha del taladro
   const joke = m.passStreak[seat] >= 3;
   if (joke) { m.jokeSeat = seat; m.passStreak[seat] = 0; }
-  // Cada pase lleva su broma en rotación (12 frases de Renier), sin
+  // Cada pase lleva su broma en rotación (13 frases de Renier), sin
   // repetirse seguidas dentro del partido.
   m.passJokeCount = (m.passJokeCount || 0) + 1;
-  m.passJokeLevel = (m.passJokeCount - 1) % 12;
+  m.passJokeLevel = (m.passJokeCount - 1) % 13;
   // Broma del enemigo en parejas: el compañero cambió una cabeza que el
   // afectado tenía en la mano (le mató la ficha) y ahora se pasa.
   let enemyJoke = false;
@@ -2048,7 +2066,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   }
   if (dobla) {
     m.doblaCount = (m.doblaCount || 0) + 1;
-    const doblaLevels = ['lager', 'dormir', 'te', 'tabaco', 'pueblo', 'jorobo'];
+    const doblaLevels = ['lager', 'dormir', 'te', 'tabaco', 'pueblo', 'jorobo', 'quedo'];
     m.doblaLevel = doblaLevels[(m.doblaCount - 1) % doblaLevels.length];
     m.doblaSeat = seat; m.doblaPhase = casino ? 0 : 1;
     clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
@@ -2628,7 +2646,7 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (msg.type === 'create') {
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false };
+      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
       room = newRoom(me);
       room.players.set(me.id, me);
@@ -2643,6 +2661,7 @@ wss.on('connection', (ws) => {
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
       if (existing) {
         me = existing; me.ws = ws; me.connected = true;
+        if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
         if (!me.pid) attachWallet(me, msg);
         // Reincorporación: vuelve a su asiento y a su mano tal cual
         // estaban; su cuenta de abandono se cancela.
@@ -2656,7 +2675,7 @@ wss.on('connection', (ws) => {
         pushState(room);
         return;
       }
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false };
+      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
       // Asiento libre si la partida no empezó.
       if (room.phase === 'lobby') {
@@ -2795,6 +2814,13 @@ wss.on('connection', (ws) => {
         if (!me.blocked) me.blocked = new Set();
         if (msg.unblock) me.blocked.delete(target.id); else me.blocked.add(target.id);
         send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes.') });
+        break;
+      }
+      case 'avatar': {
+        // Cambiar o quitar mi foto estando en la sala: se valida igual
+        // que al entrar y la mesa la ve al momento.
+        me.avatar = validAvatar(msg.avatar);
+        pushState(room);
         break;
       }
       case 'claimDaily': claimDaily(me); break;
