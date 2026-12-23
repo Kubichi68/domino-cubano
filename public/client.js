@@ -76,7 +76,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-23-3';
+const CLIENT_BUILD = '2026-12-23-4';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -135,15 +135,16 @@ function connect() {
   ws.onclose = () => { intentoJoin = null; clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
+    // Versión vieja en esta pestaña/app: recarga sola una vez, también
+    // en la sala general (antes solo al recibir el estado en una sala,
+    // y un client.js viejo de caché se quedaba en la pantalla inicial).
+    if (msg.build && msg.build !== CLIENT_BUILD && !sessionStorage.getItem('build-' + msg.build)) {
+      sessionStorage.setItem('build-' + msg.build, '1');
+      location.reload();
+      return;
+    }
     if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') {
-      // Si esta pestaña cargó una versión anterior del juego, se recarga
-      // sola una vez para jugar con el código nuevo.
-      if (msg.build && msg.build !== CLIENT_BUILD && !sessionStorage.getItem('build-' + msg.build)) {
-        sessionStorage.setItem('build-' + msg.build, '1');
-        location.reload();
-        return;
-      }
       state = msg; render(); updateMusic();
     }
     if (msg.type === 'error') {
