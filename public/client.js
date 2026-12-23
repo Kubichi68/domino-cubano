@@ -19,6 +19,27 @@ localStorage.setItem('dominoToken', token);
 const pid = localStorage.getItem('dominoPid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
 localStorage.setItem('dominoPid', pid);
 function pullaBackup() { try { return JSON.parse(localStorage.getItem('dominoPulla') || 'null'); } catch (e) { return null; } }
+// Foto de perfil de cada jugador (Renier, 2026-12-23): cada cual pone
+// la suya desde su aparato; queda guardada en su localStorage
+// (recortada a 128x128) y viaja al crear/entrar a la sala, para que
+// todos en la mesa vean la foto de cada cual junto a su nombre. Sin
+// cuentas: la foto solo se comparte con la mesa donde juegas.
+let myAvatar = null;
+try {
+  const guardada = localStorage.getItem('dominoFotoPerfil');
+  if (guardada && /^data:image\/(jpeg|png|webp);base64,/.test(guardada) && guardada.length <= 60000) myAvatar = guardada;
+} catch (e) { /* sin foto */ }
+// Círculo de perfil: su foto si la tiene; si no, su inicial sobre los
+// colores de la bandera. Las máquinas van siempre con su inicial.
+function avatarHTML(p) {
+  const nombre = (p && p.name) || 'Jugador';
+  const foto = p && !p.bot && typeof p.avatar === 'string' &&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar) && p.avatar.length <= 60000
+    ? p.avatar : null;
+  if (foto) return '<span class="avatar"><img src="' + foto + '" alt=""></span>';
+  const inicial = (nombre.trim().charAt(0) || 'J').toUpperCase();
+  return '<span class="avatar avatarInicial" aria-hidden="true">' + escapeHtml(inicial) + '</span>';
+}
 let pulla = null; // cartera que manda el servidor
 let pullaAutoShown = false;
 const RACK_NAMES = { madera: 'Soporte de madera', zinc: 'Soporte de zinc', plata: 'Soporte de plata', oro: 'Soporte de oro', marmol: 'Mármol nacarado con laurel' };
@@ -41,6 +62,20 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
+// Frases del tranque/cierre (Renier, 2026-12-22 y 2026-12-23): al
+// trancarse o cerrarse la data (también en empate) sale una en
+// rotación sin repetirse seguidas dentro del partido; el servidor
+// manda seq (conclusionesCount) y letrero y nota del conteo usan
+// esta misma función, así muestran la misma frase en esa data.
+const FRASES_TRANQUE = [
+  'Se trancó el dominó, saque usted sus propias conclusiones',
+  '¡Eso es un tranque y a virarse!',
+  'Esto se trancó, apílense ahí',
+];
+function fraseTranque(seq) {
+  const n = Number(seq) || 1;
+  return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
+}
 const CLIENT_BUILD = '2026-12-23-3';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
@@ -94,7 +129,7 @@ function connect() {
     if (guardada && nombre && localStorage.getItem('dominoNormas') === '1' && wantRejoin) {
       $('code').value = guardada;
       intentoJoin = { origen: 'auto', codigo: guardada };
-      send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup() });
+      send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar });
     }
   };
   ws.onclose = () => { intentoJoin = null; clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
@@ -163,8 +198,62 @@ $('normasAccept').onclick = () => {
   if (pendingEntry) { const a = pendingEntry; pendingEntry = null; a(); }
 };
 $('normasCancel').onclick = () => { pendingEntry = null; $('normasBox').classList.add('hidden'); };
-$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup() })); };
-$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => { const codigo = $('code').value.trim().toUpperCase(); intentoJoin = { origen: 'manual', codigo }; send({ type: 'join', code: codigo, name: n, token, pid, pullaBackup: pullaBackup() }); }); };
+$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar })); };
+$('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => { const codigo = $('code').value.trim().toUpperCase(); intentoJoin = { origen: 'manual', codigo }; send({ type: 'join', code: codigo, name: n, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar }); }); };
+
+// Mi círculo de perfil en la sala general, junto a mi nombre: sin foto
+// sale mi inicial; tocándolo elijo foto de la galería, y con foto
+// puesta ofrece cambiarla o quitarla.
+function renderAvatarBtn() {
+  const btn = $('avatarBtn'); if (!btn) return;
+  btn.innerHTML = avatarHTML({ name: $('name').value || localStorage.getItem('dominoName') || 'Jugador', avatar: myAvatar, bot: false });
+  btn.classList.toggle('conFoto', !!myAvatar);
+}
+function guardarMiFoto(dataUrl) {
+  myAvatar = dataUrl || null;
+  try {
+    if (myAvatar) localStorage.setItem('dominoFotoPerfil', myAvatar);
+    else localStorage.removeItem('dominoFotoPerfil');
+  } catch (e) { /* si no cabe, queda para esta visita */ }
+  $('avatarMenu').classList.add('hidden');
+  renderAvatarBtn();
+  // Si ya estoy en una sala, la mesa ve el cambio al momento.
+  if (state) send({ type: 'avatar', avatar: myAvatar });
+}
+$('avatarBtn').onclick = () => {
+  if (myAvatar) $('avatarMenu').classList.toggle('hidden');
+  else $('avatarFile').click();
+};
+$('avatarChangeBtn').onclick = () => { $('avatarMenu').classList.add('hidden'); $('avatarFile').click(); };
+$('avatarRemoveBtn').onclick = () => guardarMiFoto(null);
+$('name').addEventListener('input', renderAvatarBtn);
+$('avatarFile').addEventListener('change', () => {
+  const file = $('avatarFile').files && $('avatarFile').files[0];
+  $('avatarFile').value = '';
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    // Recorte cuadrado al centro, pequeña: 128x128 JPEG. Si aun así
+    // pesa de más, se baja a 96 y menos calidad.
+    const lado = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = (img.naturalWidth - lado) / 2, sy = (img.naturalHeight - lado) / 2;
+    let dataUrl = null;
+    for (const [size, quality] of [[128, 0.8], [96, 0.7], [64, 0.6]]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = size; canvas.height = size;
+      canvas.getContext('2d').drawImage(img, sx, sy, lado, lado, 0, 0, size, size);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+      if (dataUrl.length <= 55000) break;
+    }
+    if (dataUrl && dataUrl.length <= 60000) guardarMiFoto(dataUrl);
+    else $('homeErr').textContent = 'Esa foto no se pudo poner. Prueba con otra.';
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); $('homeErr').textContent = 'Esa foto no se pudo poner. Prueba con otra.'; };
+  img.src = url;
+});
+renderAvatarBtn();
 
 // ---------- La Pulla: saldo, calendario, tienda y tabla de la casa ----------
 // El soporte de cada contrario se ve bajo sus dorsos, con su rango.
@@ -643,6 +732,8 @@ function render() {
   if (inLobby) renderLobby(); else renderTable();
   // La Pulla: mi mano luce sobre mi soporte elegido.
   const mine = me();
+  const handName = $('myHandName');
+  if (handName) handName.innerHTML = (mine ? avatarHTML(mine) + ' ' : '') + 'Tu mano';
   const hand = $('myHand');
   hand.className = 'rack-' + ((mine && mine.rack) || 'madera');
   maybeAutoPulla();
@@ -662,7 +753,7 @@ function renderLobby() {
     d.className = 'seat' + (p && p.id === state.you ? ' me' : '') + (!p ? ' empty' : '');
     const sideLabel = state.settings.mode === 'parejas' ? (s % 2 === 0 ? 'Pareja A' : 'Pareja B') : '';
     d.innerHTML = '<b>Asiento ' + (s + 1) + '</b> <span class="tag">' + sideLabel + '</span><br>' +
-      (p ? escapeHtml(p.name) + (p.bot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.connected ? '' : ' (desconectado)') +
+      (p ? avatarHTML(p) + ' ' + escapeHtml(p.name) + (p.bot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.connected ? '' : ' (desconectado)') +
         (!p.bot && p.rank ? '<br><span class="rankTag">' + escapeHtml(p.rank) + '</span> <span class="rackTag">' + escapeHtml(RACK_NAMES[p.rack] || RACK_NAMES.madera) + '</span>' : '')
         : 'Libre — toca para sentarte');
     if (!p || (p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
@@ -1003,12 +1094,12 @@ function renderTable() {
       const hand = m.revealedHands[p.seat] || [];
       const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
       const faces = hand.map((t) => '<span class="tile mini">' + tileFacesHTML(t[0], t[1]) + '</span>').join('');
-      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
+      d.innerHTML = avatarHTML(p) + ' <b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
         (hand.length ? hand.length + ' fichas · suma <b>' + pts + '</b>' : '¡Dominó! suma <b>0</b>') +
         '<div class="backs revealed">' + faces + '</div>' + rackBarHTML(p);
     } else {
       const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
-      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
+      d.innerHTML = avatarHTML(p) + ' <b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
         (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
         (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
       if (tasajoStealable) d.querySelectorAll('.back.stealable').forEach((el) => { el.onclick = () => send({ type: 'steal', index: Number(el.dataset.steal) }); });
@@ -1141,7 +1232,7 @@ function renderTable() {
     sign.textContent = ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + ejNames + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
-      ? '😂 Se trancó el dominó, saque usted sus propias conclusiones'
+      ? '😂 ' + fraseTranque(ej.seq)
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + ejNames + ' 🔥'
       : ej.kind === 'bajito'
@@ -1168,7 +1259,7 @@ function renderTable() {
     // Broma del enemigo en parejas: el compañero mató la ficha del afectado.
     const enemy = m.enemyJoke && m.enemyJoke.affected === m.passingSeat;
     // Bromas de Renier al pasarse: rotan en el partido sin repetirse
-    // seguidas (el servidor manda el nivel 0-11 en cada pase).
+    // seguidas (el servidor manda el nivel 0-12 en cada pase).
     const passJokes = [
       'Con los nudillos, que se advirtió',
       'No quiero que te mueras, pero sí que te pases',
@@ -1182,6 +1273,7 @@ function renderTable() {
       'Toca, que empezaron los carnavales',
       'En la mesa habían…',
       '¡Arriba, timbalero!',
+      '¡PÁSATE MUERTOOO! 🫵😜 Pa\' pasarme yo también 😩😩',
     ];
     const passJoke = (m.passJokeLevel !== null && m.passJokeLevel !== undefined)
       ? passJokes[m.passJokeLevel % passJokes.length] : null;
@@ -1254,7 +1346,7 @@ function renderTable() {
   } else if (m.startJoke && m.startJoke.phase >= 1 && ((m.startSeq || 0) > (shownJokes.start || 0) || ((sign.dataset.seat || '').startsWith('start-' + (m.startSeq || 0))) || ((m.startSeq || 0) === (shownJokes.start || 0) && (m.startJoke.phase || 0) > (shownJokes.startPhase || 0)))) {
     // Bromas de arranque de Renier (2026-12-22), diálogo en dos
     // letreros con nombres: buena mano (5+ de un número) con su
-    // respuesta, y África/playa de vez en cuando con la del mudo.
+    // respuesta, y arranque extremo de vez en cuando con la del mudo.
     const sj = m.startJoke;
     const buenaTxt = {
       fidel: 'Vas a coger más pase que el hijo de Fidel en el servicio',
@@ -1270,8 +1362,15 @@ function renderTable() {
     const mudoTxt = sj.replyLevel === 'mudo'
       ? 'EL DOMINÓ LO INVENTÓ UN MUDO'
       : 'EL DOMINÓ LO INVENTÓ UN CIEGO PARA QUE LO JUGARA UN MUDO';
+    const extremaTxt = {
+      africa: 'Estoy en África',
+      playaStart: 'Estoy en la playa',
+      enyerbao: 'Estoy enyerbao',
+      buenadata: 'Tengo buena data',
+      tanga: 'Estoy en tanga',
+    }[sj.level] || (sj.kind === 'africa' ? 'Estoy en África' : 'Estoy en la playa');
     if (sj.phase === 1) {
-      const line1 = sj.kind === 'buena' ? buenaTxt : sj.kind === 'africa' ? 'Estoy en África' : 'Estoy en la playa';
+      const line1 = sj.kind === 'buena' ? buenaTxt : extremaTxt;
       sign.textContent = '😂 ' + seatName(sj.seat) + ': «' + line1 + '»';
     } else {
       const line2 = sj.kind === 'buena' ? buenaReplyTxt : mudoTxt;
@@ -1328,6 +1427,7 @@ function renderTable() {
       tabaco: 'Me voy a fumar un tabaco',
       pueblo: '¡Me acuesto en este pueblo!',
       jorobo: 'Mejor me jorobo',
+      quedo: 'Me quedo ahí',
     }[m.doblaLevel] || 'Me voy a echar un lager';
     const isMeDobla = mine && m.doblaSeat === mine.seat;
     sign.textContent = isMeDobla ? '😂 ' + doblaTxt : '😂 ' + seatName(m.doblaSeat) + ': «' + doblaTxt + '»';
@@ -1455,6 +1555,7 @@ function renderTable() {
       dameesa: 'Dame esa, que me pego',
       venconesta: 'Ven con esta',
       dameesta: 'Dame esta',
+      espaldaenjabonao: 'Ven de espalda y enjabonao',
     }[m.unaLevel] || 'Dame esa, que me pego';
     sign.textContent = '😂 ' + seatName(m.unaSpeaker) + ' a ' + seatName(m.unaSeat) + ': «' + unaTxt + '»';
     sign.classList.add('joke');
@@ -1833,7 +1934,7 @@ function renderCount(m, counting) {
     h += '<div class="countNote">' + (ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + namesE + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
-      ? '😂 Se trancó el dominó, saque usted sus propias conclusiones'
+      ? '😂 ' + fraseTranque(ej.seq)
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + namesE + ' — cuenta doble 🔥'
       : ej.kind === 'bajito'
@@ -2458,6 +2559,24 @@ window.__dominoMusic = {
 // si le remontaron), sin celebración de victoria. Después, el resumen
 // completo se muestra a todos.
 let celebrateTimer = null;
+// Frase final del ganador (Renier, 2026-12-23): tres frases que rotan
+// sin repetirse seguidas en la pantalla del que gana (modos de tantos:
+// victoria, pollona, Culillo y zapato). La última usada se guarda en
+// el navegador para que la revancha no repita la misma. En Carga
+// Tasajo no sale y al perdedor nunca.
+const FRASES_FINAL_GANADOR = [
+  '¡Maneja, que llegamos a la esquina!',
+  'Cuando se termina, se acabó lo que se daba',
+  "A contarse, que no hay más na'",
+];
+function fraseFinalGanadorHtml() {
+  let last = -1;
+  try { last = parseInt(localStorage.getItem('dominoFraseFinalGanador') || '-1', 10); } catch (e) { last = -1; }
+  if (!Number.isInteger(last) || last < -1 || last >= FRASES_FINAL_GANADOR.length) last = -1;
+  const next = (last + 1) % FRASES_FINAL_GANADOR.length;
+  try { localStorage.setItem('dominoFraseFinalGanador', String(next)); } catch (e) {}
+  return '<p class="fraseFinalGanador">' + FRASES_FINAL_GANADOR[next] + '</p>';
+}
 function celebrate(kind, marks, youWon, msg) {
   const c = $('celebration');
   clearTimeout(celebrateTimer);
@@ -2486,6 +2605,7 @@ function celebrate(kind, marks, youWon, msg) {
       ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
       : 'Tu rival quedó en cero: ';
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste! ¡Pollona!</div>' +
+      fraseFinalGanadorHtml() +
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'pollona') {
@@ -2494,7 +2614,7 @@ function celebrate(kind, marks, youWon, msg) {
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
     html = '<div class="boot">🥾</div>' + (youWon
-      ? '<div class="bigText">¡Ganaste!</div><p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
+      ? '<div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml() + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     setTimeout(() => playSound('taconeo'), 500);
   } else if (kind === 'culillo') {
@@ -2502,13 +2622,13 @@ function celebrate(kind, marks, youWon, msg) {
     html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' +
       (youWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div>' +
       (youWon
-        ? '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
+        ? fraseFinalGanadorHtml() + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
         : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
     if (youWon) playSound('victoria');
     else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
   } else if (kind === 'victoria') {
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml() + '<p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;

@@ -33,7 +33,16 @@
 <section id="home" class="card">
   <div class="heroLogo"><img src="assets/logo-512.png" alt="Logo de Dominó Cubano: la gorda de mármol brillante con laurel dorado" width="190" height="190"></div>
   <h2>Juega con tu gente</h2>
-  <label>Tu nombre <input id="name" maxlength="20" placeholder="Renier"></label>
+  <div class="nameRow">
+    <button type="button" id="avatarBtn" class="avatarBtn" title="Tu foto de perfil: toca para ponerla" aria-label="Tu foto de perfil"></button>
+    <label class="nameLabel">Tu nombre <input id="name" maxlength="20" placeholder="Renier"></label>
+  </div>
+  <input type="file" id="avatarFile" accept="image/*" class="hidden">
+  <div id="avatarMenu" class="avatarMenu hidden">
+    <button type="button" id="avatarChangeBtn" class="alt">Cambiar foto</button>
+    <button type="button" id="avatarRemoveBtn">Quitar foto</button>
+  </div>
+  <p class="hint avatarHint">Toca el círculo para poner tu foto de perfil: cada cual pone la suya y la mesa la ve junto a tu nombre.</p>
   <button id="createBtn" class="big">Crear sala</button>
   <div class="row">
     <input id="code" maxlength="6" placeholder="CÓDIGO" style="text-transform:uppercase">
@@ -110,7 +119,7 @@
   <div id="countBox" class="hidden" aria-live="polite"></div>
   <div id="myHandWrap">
     <div class="row small">
-      <span>Tu mano</span>
+      <span id="myHandName">Tu mano</span>
       <button id="sortBtn">🔢 Ordenar</button>
       <label class="sortAlwaysLabel"><input type="checkbox" id="sortAlwaysChk"> Ordenar siempre</label>
       <button id="rotateBtn">🔄 Girar fichas</button>
