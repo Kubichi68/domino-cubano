@@ -8,14 +8,22 @@ const fs = require('fs');
 const G = require('./game');
 
 const app = express();
-app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'allow' }));
+// HTML/JS/CSS siempre revalidados (Renier, 2026-12-23: su móvil mezcló
+// index nuevo con client.js viejo de caché y el círculo de la foto de
+// perfil no se pintaba). Las imágenes y sonidos sí se pueden cachear.
+app.use(express.static(path.join(__dirname, 'public'), {
+  dotfiles: 'allow',
+  setHeaders(res, filePath) {
+    if (/\.(html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-3';
+const BUILD = '2026-12-23-4';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -184,7 +192,7 @@ function pullaPayload(w) {
   const cal = pullaCalendarInfo(w);
   const table = pullaTable(w.pid);
   return {
-    type: 'pulla', balance: w.balance, lifetime: w.lifetime, wins: w.wins,
+    type: 'pulla', build: BUILD, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
     streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
     todayReward: cal.todayReward, calendar: PULLA_CALENDAR,
     rank: rankOf(w.lifetime),
