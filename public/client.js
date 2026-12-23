@@ -79,7 +79,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-23-8';
+const CLIENT_BUILD = '2026-12-23-10';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -222,7 +222,8 @@ function guardarMiFoto(dataUrl) {
   $('avatarMenu').classList.add('hidden');
   renderAvatarBtn();
   // Si ya estoy en una sala, los asientos ven el cambio al momento;
-  // en la sala general se refresca mi foto del ranking.
+  // en la sala general se refresca mi cartera (la foto no va en el
+  // ranking, solo en el círculo y los asientos).
   if (state) send({ type: 'avatar', avatar: myAvatar }); else sendHello();
 }
 $('avatarBtn').onclick = () => {
@@ -291,7 +292,8 @@ $('pullaClose').onclick = closePulla;
 $('pullaClaimBtn').onclick = () => send({ type: 'claimDaily' });
 // Ranking de la mesa en la sala general (Renier, 2026-12-23):
 // ganadas, perdidas, pollonas, zapatos y culillos de cada jugador
-// humano, con su foto porque esto es la sala. Ordenado por ganadas
+// humano, solo nombre y números: la foto no va en el ranking
+// («la foto no debe estar en el rankig»). Ordenado por ganadas
 // y pollonas como desempate (lo ordena el servidor).
 function renderRanking() {
   const tbl = $('rankingTable'); if (!tbl) return;
@@ -300,7 +302,7 @@ function renderRanking() {
   rows.forEach((row, i) => {
     const tr = document.createElement('tr');
     if (pulla.rankingPos === i + 1) tr.className = 'meRow';
-    tr.innerHTML = '<td>' + (i + 1) + '</td><td class="rankingName">' + avatarHTML(row) + '<span>' + escapeHtml(row.name) + '</span></td>' +
+    tr.innerHTML = '<td>' + (i + 1) + '</td><td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
       '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td><td>' + row.pollonas + '</td><td>' + row.zapatos + '</td><td>' + row.culillos + '</td>';
     tbl.appendChild(tr);
   });
@@ -2587,7 +2589,7 @@ window.__dominoMusic = {
 // si le remontaron), sin celebración de victoria. Después, el resumen
 // completo se muestra a todos.
 let celebrateTimer = null;
-// Frase final del ganador (Renier, 2026-12-23): tres frases que rotan
+// Frase final del ganador (Renier, 2026-12-23): cuatro frases que rotan
 // sin repetirse seguidas en la pantalla del que gana (modos de tantos:
 // victoria, pollona, Culillo y zapato). La última usada se guarda en
 // el navegador para que la revancha no repita la misma. En Carga
@@ -2596,6 +2598,7 @@ const FRASES_FINAL_GANADOR = [
   '¡Maneja, que llegamos a la esquina!',
   'Cuando se termina, se acabó lo que se daba',
   "A contarse, que no hay más na'",
+  '¡Entra guaguina por la puerta de la cocina!',
 ];
 function fraseFinalGanadorHtml() {
   let last = -1;
