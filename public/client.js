@@ -41,7 +41,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-23-2';
+const CLIENT_BUILD = '2026-12-23-3';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -1319,7 +1319,8 @@ function renderTable() {
   } else if (m.doblaSeat !== null && m.doblaSeat !== undefined && m.doblaPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0))) {
     // Broma de Renier: el que se va a doblar lo anuncia con su frase
     // de acostarse, en rotación sin repetirse seguida. Al doble ya
-    // no le sigue el nombre del número (corrección del 2026-12-23).
+    // no le sigue el nombre del número, y al salir con doble no se
+    // acuesta: anuncia su número (corrección del 2026-12-23).
     const doblaTxt = {
       lager: 'Me voy a echar un lager',
       dormir: 'Voy a acostarme a dormir',
@@ -1508,7 +1509,8 @@ function renderTable() {
     // Corrección de Renier (2026-12-23): la frase de cada número sale
     // al jugar ese número en cualquier ficha (la cabeza nueva), ya
     // no solo al jugar su doble; al doble le queda solo la de
-    // acostarse. Va la última en prioridad y el servidor la pone en
+    // acostarse, salvo en la salida, donde anuncia su número. Va la
+    // última en prioridad y el servidor la pone en
     // cola tras las demás bromas de la jugada, para no taparlas.
     const NUM_TXT = {
       0: { emoji: '⚪😂', fallback: '¡Blanquizal de Jaruco!', txt: {
