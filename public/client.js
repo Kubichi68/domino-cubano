@@ -41,7 +41,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-8';
+const CLIENT_BUILD = '2026-12-23-1';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -1087,13 +1087,11 @@ function renderTable() {
   // Cada broma se anuncia una sola vez por su número de secuencia. Si una
   // secuencia baja respecto a lo ya mostrado es un partido nuevo (revancha)
   // y esa broma vuelve a contar desde cero. Nunca se borra lo mostrado a
-  // mitad de partido: si el primer doble que sale es el 4, su letrero no
+  // mitad de partido: si la primera frase de número es la del 4, su letrero no
   // puede repetirse aunque otro letrero lo interrumpa.
   const jokeSeqs = {
     think: m.thinkSeq || 0, drill: m.drillSeq || 0, bota: m.botaSeq || 0,
-    blanco: m.blancoSeq || 0, pulla: m.pullaSeq || 0, dulce: m.dulceSeq || 0,
-    tribi: m.tribiSeq || 0, cuarto: m.cuartoSeq || 0, comer: m.comerSeq || 0,
-    loco: m.locoSeq || 0, siete: m.sieteSeq || 0, ocho: m.ochoSeq || 0, nueve: m.nueveSeq || 0,
+    num: m.numSeq || 0,
     agachao: m.agachaoSeq || 0, dobla: m.doblaSeq || 0, casino: m.casinoSeq || 0, mata: m.mataSeq || 0, pajarito: m.pajaritoSeq || 0, pollo: m.polloSeq || 0, una: m.unaSeq || 0, pegue: m.pegueSeq || 0, start: m.startSeq || 0, pullaSiete: m.pullaSieteSeq || 0,
   };
   Object.keys(jokeSeqs).forEach((k) => { if (jokeSeqs[k] < (shownJokes[k] || 0)) shownJokes[k] = 0; });
@@ -1299,8 +1297,9 @@ function renderTable() {
       sign.classList.remove('hidden');
     }
   } else if (m.doblaSeat !== null && m.doblaSeat !== undefined && m.doblaPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0))) {
-    // Broma de Renier: el que se va a doblar lo anuncia antes de que
-    // salga el nombre del doble, en rotación sin repetirse seguida.
+    // Broma de Renier: el que se va a doblar lo anuncia con su frase
+    // de acostarse, en rotación sin repetirse seguida. Al doble ya
+    // no le sigue el nombre del número (corrección del 2026-12-23).
     const doblaTxt = {
       lager: 'Me voy a echar un lager',
       dormir: 'Voy a acostarme a dormir',
@@ -1320,339 +1319,6 @@ function renderTable() {
       sign.classList.remove('hidden');
       sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === doblaKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.nueveSeat !== null && m.nueveSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|nueve|' + (m.nueveSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|nueve|' + (m.nueveSeq || 0))) {
-    // Broma de Renier: el doble 9 tiene siete nombres que rotan.
-    const nueveTxt = {
-      pesa9: '¡La que menos pesa!',
-      puerca: '¡La puerca!',
-      gorda: '¡La gorda!',
-      novena: '¡Novena de pelota!',
-      none: '¡El none!',
-      nuevecito: '¡Nuevecito de paquete!',
-      nuevitas: '¡Nuevitas Puerto de Mar!',
-      noventa: '¡La noventa!',
-      nuevevidas: '¡Nueve vidas!',
-      nuevemeses: '¡Nueve meses!',
-      nueveesquinas: '¡Nueve Esquinas!',
-      cajadelager: '¡La caja de lager!',
-      nuevoenbarrio: '¡Nuevo en el barrio!',
-      noviembre: '¡Noviembre!',
-      lanegra: '¡La negra!',
-      eltanque: '¡El tanque!',
-      gordamanteca: '¡La gorda que da manteca!',
-      cajacerezas: '¡La caja de cerezas!',
-      novenasinfonia: '¡Novena sinfonía de Beethoven!',
-      novenoinning: '¡Noveno inning!',
-      nananina: '¡Na na nina, no hay pan…!',
-      novatropin: '¡Novatropin pa\' la mala digestión!',
-    }[m.nueveLevel] || '¡La gorda!';
-    const isMe9 = mine && m.nueveSeat === mine.seat;
-    sign.textContent = isMe9 ? '🐷😂 ' + nueveTxt : '🐷😂 ' + seatName(m.nueveSeat) + ': ' + nueveTxt;
-    sign.classList.add('joke');
-    const nueveKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|nueve|' + (m.nueveSeq || 0);
-    if (sign.dataset.seat !== nueveKey && !announcedJokes.has(nueveKey)) {
-      announcedJokes.add(nueveKey);
-      shownJokes.nueve = m.nueveSeq;
-      sign.dataset.seat = nueveKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === nueveKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.ochoSeat !== null && m.ochoSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|ocho|' + (m.ochoSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|ocho|' + (m.ochoSeq || 0))) {
-    // Broma de Renier: el doble 8 tiene tres nombres que rotan.
-    const ochoTxt = {
-      ochoa: '¡Ochoa Mendieta!',
-      octavio: '¡Octavio!',
-      oshun: '¡Oshún!',
-      octeto: '¡El octeto!',
-      ochocalles: '¡Ocho Calles!',
-      infinito: '¡El infinito!',
-      gafas: '¡Las gafas!',
-      octaviotabo: '¡Octavio Sánchez Guzmán, alias el Tabo!',
-      horchatafria: '¡Horchata fría!',
-    }[m.ochoLevel] || '¡Ochoa Mendieta!';
-    const isMe8 = mine && m.ochoSeat === mine.seat;
-    sign.textContent = isMe8 ? '😂 ' + ochoTxt : '😂 ' + seatName(m.ochoSeat) + ': ' + ochoTxt;
-    sign.classList.add('joke');
-    const ochoKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|ocho|' + (m.ochoSeq || 0);
-    if (sign.dataset.seat !== ochoKey && !announcedJokes.has(ochoKey)) {
-      announcedJokes.add(ochoKey);
-      shownJokes.ocho = m.ochoSeq;
-      sign.dataset.seat = ochoKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === ochoKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.sieteSeat !== null && m.sieteSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|siete|' + (m.sieteSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|siete|' + (m.sieteSeq || 0))) {
-    // Broma de Renier: el doble 7 tiene cuatro nombres que rotan.
-    const sieteTxt = {
-      septiembre: '¡Septiembre, el mes de las calabazas!',
-      sucio: '¡El sucio!',
-      nadie: '¡La que no le gusta a nadie!',
-      murieron7: '¡Siete mil y más murieron!',
-      septeto: '¡El septeto!',
-      sietecolores: '¡Siete colores!',
-      semana: '¡La semana!',
-      suerte: '¡La suerte!',
-      septimoarte: '¡Séptimo Arte!',
-      apestoso: '¡El apestoso!',
-      harryelsucio: '¡Harry el Sucio!',
-      quenoseda: '¡El que no se da!',
-    }[m.sieteLevel] || '¡Septiembre, el mes de las calabazas!';
-    const isMe7 = mine && m.sieteSeat === mine.seat;
-    sign.textContent = isMe7 ? '🎃😂 ' + sieteTxt : '🎃😂 ' + seatName(m.sieteSeat) + ': ' + sieteTxt;
-    sign.classList.add('joke');
-    const sieteKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|siete|' + (m.sieteSeq || 0);
-    if (sign.dataset.seat !== sieteKey && !announcedJokes.has(sieteKey)) {
-      announcedJokes.add(sieteKey);
-      shownJokes.siete = m.sieteSeq;
-      sign.dataset.seat = sieteKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === sieteKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.locoSeat !== null && m.locoSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|loco|' + (m.locoSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|loco|' + (m.locoSeq || 0))) {
-    // Broma de Renier: el doble 6 tiene cinco nombres que rotan.
-    const locoTxt = {
-      loco: '¡Se hizo el loco!',
-      sixto: '¡Sixto Batista!',
-      ceiba: '¡Ceiba del agua!',
-      aceite: '¡Aceite pa\'l pelo!',
-      murieron6: '¡Seis mil y más murieron!',
-      mediadocena: '¡Media docena!',
-      sexteto: '¡El sexteto!',
-      seisdeenero: '¡Seis de enero!',
-      septetopinero: '¡Septeto Ignacio Piñeiro!',
-      sextolanina: '¡Se sextó la niña!',
-      sextetosantiaguero: '¡Sexteto Santiaguero!',
-      ceibamocha: '¡Ceiba la mocha!',
-      hombresierra: '¡Se hicieron hombres en la Sierra Maestra!',
-      sehizopanoir: '¡Se hizo pa\' no ir!',
-      seisseismatematicas: '¡6/6 es mejor que el 9/9, y no lo digo yo, lo dicen las matemáticas!',
-      aceiteagua: '¡Lo que no liga con el agua: aceite!',
-      sevillaespana: '¡Sevilla queda en España!',
-      serviliochofer: '¡Servilio, el chofer del Mask 500!',
-    }[m.locoLevel] || '¡Se hizo el loco!';
-    const isMeL = mine && m.locoSeat === mine.seat;
-    sign.textContent = isMeL ? '🤪😂 ' + locoTxt : '🤪😂 ' + seatName(m.locoSeat) + ': ' + locoTxt;
-    sign.classList.add('joke');
-    const locoKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|loco|' + (m.locoSeq || 0);
-    if (sign.dataset.seat !== locoKey && !announcedJokes.has(locoKey)) {
-      announcedJokes.add(locoKey);
-      shownJokes.loco = m.locoSeq;
-      sign.dataset.seat = locoKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === locoKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.comerSeat !== null && m.comerSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|comer|' + (m.comerSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|comer|' + (m.comerSeq || 0))) {
-    // Broma de Renier: el doble 5 tiene cinco nombres que rotan.
-    const comerTxt = {
-      comer: '¡Sin comer no se puede vivir!',
-      curvas: '¡Sin curvas no hay carreteras!',
-      quintin: '¡Quintín Banderas!',
-      monja: '¡La monja!',
-      murieron5: '¡Cinco mil y más murieron!',
-      quincena: '¡La quincena!',
-      manita: '¡La manita!',
-      quinteto: '¡El quinteto!',
-      cincoesquinas: '¡Cinco Esquinas!',
-      cincomentarios: '¡Cinco mentarios!',
-      sincolapatos: '¡Sin cola nacen los patos!',
-      sinculorabuses: '¡Sin culo son los rabuses!',
-      quinque: '¡Quinqué!',
-      cincolatinos: '¡Los 5 latinos!',
-      sincolapez: '¡Sin cola no nada el pez!',
-      mojatelospies: '¡Mójate los pies!',
-      kikitomas: '¡Kiki, el hijo de Tomás!',
-    }[m.comerLevel] || '¡Sin comer no se puede vivir!';
-    const isMe5 = mine && m.comerSeat === mine.seat;
-    sign.textContent = isMe5 ? '🍽️😂 ' + comerTxt : '🍽️😂 ' + seatName(m.comerSeat) + ': ' + comerTxt;
-    sign.classList.add('joke');
-    const comerKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|comer|' + (m.comerSeq || 0);
-    if (sign.dataset.seat !== comerKey && !announcedJokes.has(comerKey)) {
-      announcedJokes.add(comerKey);
-      shownJokes.comer = m.comerSeq;
-      sign.dataset.seat = comerKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === comerKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.cuartoSeat !== null && m.cuartoSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|cuarto|' + (m.cuartoSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|cuarto|' + (m.cuartoSeq || 0))) {
-    // Broma de Renier: el doble 4 tiene seis nombres que rotan.
-    const cuartoTxt = {
-      tula: '¡El cuarto de Tula!',
-      cuatrero: '¡Cuatrero en la pradera!',
-      bomberos: '¡Cuartel de bomberos!',
-      gato: '¡El Gato!',
-      murieron: '¡Cuatro mil y más murieron!',
-      escuelas: '¡Cuarteles que son escuelas!',
-      mesa: '¡La mesa!',
-      silla: '¡La silla!',
-      cuarteto: '¡El cuarteto!',
-      cuatroesquinas: '¡Cuatro Esquinas!',
-      tulacandela: '¡El cuarto de Tula cogió candela!',
-      cuartelmoncada: '¡Cuartel Moncada!',
-      cuacara: '¡Cuacara con cuacara!',
-      cuarticoigualito: '¡El cuartico está igualito!',
-      corralpuerco: '¡El corral del puerco!',
-      murieronpanduro: '¡Cuatro mil y más murieron en la guerra del pan duro!',
-      cuatraca: '¡Cuatraca, la mujer de pan viejo!',
-      cuatropatasmesa: '¡Cuatro patas tiene la mesa!',
-    }[m.cuartoLevel] || '¡El cuarto de Tula!';
-    const isMeC = mine && m.cuartoSeat === mine.seat;
-    sign.textContent = isMeC ? '😂 ' + cuartoTxt : '😂 ' + seatName(m.cuartoSeat) + ': ' + cuartoTxt;
-    sign.classList.add('joke');
-    const cuartoKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|cuarto|' + (m.cuartoSeq || 0);
-    if (sign.dataset.seat !== cuartoKey && !announcedJokes.has(cuartoKey)) {
-      announcedJokes.add(cuartoKey);
-      shownJokes.cuarto = m.cuartoSeq;
-      sign.dataset.seat = cuartoKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === cuartoKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.tribiSeat !== null && m.tribiSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|tribi|' + (m.tribiSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|tribi|' + (m.tribiSeq || 0))) {
-    // Broma de Renier: el doble 3 tiene siete nombres que rotan.
-    const tribiTxt = {
-      tribilin: '¡Tribilín Candela!',
-      tripita: '¡Tripita!',
-      trio: '¡Trío Matamoros!',
-      triquiti: '¡Triquiti!',
-      teresa: '¡Teresa!',
-      cuello: '¡Te partí el cuello!',
-      tristeza: '¡Tristeza me dan tus penas!',
-      tridente: '¡El tridente!',
-      trespatines: '¡Tres Patines!',
-      triangulo: '¡El triángulo!',
-      trilogia: '¡La trilogía!',
-      teresamimujer: '¡Teresa, que es mi mujer!',
-      horalola: '¡La hora que mataron a Lola!',
-      tristejosejose: '¡El triste de José José!',
-      trenzapelo: '¡Trenza pa\' tu pelo!',
-      teresadulcera: '¡Teresa la dulcera!',
-      trenmejor: '¡Tren, que es mejor que en guagua!',
-      trinosinsonte: '¡Trino el sinsonte!',
-      tristecamino: '¡Triste camino tiene tu porvenir!',
-      trestristestigres: '¡Tres tristes tigres!',
-      teresitaniurka: '¡Teresita, la hermana de Niurka!',
-      tripacorazon: '¡Tripa, corazón y mondongo!',
-    }[m.tribiLevel] || '¡Tribilín Candela!';
-    const isMeT = mine && m.tribiSeat === mine.seat;
-    sign.textContent = isMeT ? '🔥😂 ' + tribiTxt : '🔥😂 ' + seatName(m.tribiSeat) + ': ' + tribiTxt;
-    sign.classList.add('joke');
-    const tribiKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|tribi|' + (m.tribiSeq || 0);
-    if (sign.dataset.seat !== tribiKey && !announcedJokes.has(tribiKey)) {
-      announcedJokes.add(tribiKey);
-      shownJokes.tribi = m.tribiSeq;
-      sign.dataset.seat = tribiKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === tribiKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.dulceSeat !== null && m.dulceSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dulce|' + (m.dulceSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dulce|' + (m.dulceSeq || 0))) {
-    // Broma de Renier: el doble 2 tiene cuatro nombres que rotan.
-    const dulceTxt = {
-      dulce: '¡El dulce pa\' los muchachos!',
-      copelia: '¡Duquelia Copelia!',
-      dulcinea: '¡Dulcinea del Toboso!',
-      duque: '¡Duque Hernández!',
-      patico: '¡El patico!',
-      cisne: '¡El cisne!',
-      parejita: '¡La parejita!',
-      dueto: '¡El dueto!',
-      duquesne: '¡Duquesne!',
-      pato: '¡El pato!',
-      dulcecoco: '¡El dulce de coco!',
-      maridoelda: '¡El marido de Elda!',
-      dondesino: '¡Donde sí, no!',
-      perramanolo: '¡La perra de Manolo, que se llama Duquesa!',
-      jimaguas: '¡Son dos porque son jimaguas!',
-      duquesaexpresa: '¡Duquesa de la que mejor se expresa!',
-      duquebuckingham: '¡El duque de Buckingham!',
-      duduloco: '¡Dudú el loco!',
-    }[m.dulceLevel] || '¡El dulce pa\' los muchachos!';
-    const isMeD = mine && m.dulceSeat === mine.seat;
-    sign.textContent = isMeD ? '🍬😂 ' + dulceTxt : '🍬😂 ' + seatName(m.dulceSeat) + ': ' + dulceTxt;
-    sign.classList.add('joke');
-    const dulceKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dulce|' + (m.dulceSeq || 0);
-    if (sign.dataset.seat !== dulceKey && !announcedJokes.has(dulceKey)) {
-      announcedJokes.add(dulceKey);
-      shownJokes.dulce = m.dulceSeq;
-      sign.dataset.seat = dulceKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === dulceKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.pullaSeat !== null && m.pullaSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|pulla|' + (m.pullaSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|pulla|' + (m.pullaSeq || 0))) {
-    // Broma de Renier: el doble 1 tiene cuatro nombres que rotan.
-    const pullaTxt = {
-      lunar: '¡El lunar de Lola!',
-      buey: '¡La que saca el buey del fango!',
-      una: '¡La uña!',
-      pulla: '¡La pulla!',
-      chicharo: '¡El chícharo!',
-      palito: '¡El palito!',
-      fosforo: '¡El fósforo!',
-      clavito: '¡El clavito!',
-      puntilla: '¡La puntilla!',
-      caballo: '¡El caballo!',
-      puntapregunta: '¡Punta pa\'l que pregunta!',
-      unarrascas: '¡Uña pa\' que te arrasques!',
-      puntoandabuscando: '¡El punto que te anda buscando!',
-      unicoremedio: '¡Único remedio!',
-    }[m.pullaLevel] || '¡La pulla!';
-    const isMeP = mine && m.pullaSeat === mine.seat;
-    sign.textContent = isMeP ? '😂 ' + pullaTxt : '😂 ' + seatName(m.pullaSeat) + ': ' + pullaTxt;
-    sign.classList.add('joke');
-    const pullaKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|pulla|' + (m.pullaSeq || 0);
-    if (sign.dataset.seat !== pullaKey && !announcedJokes.has(pullaKey)) {
-      announcedJokes.add(pullaKey);
-      shownJokes.pulla = m.pullaSeq;
-      sign.dataset.seat = pullaKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === pullaKey) {
-      sign.classList.remove('hidden');
-    }
-  } else if (m.blancoSeat !== null && m.blancoSeat !== undefined && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|blanco|' + (m.blancoSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|blanco|' + (m.blancoSeq || 0))) {
-    // Broma de Renier: el doble blanco tiene cuatro nombres que rotan.
-    const blancoTxt = {
-      blanquizal: '¡Blanquizal de Jaruco!',
-      blanquita: '¡La Blanquita!',
-      pesa: '¡La que más pesa!',
-      carcel: '¡La que lleva el negro a la cárcel!',
-      nieve: '¡La nieve!',
-      hueso: '¡El hueso!',
-      coco: '¡El coco!',
-      fantasma: '¡El fantasma!',
-      pela: '¡La pela!',
-      cajadeleche: '¡La caja de leche!',
-      blanquitasricas: '¡Blanquitas ricas todas!',
-      whiteparaguay: '¡White de Paraguay!',
-      bajita: '¡Bajita pa\' que no te descargues!',
-    }[m.blancoLevel] || '¡Blanquizal de Jaruco!';
-    const isMeW = mine && m.blancoSeat === mine.seat;
-    sign.textContent = isMeW ? '⚪😂 ' + blancoTxt : '⚪😂 ' + seatName(m.blancoSeat) + ': ' + blancoTxt;
-    sign.classList.add('joke');
-    const blancoKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|blanco|' + (m.blancoSeq || 0);
-    if (sign.dataset.seat !== blancoKey && !announcedJokes.has(blancoKey)) {
-      announcedJokes.add(blancoKey);
-      shownJokes.blanco = m.blancoSeq;
-      sign.dataset.seat = blancoKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
-    } else if (sign.dataset.seat === blancoKey) {
       sign.classList.remove('hidden');
     }
   } else if (m.agachaoSeat !== null && m.agachaoSeat !== undefined && m.agachaoPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|agachao|' + (m.agachaoSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|agachao|' + (m.agachaoSeq || 0))) {
@@ -1816,6 +1482,212 @@ function renderTable() {
       sign.classList.remove('hidden');
       sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
     } else if (sign.dataset.seat === drillKey) {
+      sign.classList.remove('hidden');
+    }
+  } else if (m.numSeat !== null && m.numSeat !== undefined && m.numPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0))) {
+    // Corrección de Renier (2026-12-23): la frase de cada número sale
+    // al jugar ese número en cualquier ficha (la cabeza nueva), ya
+    // no solo al jugar su doble; al doble le queda solo la de
+    // acostarse. Va la última en prioridad y el servidor la pone en
+    // cola tras las demás bromas de la jugada, para no taparlas.
+    const NUM_TXT = {
+      0: { emoji: '⚪😂', fallback: '¡Blanquizal de Jaruco!', txt: {
+      blanquizal: '¡Blanquizal de Jaruco!',
+      blanquita: '¡La Blanquita!',
+      pesa: '¡La que más pesa!',
+      carcel: '¡La que lleva el negro a la cárcel!',
+      nieve: '¡La nieve!',
+      hueso: '¡El hueso!',
+      coco: '¡El coco!',
+      fantasma: '¡El fantasma!',
+      pela: '¡La pela!',
+      cajadeleche: '¡La caja de leche!',
+      blanquitasricas: '¡Blanquitas ricas todas!',
+      whiteparaguay: '¡White de Paraguay!',
+      bajita: '¡Bajita pa\' que no te descargues!',
+    } },
+      1: { emoji: '😂', fallback: '¡La pulla!', txt: {
+      lunar: '¡El lunar de Lola!',
+      buey: '¡La que saca el buey del fango!',
+      una: '¡La uña!',
+      pulla: '¡La pulla!',
+      chicharo: '¡El chícharo!',
+      palito: '¡El palito!',
+      fosforo: '¡El fósforo!',
+      clavito: '¡El clavito!',
+      puntilla: '¡La puntilla!',
+      caballo: '¡El caballo!',
+      puntapregunta: '¡Punta pa\'l que pregunta!',
+      unarrascas: '¡Uña pa\' que te arrasques!',
+      puntoandabuscando: '¡El punto que te anda buscando!',
+      unicoremedio: '¡Único remedio!',
+    } },
+      2: { emoji: '🍬😂', fallback: '¡El dulce pa\' los muchachos!', txt: {
+      dulce: '¡El dulce pa\' los muchachos!',
+      copelia: '¡Duquelia Copelia!',
+      dulcinea: '¡Dulcinea del Toboso!',
+      duque: '¡Duque Hernández!',
+      patico: '¡El patico!',
+      cisne: '¡El cisne!',
+      parejita: '¡La parejita!',
+      dueto: '¡El dueto!',
+      duquesne: '¡Duquesne!',
+      pato: '¡El pato!',
+      dulcecoco: '¡El dulce de coco!',
+      maridoelda: '¡El marido de Elda!',
+      dondesino: '¡Donde sí, no!',
+      perramanolo: '¡La perra de Manolo, que se llama Duquesa!',
+      jimaguas: '¡Son dos porque son jimaguas!',
+      duquesaexpresa: '¡Duquesa de la que mejor se expresa!',
+      duquebuckingham: '¡El duque de Buckingham!',
+      duduloco: '¡Dudú el loco!',
+    } },
+      3: { emoji: '🔥😂', fallback: '¡Tribilín Candela!', txt: {
+      tribilin: '¡Tribilín Candela!',
+      tripita: '¡Tripita!',
+      trio: '¡Trío Matamoros!',
+      triquiti: '¡Triquiti!',
+      teresa: '¡Teresa!',
+      cuello: '¡Te partí el cuello!',
+      tristeza: '¡Tristeza me dan tus penas!',
+      tridente: '¡El tridente!',
+      trespatines: '¡Tres Patines!',
+      triangulo: '¡El triángulo!',
+      trilogia: '¡La trilogía!',
+      teresamimujer: '¡Teresa, que es mi mujer!',
+      horalola: '¡La hora que mataron a Lola!',
+      tristejosejose: '¡El triste de José José!',
+      trenzapelo: '¡Trenza pa\' tu pelo!',
+      teresadulcera: '¡Teresa la dulcera!',
+      trenmejor: '¡Tren, que es mejor que en guagua!',
+      trinosinsonte: '¡Trino el sinsonte!',
+      tristecamino: '¡Triste camino tiene tu porvenir!',
+      trestristestigres: '¡Tres tristes tigres!',
+      teresitaniurka: '¡Teresita, la hermana de Niurka!',
+      tripacorazon: '¡Tripa, corazón y mondongo!',
+    } },
+      4: { emoji: '😂', fallback: '¡El cuarto de Tula!', txt: {
+      tula: '¡El cuarto de Tula!',
+      cuatrero: '¡Cuatrero en la pradera!',
+      bomberos: '¡Cuartel de bomberos!',
+      gato: '¡El Gato!',
+      murieron: '¡Cuatro mil y más murieron!',
+      escuelas: '¡Cuarteles que son escuelas!',
+      mesa: '¡La mesa!',
+      silla: '¡La silla!',
+      cuarteto: '¡El cuarteto!',
+      cuatroesquinas: '¡Cuatro Esquinas!',
+      tulacandela: '¡El cuarto de Tula cogió candela!',
+      cuartelmoncada: '¡Cuartel Moncada!',
+      cuacara: '¡Cuacara con cuacara!',
+      cuarticoigualito: '¡El cuartico está igualito!',
+      corralpuerco: '¡El corral del puerco!',
+      murieronpanduro: '¡Cuatro mil y más murieron en la guerra del pan duro!',
+      cuatraca: '¡Cuatraca, la mujer de pan viejo!',
+      cuatropatasmesa: '¡Cuatro patas tiene la mesa!',
+    } },
+      5: { emoji: '🍽️😂', fallback: '¡Sin comer no se puede vivir!', txt: {
+      comer: '¡Sin comer no se puede vivir!',
+      curvas: '¡Sin curvas no hay carreteras!',
+      quintin: '¡Quintín Banderas!',
+      monja: '¡La monja!',
+      murieron5: '¡Cinco mil y más murieron!',
+      quincena: '¡La quincena!',
+      manita: '¡La manita!',
+      quinteto: '¡El quinteto!',
+      cincoesquinas: '¡Cinco Esquinas!',
+      cincomentarios: '¡Cinco mentarios!',
+      sincolapatos: '¡Sin cola nacen los patos!',
+      sinculorabuses: '¡Sin culo son los rabuses!',
+      quinque: '¡Quinqué!',
+      cincolatinos: '¡Los 5 latinos!',
+      sincolapez: '¡Sin cola no nada el pez!',
+      mojatelospies: '¡Mójate los pies!',
+      kikitomas: '¡Kiki, el hijo de Tomás!',
+    } },
+      6: { emoji: '🤪😂', fallback: '¡Se hizo el loco!', txt: {
+      loco: '¡Se hizo el loco!',
+      sixto: '¡Sixto Batista!',
+      ceiba: '¡Ceiba del agua!',
+      aceite: '¡Aceite pa\'l pelo!',
+      murieron6: '¡Seis mil y más murieron!',
+      mediadocena: '¡Media docena!',
+      sexteto: '¡El sexteto!',
+      seisdeenero: '¡Seis de enero!',
+      septetopinero: '¡Septeto Ignacio Piñeiro!',
+      sextolanina: '¡Se sextó la niña!',
+      sextetosantiaguero: '¡Sexteto Santiaguero!',
+      ceibamocha: '¡Ceiba la mocha!',
+      hombresierra: '¡Se hicieron hombres en la Sierra Maestra!',
+      sehizopanoir: '¡Se hizo pa\' no ir!',
+      seisseismatematicas: '¡6/6 es mejor que el 9/9, y no lo digo yo, lo dicen las matemáticas!',
+      aceiteagua: '¡Lo que no liga con el agua: aceite!',
+      sevillaespana: '¡Sevilla queda en España!',
+      serviliochofer: '¡Servilio, el chofer del Mask 500!',
+    } },
+      7: { emoji: '🎃😂', fallback: '¡Septiembre, el mes de las calabazas!', txt: {
+      septiembre: '¡Septiembre, el mes de las calabazas!',
+      sucio: '¡El sucio!',
+      nadie: '¡La que no le gusta a nadie!',
+      murieron7: '¡Siete mil y más murieron!',
+      septeto: '¡El septeto!',
+      sietecolores: '¡Siete colores!',
+      semana: '¡La semana!',
+      suerte: '¡La suerte!',
+      septimoarte: '¡Séptimo Arte!',
+      apestoso: '¡El apestoso!',
+      harryelsucio: '¡Harry el Sucio!',
+      quenoseda: '¡El que no se da!',
+    } },
+      8: { emoji: '😂', fallback: '¡Ochoa Mendieta!', txt: {
+      ochoa: '¡Ochoa Mendieta!',
+      octavio: '¡Octavio!',
+      oshun: '¡Oshún!',
+      octeto: '¡El octeto!',
+      ochocalles: '¡Ocho Calles!',
+      infinito: '¡El infinito!',
+      gafas: '¡Las gafas!',
+      octaviotabo: '¡Octavio Sánchez Guzmán, alias el Tabo!',
+      horchatafria: '¡Horchata fría!',
+    } },
+      9: { emoji: '🐷😂', fallback: '¡La gorda!', txt: {
+      pesa9: '¡La que menos pesa!',
+      puerca: '¡La puerca!',
+      gorda: '¡La gorda!',
+      novena: '¡Novena de pelota!',
+      none: '¡El none!',
+      nuevecito: '¡Nuevecito de paquete!',
+      nuevitas: '¡Nuevitas Puerto de Mar!',
+      noventa: '¡La noventa!',
+      nuevevidas: '¡Nueve vidas!',
+      nuevemeses: '¡Nueve meses!',
+      nueveesquinas: '¡Nueve Esquinas!',
+      cajadelager: '¡La caja de lager!',
+      nuevoenbarrio: '¡Nuevo en el barrio!',
+      noviembre: '¡Noviembre!',
+      lanegra: '¡La negra!',
+      eltanque: '¡El tanque!',
+      gordamanteca: '¡La gorda que da manteca!',
+      cajacerezas: '¡La caja de cerezas!',
+      novenasinfonia: '¡Novena sinfonía de Beethoven!',
+      novenoinning: '¡Noveno inning!',
+      nananina: '¡Na na nina, no hay pan…!',
+      novatropin: '¡Novatropin pa\' la mala digestión!',
+    } },
+    };
+    const numInfo = NUM_TXT[m.numNumber] || NUM_TXT[9];
+    const numTxt = numInfo.txt[m.numLevel] || numInfo.fallback;
+    const isMeNum = mine && m.numSeat === mine.seat;
+    sign.textContent = isMeNum ? numInfo.emoji + ' ' + numTxt : numInfo.emoji + ' ' + seatName(m.numSeat) + ': ' + numTxt;
+    sign.classList.add('joke');
+    const numKey = (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0);
+    if (sign.dataset.seat !== numKey && !announcedJokes.has(numKey)) {
+      announcedJokes.add(numKey);
+      shownJokes.num = m.numSeq;
+      sign.dataset.seat = numKey;
+      sign.classList.remove('hidden');
+      sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
+    } else if (sign.dataset.seat === numKey) {
       sign.classList.remove('hidden');
     }
   } else {
