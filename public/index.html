@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-23-7">
+<link rel="stylesheet" href="style.css?v=2026-12-23-8">
 </head>
 <body>
 <header>
@@ -50,6 +50,12 @@
   </div>
   <p id="homeErr" class="err" aria-live="polite"></p>
   <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro.</p>
+  <div id="rankingBox" class="rankingBox">
+    <h3>🏆 Ranking de la mesa</h3>
+    <p class="hint">Partidos de tantos: G ganadas · P perdidas · 🐔 pollonas · 🥾 zapatos · 📈 culillos. Las máquinas no cuentan.</p>
+    <div class="rankingWrap"><table class="rankingTable"><thead><tr><th>#</th><th>Jugador</th><th title="Ganadas">G</th><th title="Perdidas">P</th><th title="Pollonas">🐔</th><th title="Zapatos">🥾</th><th title="Culillos">📈</th></tr></thead><tbody id="rankingTable"></tbody></table></div>
+    <p id="rankingHint" class="hint">El ranking se llena jugando partidos de tantos.</p>
+  </div>
   <p class="hint"><a href="privacidad.html" target="_blank" rel="noopener">Privacidad y normas de la mesa</a></p>
 </section>
 
@@ -204,6 +210,6 @@
 
 <div id="celebration" class="hidden"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-23-7"></script>
+<script src="client.js?v=2026-12-23-8"></script>
 </body>
 </html>

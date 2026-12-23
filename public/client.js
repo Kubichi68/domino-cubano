@@ -19,6 +19,9 @@ localStorage.setItem('dominoToken', token);
 const pid = localStorage.getItem('dominoPid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
 localStorage.setItem('dominoPid', pid);
 function pullaBackup() { try { return JSON.parse(localStorage.getItem('dominoPulla') || 'null'); } catch (e) { return null; } }
+// Sala general: pedir mi cartera y el ranking de la mesa sin entrar
+// en ninguna sala, para ver la tabla en la pantalla inicial.
+function sendHello() { send({ type: 'hello', name: localStorage.getItem('dominoName') || '', token, pid, pullaBackup: pullaBackup(), avatar: myAvatar }); }
 // Foto de perfil de cada jugador (Renier, 2026-12-23): cada cual pone
 // la suya desde su aparato; queda guardada en su localStorage
 // (recortada a 128x128) y viaja al crear/entrar a la sala, para que
@@ -76,7 +79,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-23-7';
+const CLIENT_BUILD = '2026-12-23-8';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -130,7 +133,7 @@ function connect() {
       $('code').value = guardada;
       intentoJoin = { origen: 'auto', codigo: guardada };
       send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar });
-    }
+    } else sendHello();
   };
   ws.onclose = () => { intentoJoin = null; clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
@@ -218,8 +221,9 @@ function guardarMiFoto(dataUrl) {
   } catch (e) { /* si no cabe, queda para esta visita */ }
   $('avatarMenu').classList.add('hidden');
   renderAvatarBtn();
-  // Si ya estoy en una sala, los asientos ven el cambio al momento.
-  if (state) send({ type: 'avatar', avatar: myAvatar });
+  // Si ya estoy en una sala, los asientos ven el cambio al momento;
+  // en la sala general se refresca mi foto del ranking.
+  if (state) send({ type: 'avatar', avatar: myAvatar }); else sendHello();
 }
 $('avatarBtn').onclick = () => {
   if (myAvatar) $('avatarMenu').classList.toggle('hidden');
@@ -274,7 +278,7 @@ function pullaToast(text) {
 function maybeAutoPulla() {
   // Al entrar, si hoy toca reclamar, el calendario se abre solo una
   // vez (nunca en mitad de una partida en curso).
-  if (pullaAutoShown || !pulla || !pulla.canClaim) return;
+  if (pullaAutoShown || !pulla || !pulla.canClaim || !state) return;
   const active = state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase);
   if (active) return;
   pullaAutoShown = true;
@@ -285,8 +289,28 @@ function closePulla() { $('pullaBox').classList.add('hidden'); }
 $('pullaChip').onclick = openPulla;
 $('pullaClose').onclick = closePulla;
 $('pullaClaimBtn').onclick = () => send({ type: 'claimDaily' });
+// Ranking de la mesa en la sala general (Renier, 2026-12-23):
+// ganadas, perdidas, pollonas, zapatos y culillos de cada jugador
+// humano, con su foto porque esto es la sala. Ordenado por ganadas
+// y pollonas como desempate (lo ordena el servidor).
+function renderRanking() {
+  const tbl = $('rankingTable'); if (!tbl) return;
+  tbl.innerHTML = '';
+  const rows = (pulla && pulla.ranking) || [];
+  rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    if (pulla.rankingPos === i + 1) tr.className = 'meRow';
+    tr.innerHTML = '<td>' + (i + 1) + '</td><td class="rankingName">' + avatarHTML(row) + '<span>' + escapeHtml(row.name) + '</span></td>' +
+      '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td><td>' + row.pollonas + '</td><td>' + row.zapatos + '</td><td>' + row.culillos + '</td>';
+    tbl.appendChild(tr);
+  });
+  $('rankingHint').textContent = rows.length
+    ? (pulla.rankingPos ? 'Vas en el puesto ' + pulla.rankingPos + ' de ' + pulla.rankingTotal + '. A seguir sumando, campeón.' : 'Juega un partido de tantos y entras en el ranking.')
+    : 'El ranking se llena jugando partidos de tantos.';
+}
 function renderPulla() {
   const chip = $('pullaChip');
+  renderRanking();
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
@@ -2058,6 +2082,7 @@ function exitToHome() {
   $('lobby').classList.add('hidden');
   $('chatBox').classList.add('hidden');
   $('home').classList.remove('hidden');
+  sendHello(); // ranking al día en la sala general
   updateMusic(); // en la sala general vuelve la música de sala
 }
 

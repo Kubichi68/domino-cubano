@@ -395,3 +395,16 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 #tasajoBoneyard .back{width:30px;height:56px}
 #tasajoBoneyard .back.drawable{cursor:pointer;outline:2px solid #ffd54d;outline-offset:1px;border-radius:5px}
 #tasajoBoneyard .back.drawable:active{transform:scale(.94)}
+
+/* Ranking de la mesa en la sala general (Renier, 2026-12-23):
+   ganadas, perdidas, pollonas, zapatos y culillos, con la foto de
+   cada cual porque esto es la sala. */
+.rankingBox{margin-top:18px;border-top:2px solid #dbe4f5;padding-top:10px;text-align:left}
+.rankingBox h3{margin:0 0 4px}
+.rankingWrap{overflow-x:auto}
+.rankingTable{width:100%;border-collapse:collapse;font-size:15px}
+.rankingTable th,.rankingTable td{padding:6px 6px;text-align:center;border-bottom:1px solid #e3eaf6;white-space:nowrap}
+.rankingTable th{color:#002a8f}
+.rankingTable td.rankingName{text-align:left;font-weight:700}
+.rankingTable .rankingName .avatar{width:28px;height:28px;font-size:14px;margin-right:7px}
+.rankingTable .meRow{background:#fff8e1;font-weight:800}
