@@ -76,7 +76,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-23-5';
+const CLIENT_BUILD = '2026-12-23-7';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -218,7 +218,7 @@ function guardarMiFoto(dataUrl) {
   } catch (e) { /* si no cabe, queda para esta visita */ }
   $('avatarMenu').classList.add('hidden');
   renderAvatarBtn();
-  // Si ya estoy en una sala, la mesa ve el cambio al momento.
+  // Si ya estoy en una sala, los asientos ven el cambio al momento.
   if (state) send({ type: 'avatar', avatar: myAvatar });
 }
 $('avatarBtn').onclick = () => {
@@ -734,7 +734,9 @@ function render() {
   // La Pulla: mi mano luce sobre mi soporte elegido.
   const mine = me();
   const handName = $('myHandName');
-  if (handName) handName.innerHTML = (mine ? avatarHTML(mine) + ' ' : '') + 'Tu mano';
+  // Foto de perfil solo en la sala (Renier, 2026-12-23: «solo en la sala»):
+  // en la mesa, «Tu mano» sin foto, como antes.
+  if (handName) handName.textContent = 'Tu mano';
   const hand = $('myHand');
   hand.className = 'rack-' + ((mine && mine.rack) || 'madera');
   maybeAutoPulla();
@@ -1095,12 +1097,12 @@ function renderTable() {
       const hand = m.revealedHands[p.seat] || [];
       const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
       const faces = hand.map((t) => '<span class="tile mini">' + tileFacesHTML(t[0], t[1]) + '</span>').join('');
-      d.innerHTML = avatarHTML(p) + ' <b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + '<br>' +
         (hand.length ? hand.length + ' fichas · suma <b>' + pts + '</b>' : '¡Dominó! suma <b>0</b>') +
         '<div class="backs revealed">' + faces + '</div>' + rackBarHTML(p);
     } else {
       const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
-      d.innerHTML = avatarHTML(p) + ' <b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
         (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
         (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
       if (tasajoStealable) d.querySelectorAll('.back.stealable').forEach((el) => { el.onclick = () => send({ type: 'steal', index: Number(el.dataset.steal) }); });
