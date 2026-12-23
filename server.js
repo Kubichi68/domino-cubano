@@ -15,7 +15,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-2';
+const BUILD = '2026-12-23-3';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -693,7 +693,10 @@ function startMatch(room) {
     // («La gorda», «El cuarto de Tula», «La pulla»…) salen al jugar
     // ese NÚMERO en cualquier ficha (la cabeza nueva que pone en la
     // mesa), ya no solo al jugar su doble. Al doble le quedan solo
-    // las frases de acostarse. Rotación por número sin repetirse
+    // las frases de acostarse, salvo en la salida: si se sale con un
+    // doble se anuncia su número, sin frase de acostarse (Renier,
+    // 2026-12-23: «En la Salida cuando se sale con un doble no decir
+    // frases de dobles, anunciar el numero»). Rotación sin repetirse
     // seguida, al azar de su lista; un solo letrero de número a la vez (numSeq).
     numCounts: Array(10).fill(0), numLastIdx: Array(10).fill(-1), numCount: 0, prevSungNumber: null, numSeat: null, numLevel: null, numNumber: null, numPhase: 0, numTimer: null, numPhaseTimer: null,
     // Broma de Renier: el agachao en parejas (no mata la cabeza del
@@ -1914,8 +1917,9 @@ function botTurn(room) {
 // salen al jugar ese número en cualquier ficha (la cabeza nueva),
 // elegidas al azar de su lista sin repetirse seguida («cuando se
 // juega los numeros decir sus frases aleatorias», 2026-12-23).
-// Al doble no le sale
-// frase de número: solo la de acostarse (triggerPlayJokes). Las
+// Al doble no le sale frase de número: solo la de acostarse,
+// salvo en la salida, donde anuncia su número y no se acuesta
+// (triggerPlayJokes). Las
 // listas son las mismas de siempre, solo cambia el disparador.
 // El letrero es cortico (~2 s) y espera en cola tras las demás
 // bromas de la jugada (delayMs) para no taparlas; si llega otra
@@ -1965,11 +1969,14 @@ function triggerNumberJoke(room, seat, number, delayMs) {
 // Bromas de Renier (2026-12-22): Salida Casino, el que se va a doblar,
 // el agachao, matar su salida/ficha dura y el pajarito apretado. Se
 // ordenan para leerse sin taparse: primero la Salida Casino (1,6 s),
-// después la frase de doblarse (1,4 s, solo al doble), el agachao
+// después la frase de doblarse (1,4 s, solo al doble que no sale),
+// el agachao
 // (2,6 s), la de matar la salida (2,6 s), la del pajarito (2,6 s) y
 // al final la frase del número jugado (~2 s, corrección del
 // 2026-12-23: en cualquier ficha que no sea doble, por la cabeza
-// nueva; en Carga Tasajo no sale, como antes los nombres). Cada una
+// nueva, y también al salir con un doble, anunciando su número sin
+// frase de acostarse; en Carga Tasajo no sale, como antes los
+// nombres). Cada una
 // rota en el partido sin repetirse seguida.
 //
 // Criterio de «mata su salida o su ficha dura» (decisión a su
@@ -1988,7 +1995,9 @@ function triggerPlayJokes(room, seat, tile, opts) {
   const m = room.match;
   const opening = !!(opts && opts.opening);
   const casino = opening && tile[0] <= 2 && tile[1] <= 2;
-  const dobla = !isTasajo(room) && G.isDouble(tile);
+  // Salida con doble (Renier, 2026-12-23): anuncia el número, sin
+  // frase de acostarse. El doble en jugada normal sí se acuesta.
+  const dobla = !isTasajo(room) && !opening && G.isDouble(tile);
   let agachao = false;
   if (room.settings.mode === 'parejas' && !opening && opts && (opts.end === 'L' || opts.end === 'R')
       && m.lastPassAction && m.lastPassAction[(seat + 2) % 4] && m.endOwners) {
@@ -2141,7 +2150,8 @@ function triggerPlayJokes(room, seat, tile, opts) {
     }, fastMs(pullaSieteDelay + 2600, 600));
   }
   // Frase del número jugado (2026-12-23): cualquier ficha que no
-  // sea doble anuncia su cabeza nueva, solo si ese número entra
+  // sea doble anuncia su cabeza nueva, y la salida con doble
+  // anuncia su número; solo si ese número entra
   // nuevo a la mesa: si ya lo cantó el jugador anterior o ya estaba
   // de cabeza en la mesa, no se repite («no hay que repetir por Ej:
   // el dulce porque ya lo canto el jugador anterior», y «esto va
@@ -2149,7 +2159,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   // de la jugada para no taparlas (Casino, agachao, mata, pajarito,
   // pulla por el siete, y también una/taladro/bota/pegue si están
   // en pantalla o van a salir con esta jugada).
-  const numero = !isTasajo(room) && !G.isDouble(tile) && opts && opts.newHead !== null && opts.newHead !== undefined
+  const numero = !isTasajo(room) && (!G.isDouble(tile) || opening) && opts && opts.newHead !== null && opts.newHead !== undefined
     && opts.newHead !== m.prevSungNumber && !opts.headAlreadyOnTable;
   if (numero) {
     const unaViene = !isTasajo(room) && m.hands[seat] && m.hands[seat].length === 1 && !(m.unaUsed && m.unaUsed[seat]);
@@ -2160,8 +2170,9 @@ function triggerPlayJokes(room, seat, tile, opts) {
       + (m.pegueSeat !== null && m.pegueSeat !== undefined ? 2600 : 0);
     triggerNumberJoke(room, seat, opts.newHead, numDelay);
   }
-  // Lo cantado en esta jugada manda para la siguiente: si esta no
-  // cantó número (doble, repetido o ya en mesa), la próxima puede
+  // Lo cantado en esta jugada manda para la siguiente (también el
+  // número anunciado al salir con doble): si esta no cantó número
+  // (doble que no sale, repetido o ya en mesa), la próxima puede
   // cantar ese número otra vez.
   m.prevSungNumber = numero ? opts.newHead : null;
   return { casino, dobla, agachao, mata, pajarito, pullaSiete, numero };
@@ -2848,4 +2859,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn };
+module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes };
