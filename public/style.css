@@ -113,7 +113,13 @@ body[data-tapete="blanco"] #board{border-color:#002a8f}
 #chain{position:relative;flex:1;min-height:74px}
 #chain .tile{position:absolute;margin:0}
 .tile.horiz.rev .face{transform:rotate(-90deg)}
-.endBtn{background:gold;color:#123;flex:0 0 auto}
+/* Botones de elección de lado («aquí»): grandes, dorados y siempre
+   dentro del tapete, por encima de la cadena, para tocarlos con el
+   dedo en el móvil en horizontal (Renier, 2026-12-22: no se veían). */
+.endBtn{background:gold;color:#123;flex:0 0 auto;position:absolute;z-index:30;min-width:84px;min-height:64px;padding:12px 16px;font-size:19px;font-weight:900;border:3px solid #fff;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;touch-action:manipulation;animation:endPulse .6s ease-in-out infinite alternate}
+#endL{left:8px;top:50%;transform:translateY(-50%)}
+#endR{right:8px;top:50%;transform:translateY(-50%)}
+@keyframes endPulse{from{filter:brightness(1)}to{filter:brightness(1.18)}}
 /* Fichas como las reales de Renier: blancas nacaradas, bordes suaves, sombra ligera */
 .tile{width:36px;height:68px;background:linear-gradient(150deg,#ffffff 0%,#f8f4ec 55%,#efe8da 100%);color:#123;border-radius:8px;border:1px solid #d8d0bf;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:0 0 auto;box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07);position:relative;padding:0}
 body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(--tileSombra),inset 0 1px 0 #fff,inset 0 -2px 3px rgba(0,0,0,.1)}
@@ -332,8 +338,8 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 #chain .qTile{width:var(--qT,34px);height:var(--qL,64px)}
 #chain .qTile.horiz{width:var(--qL,64px);height:var(--qT,34px)}
 #chain .qTile .face{width:calc(var(--qT,34px) - 4px);height:calc(var(--qT,34px) - 4px)}
-.endBtn.endN{position:absolute;left:50%;top:4px;transform:translateX(-50%);z-index:15}
-.endBtn.endS{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);z-index:15}
+.endBtn.endN{left:50%;top:6px;transform:translateX(-50%)}
+.endBtn.endS{left:50%;bottom:6px;top:auto;transform:translateX(-50%)}
 /* Pullas en la celebración de victoria: monedas cayendo una sola vez */
 .pullaRain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .pullaRain img{position:absolute;top:-64px;width:52px;height:52px;border-radius:50%;animation:pullaFall 2.6s ease-in both}

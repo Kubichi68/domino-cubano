@@ -23,6 +23,12 @@ let pulla = null; // cartera que manda el servidor
 let pullaAutoShown = false;
 const RACK_NAMES = { madera: 'Soporte de madera', zinc: 'Soporte de zinc', plata: 'Soporte de plata', oro: 'Soporte de oro', marmol: 'Mármol nacarado con laurel' };
 let ws, state = null, myId = null, handOrder = [], flipped = {}, selectedTile = null, rotateMode = false, audioCtx = null;
+// Elección de lado pendiente (ficha que casa por las dos cabezas):
+// se guarda para que ningún render la borre. Antes renderHand()
+// escondía los botones «aquí» en cada estado nuevo (una broma, un
+// letrero) y Renier se quedaba con la ficha marcada, sin botones
+// que tocar y el reloj corriendo hasta 0 (2026-12-22).
+let pendingSide = null; // { tileId, ends: ['L','R'] }
 
 // --- DOMINO-ANDROID-APP: servidor fijo y puentes nativos (app Android) ---
 const SERVIDOR = 'domino-cubano-lhuq.onrender.com';
@@ -35,7 +41,7 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-const CLIENT_BUILD = '2026-12-22-7';
+const CLIENT_BUILD = '2026-12-22-8';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -893,6 +899,13 @@ setInterval(() => {
     const secs = Math.max(0, Math.ceil((state.match.timerEnds - Date.now()) / 1000));
     const ti = $('turnInfo');
     ti.textContent = ti.textContent.replace(/ · ⏱ \d+ s$/, '') + ' · ⏱ ' + secs + ' s';
+    // Red de seguridad: reloj a 0 con la elección de lado pendiente ->
+    // la ficha elegida entra sola por la primera cabeza válida y la
+    // partida sigue (el servidor también destraba por su vigilante).
+    if (secs === 0 && pendingSide) {
+      const mine = me();
+      if (mine && state.match.turn === mine.seat) playSelected(pendingSide.ends[0]);
+    }
   }
   if (state && state.phase === 'picking' && state.match && state.match.pick) {
     $('turnInfo').textContent = pickTurnText(state.match, me());
@@ -1015,6 +1028,19 @@ function renderTable() {
             ? (m.forcedTile ? ' Se cantó tu doble: sales por las 4 cabezas.' : ' Sales libre: busca múltiplo de 5 (9/6 suma 15).')
             : m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
       : 'Turno de ' + seatName(m.turn) + (state.settings.mode === 'quincena' && !m.chain.length && m.forcedTile ? ' (se cantó su doble)' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : ''));
+  // Elección de lado pendiente: los botones «aquí» vuelven a verse tras
+  // cualquier estado nuevo; si ya no es mi turno o la ficha salió de mi
+  // mano, la elección se cancela limpia.
+  if (pendingSide) {
+    const stillMine = myTurn && m.yourHand && m.yourHand.some((t) => t[0] + '-' + t[1] === pendingSide.tileId);
+    if (stillMine) {
+      selectedTile = pendingSide.tileId;
+      showSideButtons();
+      $('turnInfo').textContent = state.settings.mode === 'quincena'
+        ? 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.'
+        : 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
+    } else { pendingSide = null; selectedTile = null; hideSideButtons(); }
+  }
   renderAbandon(m);
   // Carga Tasajo: si ya gané mi puesto y quedé libre, la barra lo
   // recuerda y deja salir a jugar otra mesa al momento (o seguir
@@ -2110,11 +2136,20 @@ function attachHandDrag(d, id, t) {
   d.addEventListener('pointercancel', (e) => finish(e, true));
 }
 
+function hideSideButtons() {
+  $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
+  $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
+}
+function showSideButtons() {
+  hideSideButtons();
+  if (!pendingSide) return;
+  const map = { L: 'endL', W: 'endL', R: 'endR', E: 'endR', N: 'endN', S: 'endS' };
+  pendingSide.ends.forEach((e) => { const el = $(map[e]); if (el) el.classList.remove('hidden'); });
+}
 function renderHand() {
   const m = state.match; const mine = me();
   const wrap = $('myHand'); wrap.innerHTML = '';
-  $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
-  $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
+  if (pendingSide) showSideButtons(); else hideSideButtons();
   if (!m || !m.yourHand) return;
   if (sortAlways) sortHandOrder();
   // Orden propio (arrastrar para organizar); se respeta entre renders.
@@ -2147,33 +2182,31 @@ function onTileClick(id, t) {
     if (fits.length === 1) playSelected(fits[0]);
     else if (fits.length > 1) {
       // Casa por varias cabezas: elige en la mesa por dónde va.
-      if (fits.includes('W')) $('endL').classList.remove('hidden');
-      if (fits.includes('E')) $('endR').classList.remove('hidden');
-      if (fits.includes('N')) $('endN').classList.remove('hidden');
-      if (fits.includes('S')) $('endS').classList.remove('hidden');
+      pendingSide = { tileId: id, ends: fits };
+      showSideButtons();
       $('turnInfo').textContent = 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.';
-    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; renderHand(); }
+    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
     return;
   }
   if (!m.ends) { playSelected('L'); return; }
   const fitsL = t[0] === m.ends[0] || t[1] === m.ends[0];
   const fitsR = t[0] === m.ends[1] || t[1] === m.ends[1];
   if (fitsL && fitsR) {
-    // La elección de lado se indica en las fichas de la mesa.
-    $('endL').classList.remove('hidden'); $('endR').classList.remove('hidden');
-    layoutChain(); // el ancho de la mesa cambia con los botones de lado
+    // La elección de lado se indica en las fichas de la mesa, con
+    // botones grandes «aquí» a cada cabeza, siempre visibles.
+    pendingSide = { tileId: id, ends: ['L', 'R'] };
+    showSideButtons();
     $('turnInfo').textContent = 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
   } else if (fitsL) playSelected('L');
   else if (fitsR) playSelected('R');
-  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; renderHand(); }
+  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
 }
 function playSelected(end) {
   if (!selectedTile) return;
   send({ type: 'play', tileId: selectedTile, end });
   selectedTile = null;
-  $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
-  $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
-  if (!(state && state.settings.mode === 'quincena')) layoutChain();
+  pendingSide = null;
+  hideSideButtons();
 }
 
 // ---------- Sonidos (WebAudio) ----------
