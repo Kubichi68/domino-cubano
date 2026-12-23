@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-8';
+const BUILD = '2026-12-23-10';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -177,8 +177,10 @@ function attachWallet(player, msg) {
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
   ensureStats(w);
   if (player.name) w.name = player.name;
-  // La foto de perfil se ve en la sala (y en el ranking de la sala
-  // general); en la mesa no va (Renier, 2026-12-23).
+  // La foto de perfil se ve solo en la sala: círculo junto al
+  // nombre y asientos de la sala de espera. En la mesa no va, y en
+  // el ranking tampoco (Renier, 2026-12-23: «la foto no debe estar
+  // en el rankig»): ahí solo nombre y números.
   if (player.avatar !== undefined) w.avatar = validAvatar(player.avatar);
   return w;
 }
@@ -216,7 +218,7 @@ function rankingTable(forPid) {
     .sort((a, b) => b.st.won - a.st.won || b.st.pollonas - a.st.pollonas || b.st.zapatos - a.st.zapatos || b.st.culillos - a.st.culillos || a.st.lost - b.st.lost || a.w.name.localeCompare(b.w.name));
   const pos = forPid ? all.findIndex((x) => x.w.pid === forPid) + 1 : 0;
   return {
-    top: all.slice(0, 20).map((x) => ({ name: x.w.name, avatar: validAvatar(x.w.avatar), won: x.st.won, lost: x.st.lost, pollonas: x.st.pollonas, zapatos: x.st.zapatos, culillos: x.st.culillos })),
+    top: all.slice(0, 20).map((x) => ({ name: x.w.name, won: x.st.won, lost: x.st.lost, pollonas: x.st.pollonas, zapatos: x.st.zapatos, culillos: x.st.culillos })),
     yourPos: pos || null, total: all.length,
   };
 }
