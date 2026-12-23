@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-4';
+const BUILD = '2026-12-23-5';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
