@@ -15,7 +15,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-22-7';
+const BUILD = '2026-12-22-8';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -1611,7 +1611,15 @@ function forceTurn(room) {
   for (const mv of playableMoves(room, seat)) {
     try { if (playTile(room, seat, mv.idx, mv.end, true)) return true; } catch (e) { console.error('forceTurn:', e); }
   }
-  return autoPass(room, seat);
+  if (autoPass(room, seat)) return true;
+  // Red de seguridad final (Renier, 2026-12-22: mesa parada con el
+  // reloj a 0): si había jugadas pero ninguna entró, el turno avanza
+  // igual. Una mesa que sigue vale más que una mesa congelada.
+  console.error('forceTurn: ninguna jugada entró; avanza el turno', room.code, seat);
+  m.turn = (seat + 1) % matchCount(room);
+  pushState(room);
+  scheduleTurn(room);
+  return true;
 }
 
 // Pase colgado (su reloj se perdió): avanzar el turno como haría el
@@ -1653,6 +1661,15 @@ function watchSignature(room) {
 function watchdogRoom(room, now) {
   const m = room.match;
   if (!m || room.phase === 'lobby' || room.phase === 'matchEnd') { if (m) { m.watchSig = null; m.watchSince = null; } return; }
+  // Reloj vencido (Exprés/Quincena/Tasajo): se destraba en cuanto vence
+  // de sobra, sin esperar a que el estado lleve BOT_STUCK_MS sin cambiar.
+  // Antes, si la firma cambiaba (letreros, bromas) el vigilante podía
+  // tardar y Renier veía el reloj a 0 con la mesa parada (2026-12-22),
+  // p. ej. con la elección de lado pendiente en su turno.
+  if (room.phase === 'playing' && m.passingSeat === null && m.timerEnds && now > m.timerEnds + 1000) {
+    m.watchSig = null; m.watchSince = now;
+    return forceTurn(room);
+  }
   const sig = watchSignature(room);
   if (sig !== m.watchSig) { m.watchSig = sig; m.watchSince = now; return; }
   const stuckFor = now - (m.watchSince || now);
@@ -1769,10 +1786,10 @@ function scheduleTurn(room, keepDeadline = false) {
   if (isQuincena(room)) {
     m.timerEnds = Date.now() + 60000;
     m.timerSeat = m.turn;
-    m.timer = setTimeout(() => { autoMove(room); }, 60000);
+    const qSeat = m.turn; m.timer = setTimeout(() => { if (room.phase === 'playing' && m.turn === qSeat && m.passingSeat === null) autoMove(room); }, 60000);
   } else if (room.settings.pace === 'expres') {
     m.timerEnds = Date.now() + 30000;
-    m.timer = setTimeout(() => { autoMove(room); }, 30000);
+    const eSeat = m.turn; m.timer = setTimeout(() => { if (room.phase === 'playing' && m.turn === eSeat && m.passingSeat === null) autoMove(room); }, 30000);
   } else m.timerEnds = null;
   if (p.bot) m.botTimer = setTimeout(() => { try { botTurn(room); } catch (e) { console.error('botTurn:', e); forceTurn(room); } }, fastMs(900 + Math.random() * 700, 30));
   else {
