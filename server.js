@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-23-10';
+const BUILD = '2026-12-24-3';
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -139,7 +139,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -152,6 +152,42 @@ function sanitizeStats(raw) {
   return { won: num(st.won), lost: num(st.lost), pollonas: num(st.pollonas), zapatos: num(st.zapatos), culillos: num(st.culillos) };
 }
 function ensureStats(w) { w.stats = sanitizeStats(w.stats); return w.stats; }
+// Cara a cara (Renier, 2026-12-24: «A las estadísticas se puede
+// agregar las partidas a favor y en contra contra otros
+// jugadores», y «Añadiendo pollonas y zapatos dados y recibidos,
+// con + y - para diferenciarlos»): por cada rival humano, partidos
+// ganados y perdidos contra él, y pollonas/zapatos dados (+, los
+// que tú o tu pareja le diste ganándole) y recibidos (−, los que
+// él te dio ganándote). La llave es el pid del rival (el mismo de
+// su cartera), así que si cambia de nombre no se duplica la fila:
+// se le actualiza el nombre visible. Vive en la misma cartera que
+// el ranking, con copia en el aparato, y sin fotos: solo nombre y
+// números. Las copias viejas sin pollonas/zapatos valen igual:
+// esos campos empiezan a cero.
+function sanitizeVersus(raw) {
+  const num = (v) => Math.min(1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [pidRaw, row] of Object.entries(raw)) {
+    const pid = sanitizePid(pidRaw);
+    if (!pid || !row || typeof row !== 'object') continue;
+    const won = num(row.won); const lost = num(row.lost);
+    const pollonasGiven = num(row.pollonasGiven); const pollonasReceived = num(row.pollonasReceived);
+    const zapatosGiven = num(row.zapatosGiven); const zapatosReceived = num(row.zapatosReceived);
+    if (!won && !lost && !pollonasGiven && !pollonasReceived && !zapatosGiven && !zapatosReceived) continue;
+    const name = String(row.name || 'Jugador').trim().slice(0, 20) || 'Jugador';
+    out[pid] = { name, won, lost, pollonasGiven, pollonasReceived, zapatosGiven, zapatosReceived };
+    if (Object.keys(out).length >= 200) break;
+  }
+  return out;
+}
+function ensureVersus(w) { w.versus = sanitizeVersus(w.versus); return w.versus; }
+function versusTable(w) {
+  return Object.values(ensureVersus(w))
+    .sort((a, b) => (b.won + b.lost) - (a.won + a.lost) || b.won - a.won || a.name.localeCompare(b.name))
+    .slice(0, 50)
+    .map((r) => ({ name: r.name, won: r.won, lost: r.lost, pollonasGiven: r.pollonasGiven, pollonasReceived: r.pollonasReceived, zapatosGiven: r.zapatosGiven, zapatosReceived: r.zapatosReceived }));
+}
 function adoptBackup(pid, name, backup) {
   const w = newWallet(pid, name);
   if (!backup || typeof backup !== 'object') return w;
@@ -165,6 +201,7 @@ function adoptBackup(pid, name, backup) {
   w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
   w.wins = num(backup.wins, 1000000);
   w.stats = sanitizeStats(backup.stats);
+  w.versus = sanitizeVersus(backup.versus);
   w.avatar = validAvatar(backup.avatar);
   return w;
 }
@@ -175,8 +212,15 @@ function attachWallet(player, msg) {
   if (!pid) return null;
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
-  ensureStats(w);
-  if (player.name) w.name = player.name;
+  ensureStats(w); ensureVersus(w);
+  if (player.name) {
+    w.name = player.name;
+    // Si este jugador cambió de nombre, el cara a cara de los demás
+    // le actualiza el nombre visible sin duplicar su fila.
+    for (const otra of wallets.values()) {
+      if (otra !== w && otra.versus && otra.versus[pid]) otra.versus[pid].name = player.name;
+    }
+  }
   // La foto de perfil se ve solo en la sala: círculo junto al
   // nombre y asientos de la sala de espera. En la mesa no va, y en
   // el ranking tampoco (Renier, 2026-12-23: «la foto no debe estar
@@ -227,6 +271,7 @@ function pullaPayload(w) {
   const table = pullaTable(w.pid);
   const ranking = rankingTable(w.pid);
   const stats = ensureStats(w);
+  const versus = versusTable(w);
   return {
     type: 'pulla', build: BUILD, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
     streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
@@ -234,8 +279,8 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    stats: { ...stats }, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, avatar: validAvatar(w.avatar) },
+    stats: { ...stats }, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -300,13 +345,21 @@ function recordMatchStats(room, marks) {
   const pollona = !!(marks.pollonaSides && marks.pollonaSides.length);
   const zapato = !!(marks.zapatoSides && marks.zapatoSides.length);
   const culillo = !!marks.culillo;
+  // Humanos por bando, para el ranking y para el cara a cara.
+  const humans = {}; // side -> [{ p, w }]
   for (const [side, seats] of Object.entries(sides)) {
-    const wonSide = String(side) === String(marks.winnerSide);
+    humans[side] = [];
     for (const seat of seats) {
       const p = playerAtSeat(room, seat);
-      if (!p || p.bot) continue; // las máquinas fuera del ranking
+      if (!p || p.bot) continue; // las máquinas fuera
       const w = walletOf(p);
-      if (!w) continue;
+      if (w) humans[side].push({ p, w });
+    }
+  }
+  const winnerSide = String(marks.winnerSide);
+  for (const [side, list] of Object.entries(humans)) {
+    const wonSide = String(side) === winnerSide;
+    for (const { p, w } of list) {
       const st = ensureStats(w);
       if (wonSide) {
         st.won += 1;
@@ -314,6 +367,40 @@ function recordMatchStats(room, marks) {
         if (zapato) st.zapatos += 1;
         if (culillo) st.culillos += 1;
       } else st.lost += 1;
+      // Cara a cara: contra cada rival humano del bando contrario.
+      // En Sólo pa' sólo el ganador suma a favor contra cada
+      // perdedor y cada perdedor en contra solo contra el ganador
+      // (entre perdedores no hubo vencedor). En parejas, contra los
+      // dos rivales. Las máquinas nunca entran.
+      // Pollonas y zapatos dados (+) y recibidos (−): pollonaSides y
+      // zapatoSides llevan los bandos víctimas (quedaron a cero /
+      // sumaron en una sola mano). El ganador solo suma «dada»
+      // contra el rival cuyo bando fue la víctima, y el perdedor
+      // solo suma «recibida» si su bando fue la víctima; así el
+      // espejo cuadra también en Sólo pa' sólo, donde puede haber
+      // perdedores con puntos a los que no se les dio pollona.
+      const versus = ensureVersus(w);
+      const rivalSides = wonSide
+        ? Object.keys(humans).filter((s2) => String(s2) !== winnerSide)
+        : [winnerSide];
+      const pollonaVictims = new Set((marks.pollonaSides || []).map(String));
+      const zapatoVictims = new Set((marks.zapatoSides || []).map(String));
+      for (const rs of rivalSides) {
+        for (const rival of humans[rs] || []) {
+          if (!rival.p.pid || rival.p.pid === p.pid) continue;
+          const row = versus[rival.p.pid] || (versus[rival.p.pid] = { name: rival.p.name || 'Jugador', won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0 });
+          row.name = rival.p.name || row.name;
+          if (wonSide) {
+            row.won += 1;
+            if (pollonaVictims.has(String(rs))) row.pollonasGiven += 1;
+            if (zapatoVictims.has(String(rs))) row.zapatosGiven += 1;
+          } else {
+            row.lost += 1;
+            if (pollonaVictims.has(String(side))) row.pollonasReceived += 1;
+            if (zapatoVictims.has(String(side))) row.zapatosReceived += 1;
+          }
+        }
+      }
       w.updatedAt = pullaNow();
     }
   }
@@ -572,7 +659,7 @@ function publicState(room, forPlayer) {
     return {
       id: p.id, name: p.name, bot: !!p.bot, seat: p.seat, connected: !!p.connected,
       spectator: p.seat === null || p.seat === undefined,
-      tileCount: m && p.seat !== null && p.seat !== undefined ? m.hands[p.seat].length : null,
+      tileCount: m && p.seat !== null && p.seat !== undefined && Array.isArray(m.hands[p.seat]) ? m.hands[p.seat].length : null,
       isHost: p.id === room.hostId,
       // La Pulla: el soporte de cada quien se ve en la mesa y su
       // rango sale junto a su nombre.
@@ -709,7 +796,7 @@ function publicState(room, forPlayer) {
         boneyard: m.sleeping ? m.sleeping.length : 0,
         names: m.seatNames || [],
       } : null,
-      yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? m.hands[forPlayer.seat] : null,
+      yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.hands[forPlayer.seat] || null) : null,
       revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida' ? m.hands : null,
     };
   }
@@ -1063,7 +1150,7 @@ function queuePicks(room, seat, indices) {
   const m = room.match;
   if (!m || room.phase !== 'picking') return false;
   if (Date.now() < (m.pickAnimUntil || 0)) return false; // dando agua: aún no se elige
-  if (!Number.isInteger(seat) || seat < 0 || seat >= seatCountFor(room.settings.mode)) return false;
+  if (!Number.isInteger(seat) || seat < 0 || seat >= matchCount(room)) return false;
   const p = playerAtSeat(room, seat);
   if (!p || p.bot) return false;
   if (!Array.isArray(indices)) return false;
@@ -1588,6 +1675,7 @@ function doSwap(room, seat) {
 // Jugadas que el jugador en turno puede hacer de verdad (con salida obligada).
 function playableMoves(room, seat) {
   const m = room.match;
+  if (!m || !Array.isArray(m.hands[seat])) return [];
   const moves = isQuincena(room) ? qLegalMoves(m.hands[seat], m.qBoard) : G.legalMoves(m.hands[seat], m.ends);
   return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
@@ -1710,18 +1798,95 @@ function watchdogRoom(room, now) {
     m.watchSig = null; m.watchSince = now;
     return forceTurn(room);
   }
-  const sig = watchSignature(room);
-  if (sig !== m.watchSig) { m.watchSig = sig; m.watchSince = now; return; }
-  const stuckFor = now - (m.watchSince || now);
-  if (stuckFor < BOT_STUCK_MS) return;
-  // Transición de fase vencida de sobra (conteo, salida del Tasajo…).
+  // Estados imposibles y plazos absolutos (Renier, 2026-12-24:
+  // «Se volvió a bloquear» en plena jugada contra bots). La firma
+  // puede cambiar por letreros y bromas y reiniciar la cuenta; estos
+  // plazos no dependen de la firma. Al humano en Clásica no se le
+  // juega el turno: solo se resuelve lo que no tiene jugada posible.
+  if (m.watchPhase !== room.phase) { m.watchPhase = room.phase; m.watchPhaseSince = now; }
+  const phaseFor = now - (m.watchPhaseSince || now);
   if (m.transitionFn && now > (m.transitionAt || 0) + BOT_STUCK_MS) {
     const fn = m.transitionFn;
     clearTransition(m);
     m.watchSig = null; m.watchSince = now;
     fn();
-    return;
+    return true;
   }
+  if (room.phase === 'playing' && !isTasajo(room) && !isQuincena(room)) {
+    const n = matchCount(room);
+    if (!Number.isInteger(m.turn) || m.turn < 0 || m.turn >= n || !Array.isArray(m.hands[m.turn])) {
+      m.turn = 0; m.passingSeat = null;
+      pushState(room); scheduleTurn(room);
+      return true;
+    }
+    // Salida obligada que ya no está en la mano del que sale (p. ej.
+    // salió en un cambio de dobles): sin esto nadie puede jugar.
+    if (m.forcedTile && (!m.chain || !m.chain.length)
+        && !(m.hands[m.leader] || []).some((t) => G.tileId(t) === m.forcedTile)) {
+      const lead = G.firstLeader(m.hands);
+      if (lead) {
+        m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile); m.turn = lead.seat; m.passingSeat = null;
+        pushState(room); scheduleTurn(room);
+        return true;
+      }
+      m.forcedTile = null;
+    } else if (m.forcedTile && m.chain && m.chain.length) {
+      m.forcedTile = null; // la salida ya se jugó: no obliga a nadie
+      pushState(room);
+    }
+    // Mano vacía o mesa trancada sin cerrar la data: se cierra.
+    if (m.chain && m.chain.length && m.passingSeat === null) {
+      const emptySeat = m.hands.findIndex((h) => Array.isArray(h) && h.length === 0);
+      if (emptySeat >= 0) return endHand(room, { dominoSeat: emptySeat, capicua: false });
+      if (G.isBlocked(m.hands, m.ends)) return endHand(room, { blocked: true });
+    }
+    // Turno sin ficha que case y sin pase en curso: pase directo,
+    // sea humano o máquina (en Clásica también: no hay jugada).
+    if (m.passingSeat === null && !playableMoves(room, m.turn).length) {
+      return autoPass(room, m.turn);
+    }
+  }
+  if (room.phase === 'playing' && m.passingSeat !== null
+      && m.passSince && now - m.passSince > Math.max(6000, BOT_STUCK_MS * 2)) {
+    return forceAdvancePass(room); // pase colgado de sobra
+  }
+  if (room.phase === 'playing' && m.passingSeat === null && m.turnSince
+      && m.turnSeatWatch === m.turn && now - m.turnSince > BOT_STUCK_MS * 2 + 1000) {
+    const p = playerAtSeat(room, m.turn);
+    if (!p || p.bot) return forceTurn(room); // máquina parada, firme la firma o no
+  }
+  if (room.phase === 'handEnd' && phaseFor > Math.max(12000, BOT_STUCK_MS * 3)) {
+    if (m.transitionFn) {
+      const fn = m.transitionFn; clearTransition(m); fn(); return true;
+    }
+    startPicking(room, m.pendingLeader !== null && m.pendingLeader !== undefined ? m.pendingLeader : m.leader);
+    return true;
+  }
+  if (room.phase === 'saleTu' && m.saleTu && phaseFor > 20000) {
+    resolveSaleTu(room, m.saleTu.chooserSeat);
+    return true;
+  }
+  if (room.phase === 'picking' && phaseFor > 15000) {
+    // Elección parada de sobra: a la máquina se le completa y al
+    // humano sin reloj vivo también (su reloj normal es 20 s + 4 s
+    // por ficha; esto solo salta si ese reloj se perdió).
+    let actedPick = false;
+    const target = handTarget(room);
+    for (let seat = 0; seat < matchCount(room); seat++) {
+      if (!m.hands[seat] || m.hands[seat].length >= target) continue;
+      const p = playerAtSeat(room, seat);
+      if (!p || p.bot) { botPick(room, seat); actedPick = true; }
+      else if ((!m.pickTimers || !m.pickTimers[seat])
+        && (!m.pickAutoAtBySeat || !m.pickAutoAtBySeat[seat] || now > m.pickAutoAtBySeat[seat] + BOT_STUCK_MS)) {
+        autoPick(room, seat); actedPick = true;
+      }
+    }
+    if (actedPick) { m.watchSig = null; m.watchSince = now; return true; }
+  }
+  const sig = watchSignature(room);
+  if (sig !== m.watchSig) { m.watchSig = sig; m.watchSince = now; return; }
+  const stuckFor = now - (m.watchSince || now);
+  if (stuckFor < BOT_STUCK_MS) return;
   let acted = false;
   if (room.phase === 'playing') {
     if (m.passingSeat !== null) acted = forceAdvancePass(room);
@@ -1786,6 +1951,7 @@ function scheduleTurn(room, keepDeadline = false) {
   if (m.passingSeat !== null) return;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   m.thinkJokeSeat = null;
+  m.turnSince = Date.now(); m.turnSeatWatch = m.turn;
   const p = playerAtSeat(room, m.turn);
   if (!p) { pushState(room); return; } // asiento vacío: el vigilante juega por él
   if (isTasajo(room)) {
@@ -1926,6 +2092,7 @@ function autoPass(room, seat) {
   if (!m || room.phase !== 'playing' || m.turn !== seat || m.passingSeat !== null) return false;
   if (playableMoves(room, seat).length > 0) return false;
   m.passingSeat = seat;
+  m.passSince = Date.now();
   m.prevSungNumber = null; // quien se pasa no cantó número: el siguiente puede cantarlo
   if (m.lastPassAction) m.lastPassAction[seat] = true; // para cazar al agachao
   m.passCounts[seat]++; m.handPasses++;
@@ -2728,11 +2895,47 @@ function endMatch(room, forced) {
 }
 
 // ---------- WebSocket ----------
+// Latido (Renier, 2026-12-24: mesa bloqueada en plena jugada): en el
+// móvil un socket puede morir en silencio (cambio de red, app
+// minimizada) y nadie se entera: el cliente toca y no pasa nada, y
+// en Clásica el turno humano espera para siempre. El servidor manda
+// un ping cada 10 s; si un socket no responde en 30 s se cierra y
+// el cliente reconecta y se reincorpora a su asiento.
+const HEARTBEAT_MS = Number(process.env.DOMINO_HEARTBEAT_MS) > 0 ? Number(process.env.DOMINO_HEARTBEAT_MS) : 10000;
+setInterval(() => {
+  const now = Date.now();
+  for (const client of wss.clients) {
+    if (client.readyState !== 1) continue;
+    if (client.lastSeen && now - client.lastSeen > HEARTBEAT_MS * 3) {
+      try { client.terminate(); } catch (e) { /* ya cerrado */ }
+      continue;
+    }
+    try { client.ping(); } catch (e) { /* el cierre lo resuelve */ }
+    try { client.send(JSON.stringify({ type: 'ping', build: BUILD, at: now })); } catch (e) { /* idem */ }
+  }
+}, HEARTBEAT_MS).unref();
+// Una excepción suelta en un reloj o mensaje no debe tumbar el
+// servidor ni perder todas las salas: se anota y la mesa sigue; el
+// vigilante destraba la sala que haya quedado a medias.
+if (require.main === module) {
+  process.on('uncaughtException', (e) => { console.error('excepción no capturada (la mesa sigue):', e); });
+  process.on('unhandledRejection', (e) => { console.error('promesa rechazada (la mesa sigue):', e); });
+}
+
 wss.on('connection', (ws) => {
   let me = null; let room = null;
+  ws.lastSeen = Date.now();
+  ws.on('pong', () => { ws.lastSeen = Date.now(); });
   ws.on('message', (raw) => {
+   try {
+    ws.lastSeen = Date.now();
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (msg.type === 'pong') return;
+    // Socket viejo ya sustituido por una reconexión: sus mensajes
+    // no mandan (el cierre tardío del socket anterior dejaba al
+    // nuevo sin recibir estados y la mesa se congelaba).
+    if (me && me.ws && me.ws !== ws && msg.type !== 'join' && msg.type !== 'create' && msg.type !== 'hello') return;
     if (msg.type === 'hello') {
       // Sala general: sin entrar en ninguna sala, el jugador pide su
       // cartera y el ranking de la mesa para verlos en la pantalla
@@ -2757,7 +2960,9 @@ wss.on('connection', (ws) => {
       if (!room) { ws.send(JSON.stringify({ type: 'error', message: 'Esa sala no existe. Revisa el código.' })); return; }
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
       if (existing) {
+        const oldWs = existing.ws;
         me = existing; me.ws = ws; me.connected = true;
+        if (oldWs && oldWs !== ws) { try { oldWs.close(); } catch (e) { /* ya cerrado */ } }
         if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
         if (!me.pid) attachWallet(me, msg);
         else { const w = walletOf(me); if (w) { ensureStats(w); if (msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar); } }
@@ -2832,7 +3037,7 @@ wss.on('connection', (ws) => {
       case 'play': {
         if (me.seat === null || me.seat === undefined) break;
         const m = room.match;
-        const idx = m ? m.hands[me.seat].findIndex((t) => G.tileId(t) === msg.tileId) : -1;
+        const idx = m && Array.isArray(m.hands[me.seat]) ? m.hands[me.seat].findIndex((t) => G.tileId(t) === msg.tileId) : -1;
         if (idx >= 0) playTile(room, me.seat, idx, msg.end);
         break;
       }
@@ -2947,8 +3152,12 @@ wss.on('connection', (ws) => {
         break;
       }
     }
+   } catch (e) { console.error('mensaje:', e); }
   });
   ws.on('close', () => {
+    // Cierre tardío de un socket ya sustituido: no tocar al jugador,
+    // que ya volvió por el socket nuevo.
+    if (me && me.ws && me.ws !== ws) return;
     if (!me || !room) return;
     me.connected = false; me.ws = null;
     // Quien ya ganó su puesto en Carga Tasajo está fuera de la
@@ -2984,4 +3193,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, attachWallet, wallets };
+module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets };
