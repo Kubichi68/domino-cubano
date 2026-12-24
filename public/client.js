@@ -79,7 +79,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-23-10';
+const CLIENT_BUILD = '2026-12-24-3';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -112,15 +112,26 @@ let wantRejoin = !!localStorage.getItem('dominoRoom');
 // la app saltaba el aviso del navegador por una sala vieja). El aviso
 // solo sale, dentro de la app, si el código se escribió a mano.
 let intentoJoin = null;
+let lastMsgAt = Date.now();
+let reconnectTimer = null;
+function scheduleReconnect(ms) {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, ms);
+}
 function connect() {
   // En la app (Capacitor/file/localhost) no hay host web: se conecta al
   // servidor público de Render. En la web se usa el host actual, como siempre.
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return; // ya hay socket vivo
   const url = HOST_LOCAL ? 'wss://' + SERVIDOR : (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host;
-  if (navigator.onLine === false) { $('conn').textContent = 'sin conexión: la mesa necesita internet'; setTimeout(connect, 3000); return; }
+  if (navigator.onLine === false) { $('conn').textContent = 'sin conexión: la mesa necesita internet'; scheduleReconnect(3000); return; }
   $('conn').textContent = 'conectando…';
-  const despertar = setTimeout(() => { if (!ws || ws.readyState !== 1) $('conn').textContent = 'despertando la mesa… (el servidor tarda un poco la primera vez)'; }, 4000);
-  ws = new WebSocket(url);
-  ws.onopen = () => {
+  const sock = new WebSocket(url);
+  ws = sock;
+  lastMsgAt = Date.now();
+  const despertar = setTimeout(() => { if (ws === sock && sock.readyState !== 1) $('conn').textContent = 'despertando la mesa… (el servidor tarda un poco la primera vez)'; }, 4000);
+  sock.onopen = () => {
+    if (ws !== sock) return;
+    lastMsgAt = Date.now();
     clearTimeout(despertar); $('conn').textContent = 'conectado';
     const sala = new URLSearchParams(location.search).get('sala');
     if (sala) $('code').value = sala.toUpperCase();
@@ -135,9 +146,18 @@ function connect() {
       send({ type: 'join', code: guardada, name: nombre, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar });
     } else sendHello();
   };
-  ws.onclose = () => { intentoJoin = null; clearTimeout(despertar); $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…'; setTimeout(connect, 1500); };
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
+  sock.onclose = () => {
+    if (ws !== sock) return; // cierre de un socket ya sustituido: no reconectar otra vez
+    ws = null;
+    intentoJoin = null; clearTimeout(despertar);
+    $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…';
+    scheduleReconnect(1500);
+  };
+  sock.onmessage = (ev) => {
+    if (ws !== sock) return;
+    lastMsgAt = Date.now();
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
     // Versión vieja en esta pestaña/app: recarga sola una vez, también
     // en la sala general (antes solo al recibir el estado en una sala,
     // y un client.js viejo de caché se quedaba en la pantalla inicial).
@@ -146,6 +166,8 @@ function connect() {
       location.reload();
       return;
     }
+    // Latido del servidor: responder y dar la conexión por viva.
+    if (msg.type === 'ping') { send({ type: 'pong' }); return; }
     if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); }
     if (msg.type === 'state') {
       state = msg; render(); updateMusic();
@@ -178,6 +200,17 @@ function connect() {
     if (msg.type === 'pullaReward') pullaToast('+' + msg.amount + ' pullas · ' + msg.reason);
   };
 }
+// Latido (Renier, 2026-12-24: «Se volvió a bloquear» en plena
+// jugada): si el servidor no manda nada en 25 s (su ping va cada
+// 10 s), el socket murió en silencio: se cierra y se reconecta,
+// volviendo al mismo asiento y a la misma mano.
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  if (Date.now() - lastMsgAt > 25000) {
+    $('conn').textContent = 'reconectando…';
+    try { ws.close(); } catch (e) { ws = null; scheduleReconnect(500); }
+  }
+}, 5000);
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 connect();
 
@@ -310,9 +343,30 @@ function renderRanking() {
     ? (pulla.rankingPos ? 'Vas en el puesto ' + pulla.rankingPos + ' de ' + pulla.rankingTotal + '. A seguir sumando, campeón.' : 'Juega un partido de tantos y entras en el ranking.')
     : 'El ranking se llena jugando partidos de tantos.';
 }
+// Tu cara a cara en la sala general (Renier, 2026-12-24): partidos
+// a favor y en contra contra cada rival humano, con pollonas y
+// zapatos dados (+) y recibidos (−) contra ese rival. Solo nombre
+// y números, sin fotos (como el ranking).
+function renderVersus() {
+  const tbl = $('versusTable'); if (!tbl) return;
+  tbl.innerHTML = '';
+  const rows = (pulla && pulla.versus) || [];
+  rows.forEach((row) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
+      '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td>' +
+      '<td>+' + (row.pollonasGiven || 0) + ' / −' + (row.pollonasReceived || 0) + '</td>' +
+      '<td>+' + (row.zapatosGiven || 0) + ' / −' + (row.zapatosReceived || 0) + '</td>';
+    tbl.appendChild(tr);
+  });
+  $('versusHint').textContent = rows.length
+    ? 'Así vas contra tu gente, partido a partido.'
+    : 'Juega un partido de tantos contra tu gente y aquí sale tu cara a cara.';
+}
 function renderPulla() {
   const chip = $('pullaChip');
   renderRanking();
+  renderVersus();
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
