@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-24-3">
+<link rel="stylesheet" href="style.css?v=2026-12-24-4">
 </head>
 <body>
 <header>
@@ -105,6 +105,8 @@
 <section id="table" class="hidden">
   <div id="tableTop">
     <div id="scorebar"></div>
+    <button id="cancelBtn" type="button" class="hidden" title="Pedir cancelar la partida sin que cuente, solo si todos aceptan" style="flex:0 0 auto;margin:6px 0 6px 8px;padding:8px 10px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;white-space:nowrap">🤝 Pedir cancelar</button>
+    <button id="abandonBtn" type="button" class="hidden" title="Abandonar la partida: cuenta como derrota" style="flex:0 0 auto;margin:6px 0 6px 6px;padding:8px 10px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;white-space:nowrap">🚪 Abandonar</button>
     <button id="salaGeneralBtn" type="button" title="Volver a la sala general para jugar otra mesa sin salir de la app">🏠 Sala general</button>
   </div>
   <div id="opponents"></div>
@@ -120,6 +122,8 @@
   </div>
   <div id="turnInfo"></div>
   <div id="abandonInfo" class="hidden" aria-live="polite"></div>
+  <div id="idleInfo" class="hidden" aria-live="polite" style="text-align:center;padding:6px 8px;font-weight:800;color:#7a1f1f;background:#ffe9a8;border:2px solid #d9a514;border-radius:10px;margin:4px 8px"></div>
+  <div id="cancelInfo" class="hidden" aria-live="polite" style="text-align:center;padding:8px;font-weight:700;color:#123;background:#e8eefc;border:2px solid #2471a3;border-radius:10px;margin:4px 8px"></div>
   <div id="tasajoFreeBar" class="hidden"></div>
   <div id="tasajoSackPanel" class="hidden" aria-live="polite">
     <img src="assets/saco-tasajo.png" alt="Saco transparente con fichas del Carga Tasajo">
@@ -214,6 +218,6 @@
 
 <div id="celebration" class="hidden"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-24-3"></script>
+<script src="client.js?v=2026-12-24-4"></script>
 </body>
 </html>

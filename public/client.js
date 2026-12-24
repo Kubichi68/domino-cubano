@@ -66,7 +66,7 @@ let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia)
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
 // Frases del tranque/cierre (Renier, 2026-12-22 y 2026-12-23): al
-// trancarse o cerrarse la data (también en empate) sale una en
+// cerrarse la data (también en empate) sale una en
 // rotación sin repetirse seguidas dentro del partido; el servidor
 // manda seq (conclusionesCount) y letrero y nota del conteo usan
 // esta misma función, así muestran la misma frase en esa data.
@@ -79,7 +79,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-24-3';
+const CLIENT_BUILD = '2026-12-24-4';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -194,6 +194,8 @@ function connect() {
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
     if (msg.type === 'chatNotice') addChat('🛡️ ' + msg.text);
+    if (msg.type === 'matchCancelled') pullaToast('🤝 Partida cancelada de mutuo acuerdo: no cuenta. Todos a la sala.');
+    if (msg.type === 'roomClosed') { exitToHome(); $('homeErr').textContent = (msg.byName || 'El anfitrión') + ' canceló la sala. Puedes crear otra o entrar con un código.'; }
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
     if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
@@ -872,6 +874,7 @@ function renderLobby() {
     $('waitText').textContent = 'Carga Tasajo comienza en ' + secs + ' s… si entra alguien más, se sienta y a jugar';
   }
   const specs = state.players.filter((p) => p.spectator && !p.bot);
+  $('salaGeneralLobbyBtn').textContent = mine && mine.isHost ? '🚪 Cancelar sala y volver a la sala general' : '🏠 Salir de la sala';
   $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
     (mine && mine.isHost ? ' Toca un asiento libre para elegir tu pareja.' : ' El anfitrión empieza la partida.');
@@ -1085,6 +1088,58 @@ function renderAbandon(m) {
   el.textContent = txt;
   el.classList.toggle('hidden', !txt);
 }
+// Inactividad y cancelar de mutuo acuerdo (Renier, 2026-12-24): avisos
+// bajo la mesa, sin tapar la cadena ni la mano, con cuenta atrás.
+function renderIdleCancel(m, mine) {
+  const idleEl = $('idleInfo');
+  if (idleEl) {
+    if (m && m.idle) {
+      const secs = Math.max(0, Math.ceil((m.idle.deadline - Date.now()) / 1000));
+      const thinkTxt = {
+        ajedrez: 'Juega, que esto no es ajedrez',
+        marti: 'No pienses tanto, que el único que pensó fue Martí y lo mataron en Dos Ríos',
+        manana: 'Piensas como si no hubiera un mañana',
+        yaquelin: 'Juega ya, ¿hasta cuándo son los 15 de Yaquelin?',
+        espabila: 'Espabila, que esto es para hoy',
+      }[m.idle.level] || 'Espabila, que esto es para hoy';
+      const isMe = mine && mine.seat === m.idle.seat;
+      idleEl.textContent = '⏳ ¿Sigues ahí, ' + seatName(m.idle.seat) + '? 😂 ' + thinkTxt
+        + (isMe ? ' — mueve en ' + secs + ' s o abandonas la partida' : ' — si no mueve en ' + secs + ' s, abandona la partida');
+      idleEl.classList.remove('hidden');
+    } else idleEl.classList.add('hidden');
+  }
+  const cancelEl = $('cancelInfo');
+  if (cancelEl) {
+    const v = m && m.cancelVote;
+    if (!v) { cancelEl.classList.add('hidden'); cancelEl.dataset.sig = ''; }
+    else {
+      const secs = Math.max(0, Math.ceil((v.expiresAt - Date.now()) / 1000));
+      const sig = v.bySeat + '|' + v.accepts.join(',') + '|' + v.pending.join(',') + '|' + secs;
+      if (cancelEl.dataset.sig !== sig) {
+        cancelEl.dataset.sig = sig;
+        const iVote = mine && v.pending.includes(mine.seat);
+        const iAsked = mine && mine.seat === v.bySeat;
+        cancelEl.innerHTML = '🤝 <b>' + escapeHtml(v.byName) + '</b> pide cancelar la partida sin que cuente. '
+          + 'Aceptaron: ' + v.accepts.map(seatName).join(', ')
+          + (v.pending.length ? ' · Faltan: ' + v.pending.map(seatName).join(', ') : '')
+          + ' · ⏱ ' + secs + ' s'
+          + (iVote ? ' <button id="cancelYesBtn" type="button">Aceptar cancelar</button> <button id="cancelNoBtn" type="button" class="alt">No, seguimos</button>'
+            : iAsked ? ' — esperando a tu gente…' : '');
+        const yes = $('cancelYesBtn'); const no = $('cancelNoBtn');
+        if (yes) yes.onclick = () => send({ type: 'cancelVote', accept: true });
+        if (no) no.onclick = () => send({ type: 'cancelVote', accept: false });
+      }
+      cancelEl.classList.remove('hidden');
+    }
+  }
+  // Botones discretos de la mesa: solo sentado y en partida.
+  const enPartida = state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase)
+    && mine && mine.seat !== null && mine.seat !== undefined && !mine.abandoned
+    && !(m && m.tasajo && m.tasajo.yourPlace);
+  const ab = $('abandonBtn'); const cb = $('cancelBtn');
+  if (ab) ab.classList.toggle('hidden', !enPartida);
+  if (cb) { cb.classList.toggle('hidden', !enPartida); cb.disabled = !!(m && m.cancelVote); }
+}
 // Contador de la elección: refresca el texto cada medio segundo para
 // que se vean bajar los segundos antes de que el sistema coja por ti.
 setInterval(() => {
@@ -1105,6 +1160,7 @@ setInterval(() => {
     $('turnInfo').textContent = pickTurnText(state.match, me());
   }
   if (state && state.match && state.match.abandon && Object.keys(state.match.abandon).length) renderAbandon(state.match);
+  if (state && state.match && (state.match.idle || state.match.cancelVote)) renderIdleCancel(state.match, me());
   if (state && state.phase === 'salida' && state.match && state.match.tasajo && state.match.tasajo.salida && state.match.tasajo.salida.endsAt) {
     const el = $('salidaSecs');
     if (el) el.textContent = Math.max(0, Math.ceil((state.match.tasajo.salida.endsAt - Date.now()) / 1000));
@@ -1183,8 +1239,9 @@ function renderTable() {
     } else {
       const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
       d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
+        (p.abandoned ? ' <span class="pasaBadge">Abandonó</span>' : '') +
         (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
-        (tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
+        (p.abandoned ? 'quedó fuera · los demás siguen' : tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
       if (tasajoStealable) d.querySelectorAll('.back.stealable').forEach((el) => { el.onclick = () => send({ type: 'steal', index: Number(el.dataset.steal) }); });
     }
     opp.appendChild(d);
@@ -1236,6 +1293,7 @@ function renderTable() {
     } else { pendingSide = null; selectedTile = null; hideSideButtons(); }
   }
   renderAbandon(m);
+  renderIdleCancel(m, mine);
   // Carga Tasajo: si ya gané mi puesto y quedé libre, la barra lo
   // recuerda y deja salir a jugar otra mesa al momento (o seguir
   // mirando esta, sin obligación).
@@ -2060,7 +2118,7 @@ function resultHtml(m) {
     let h = '<h3>Carga Tasajo — fin del juego</h3>';
     r.placements.forEach((seat, i) => { h += '<p>' + (i + 1) + '. ' + escapeHtml(seatName(seat)) + ' — ganó</p>'; });
     h += '<p><b>' + escapeHtml(seatName(r.loserSeat)) + '</b> quedó último: cargó el tasajo.</p>';
-    if (r.abandonSeat !== null && r.abandonSeat !== undefined) h += '<p>🚪 ' + escapeHtml(seatName(r.abandonSeat)) + ' abandonó la mesa y no volvió en 20 s: la victoria es de quien siguió sentado.</p>';
+    if (r.abandonSeat !== null && r.abandonSeat !== undefined) h += '<p>🚪 ' + escapeHtml(seatName(r.abandonSeat)) + ' abandonó la mesa: quedó último.</p>';
     return h;
   }
   const r = m.result;
@@ -2075,7 +2133,12 @@ function resultHtml(m) {
       ? '<h3>🏆 ¡Ganaste!</h3>'
       : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
   h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
-  if (r.abandon) h += '<p>🚪 <b>Victoria por abandono:</b> ' + escapeHtml(r.abandon.name) + ' se salió de la mesa y no volvió en 20 s; la victoria es de quien siguió sentado.</p>';
+  if (r.abandon) h += '<p>🚪 <b>Victoria por abandono:</b> ' + escapeHtml(r.abandon.name)
+      + (r.abandon.reason === 'inactividad' ? ' se quedó sin jugar y abandonó la partida'
+        : r.abandon.voluntary ? ' abandonó la partida'
+        : r.abandon.continued ? ' abandonó y los demás siguieron hasta el final'
+        : ' se salió de la mesa y no volvió en 20 s')
+      + '; la victoria es de quien siguió sentado.</p>';
   if (r.pollonaSides.length) h += '<p><img class="henMini" src="assets/gallina-gorda.svg" alt=""> <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
   if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
@@ -2150,14 +2213,34 @@ function exitToHome() {
 // pregunta antes; si el partido ya terminó, se vuelve sin preguntar.
 function goSalaGeneral() {
   const mine = me();
+  // Antes de empezar: si cancela quien creó la sala, los demás reciben
+  // aviso y vuelven a la sala general; si sale otro, libera su asiento.
+  if (state && state.phase === 'lobby' && mine && mine.isHost) {
+    if (!confirm('¿Cancelar esta sala?\n\nTu gente recibirá el aviso y volverá a la sala general.')) return;
+    send({ type: 'cancelRoom' });
+    exitToHome();
+    return;
+  }
   const enPartida = state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase)
-    && mine && mine.seat !== null && mine.seat !== undefined
+    && mine && mine.seat !== null && mine.seat !== undefined && !mine.abandoned
     && !(state.match && state.match.tasajo && state.match.tasajo.yourPlace);
   if (enPartida && !confirm('¿Volver a la sala general?\n\nLa partida sigue: tu asiento se guarda 20 segundos por si vuelves con el código de esta sala. Si no vuelves, la victoria es de quien sigue sentado.')) return;
   exitToHome();
 }
 $('salaGeneralBtn').onclick = goSalaGeneral;
 $('salaGeneralLobbyBtn').onclick = goSalaGeneral;
+$('abandonBtn').onclick = () => {
+  const mode = state && state.settings ? state.settings.mode : '';
+  const consecuencia = mode === 'parejas' ? 'Tu pareja y tú pierden: gana la pareja rival.'
+    : mode === '1v1' ? 'Gana tu rival.'
+    : 'Quedas fuera y los demás siguen; si solo queda uno, ese gana.';
+  if (!confirm('¿Seguro que abandonas? Cuenta como derrota.\n\n' + consecuencia)) return;
+  send({ type: 'abandon' });
+};
+$('cancelBtn').onclick = () => {
+  if (!confirm('¿Pedir cancelar la partida?\n\nSolo se cancela sin que cuente si todos los humanos sentados aceptan. Contra máquinas se cancela al momento.')) return;
+  send({ type: 'cancelRequest' });
+};
 
 // Organizar la mano con el dedo: arrastrar una ficha la mueve (las demás se
 // apartan abriendo el hueco) y al soltar el orden queda fijo; un toque corto
