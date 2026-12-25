@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-25-2';
+const BUILD = '2026-12-25-6';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -45,6 +45,9 @@ const ACTIVE_PHASES = ['picking', 'playing', 'salida', 'handEnd', 'saleTu'];
 const IDLE_WARN_MS = Number(process.env.DOMINO_IDLE_WARN_MS) > 0 ? Number(process.env.DOMINO_IDLE_WARN_MS) : 60000;
 const IDLE_GRACE_MS = Number(process.env.DOMINO_IDLE_GRACE_MS) > 0 ? Number(process.env.DOMINO_IDLE_GRACE_MS) : 30000;
 const CANCEL_VOTE_MS = Number(process.env.DOMINO_CANCEL_VOTE_MS) > 0 ? Number(process.env.DOMINO_CANCEL_VOTE_MS) : 30000;
+// Reto directo a un conectado libre (Renier, 2026-12-25): tiempo
+// para aceptar o rechazar antes de que caduque limpio.
+const CHALLENGE_MS = Number(process.env.DOMINO_CHALLENGE_MS) > 0 ? Number(process.env.DOMINO_CHALLENGE_MS) : 30000;
 // Nombres cubanos de las máquinas (Renier, 2026-12-22): en cada
 // partida se eligen al azar sin repetir en la mesa, para que no sea
 // siempre Jorge el que se sienta.
@@ -84,6 +87,257 @@ function censor(text) {
 
 const rooms = new Map();
 let nextPlayerId = 1;
+
+// ---------- Conectados, retos libres y reto directo ----------
+// Renier (2026-12-25): ver quién está conectado (número y nombres),
+// ver los retos libres esperando jugar y retar directo a un
+// conectado libre. Solo viaja el nombre de jugador y su estado:
+// nunca pid, token, foto ni dato personal. Las salas con código
+// siguen privadas: solo se lista una sala si su anfitrión la
+// publica como reto libre, y se entra por un identificador opaco,
+// sin exponer el código de la sala.
+const presence = new Map(); // identidad interna -> presencia
+const pendingChallenges = new Map();
+let lastPresenceSignature = '';
+function presenceKeyFor(msg, player, ws) {
+  const pid = sanitizePid(msg && msg.pid) || (player && player.pid) || null;
+  if (pid) return 'pid:' + pid;
+  const token = (msg && msg.token) || (player && player.token) || null;
+  if (token) return 'tok:' + String(token).slice(0, 80);
+  if (!ws._presenceKey) ws._presenceKey = 'ws:' + Math.random().toString(36).slice(2, 12);
+  return ws._presenceKey;
+}
+function registerPresence(ws, msg, player, room) {
+  if (!ws) return null;
+  const key = presenceKeyFor(msg || {}, player, ws);
+  let entry = presence.get(key);
+  if (!entry) {
+    entry = { key, id: 'u' + Math.random().toString(36).slice(2, 12), name: '', pid: null, token: null, avatar: null, pullaBackup: null, ws: null, roomCode: null, playerId: null, home: true };
+    presence.set(key, entry);
+  }
+  const rawName = (player && player.name) || (msg && msg.name) || entry.name || '';
+  entry.name = censor(rawName).trim().slice(0, 20);
+  entry.pid = sanitizePid(msg && msg.pid) || (player && player.pid) || entry.pid;
+  entry.token = (msg && msg.token) || (player && player.token) || entry.token;
+  if (msg && msg.avatar !== undefined) entry.avatar = validAvatar(msg.avatar);
+  else if (player && player.avatar !== undefined) entry.avatar = validAvatar(player.avatar);
+  if (msg && msg.pullaBackup) entry.pullaBackup = msg.pullaBackup;
+  entry.ws = ws;
+  ws._presenceKey = key;
+  if (room && player) { entry.roomCode = room.code; entry.playerId = player.id; entry.home = false; }
+  else if (msg && msg.type === 'hello') { entry.roomCode = null; entry.playerId = null; entry.home = true; }
+  return entry;
+}
+function presenceEntryForWs(ws) {
+  return ws && ws._presenceKey ? presence.get(ws._presenceKey) || null : null;
+}
+function clearPresenceRoom(ws) {
+  const entry = presenceEntryForWs(ws);
+  if (entry && entry.ws === ws) { entry.roomCode = null; entry.playerId = null; entry.home = true; }
+  return entry;
+}
+function identityKeyOfPlayer(p) {
+  if (p.pid) return 'pid:' + p.pid;
+  if (p.token) return 'tok:' + String(p.token).slice(0, 80);
+  return 'player:' + p.id;
+}
+function connectedSnapshot() {
+  const byKey = new Map();
+  const busy = new Set();
+  for (const ch of pendingChallenges.values()) { busy.add(ch.fromKey); busy.add(ch.toKey); }
+  for (const entry of presence.values()) {
+    if (!entry.name || !entry.ws || entry.ws.readyState !== 1) continue;
+    byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, status: 'libre', busy: busy.has(entry.key), entry, player: null, room: null });
+  }
+  // Quien está sentado en una sala manda sobre su presencia en la
+  // sala general (otra pestaña, reconexión): no sale «libre» si
+  // está en sala o en partida, y no se le puede retar.
+  for (const room of rooms.values()) {
+    for (const p of room.players.values()) {
+      if (p.bot || !p.connected || !p.ws || p.ws.readyState !== 1 || !p.name) continue;
+      const key = identityKeyOfPlayer(p);
+      const prev = byKey.get(key);
+      const entry = prev ? prev.entry : (presence.get(key) || null);
+      byKey.set(key, {
+        key,
+        id: entry ? entry.id : (p.presenceId || (p.presenceId = 'u' + Math.random().toString(36).slice(2, 12))),
+        name: p.name,
+        status: ACTIVE_PHASES.includes(room.phase) ? 'partida' : 'sala',
+        busy: busy.has(key), entry, player: p, room,
+      });
+    }
+  }
+  const order = { libre: 0, sala: 1, partida: 2 };
+  return [...byKey.values()].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+}
+function openChallengesSnapshot() {
+  const out = [];
+  for (const room of rooms.values()) {
+    if (!room.settings.publicChallenge || room.phase !== 'lobby') continue;
+    const capacity = seatCapacity(room);
+    const seated = seatedPlayers(room);
+    const freeSeats = capacity - seated.length;
+    const seatedHumans = seated.filter((p) => !p.bot && p.connected && p.ws && p.ws.readyState === 1);
+    if (freeSeats <= 0 || !seatedHumans.length) continue;
+    const host = room.players.get(room.hostId);
+    if (!host || host.bot || !host.connected || !host.ws || host.ws.readyState !== 1) continue;
+    const creator = host.name;
+    out.push({
+      id: room.publicId, creator, mode: room.settings.mode,
+      target: room.settings.mode === 'tasajo' ? null : room.settings.target,
+      pace: room.settings.pace, campeones: !!room.settings.campeones,
+      players: room.settings.players, seated: seatedHumans.length,
+      capacity, freeSeats, createdAt: room.createdAt,
+    });
+  }
+  return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+function sendToPresence(entry, obj) {
+  if (entry && entry.ws && entry.ws.readyState === 1) {
+    try { entry.ws.send(JSON.stringify(obj)); } catch (e) { /* socket cerrado */ }
+  }
+}
+function pendingChallengeFor(key) {
+  for (const ch of pendingChallenges.values()) if (ch.fromKey === key || ch.toKey === key) return ch;
+  return null;
+}
+function finishChallenge(ch, notice) {
+  if (!pendingChallenges.has(ch.id)) return;
+  clearTimeout(ch.timer);
+  pendingChallenges.delete(ch.id);
+  const from = presence.get(ch.fromKey);
+  const to = presence.get(ch.toKey);
+  if (notice && notice.from) sendToPresence(from, { type: 'challengeNotice', id: ch.id, text: notice.from });
+  if (notice && notice.to) sendToPresence(to, { type: 'challengeNotice', id: ch.id, text: notice.to });
+  sendToPresence(from, { type: 'challengeDone', id: ch.id });
+  sendToPresence(to, { type: 'challengeDone', id: ch.id });
+}
+function expireInvalidChallenges() {
+  if (!pendingChallenges.size) return;
+  const snap = new Map(connectedSnapshot().map((x) => [x.key, x]));
+  for (const ch of [...pendingChallenges.values()]) {
+    const from = snap.get(ch.fromKey);
+    const to = snap.get(ch.toKey);
+    if (!from || !to || from.status !== 'libre' || to.status !== 'libre') {
+      finishChallenge(ch, {
+        from: 'El reto a ' + ch.toName + ' caducó: ya no está libre.',
+        to: 'El reto de ' + ch.fromName + ' caducó.',
+      });
+    }
+  }
+}
+function broadcastPresence(force) {
+  // Solo la sala general pinta conectados/retos: si nadie está
+  // ahí y no hay reto esperando, no se gasta mesa en calcularlo.
+  const recipients = [...presence.values()].filter((e) => e.home && e.ws && e.ws.readyState === 1);
+  if (!recipients.length && !pendingChallenges.size) return;
+  expireInvalidChallenges();
+  if (!recipients.length) return;
+  const connected = connectedSnapshot();
+  const challenges = openChallengesSnapshot();
+  const signature = JSON.stringify([
+    connected.map((x) => [x.id, x.name, x.status, x.busy]),
+    challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
+  ]);
+  if (!force && signature === lastPresenceSignature) return;
+  lastPresenceSignature = signature;
+  for (const entry of recipients) {
+    const mine = connected.find((x) => x.key === entry.key);
+    const iAmFree = !!(mine && mine.status === 'libre' && entry.name);
+    sendToPresence(entry, {
+      type: 'presence', build: BUILD,
+      connected: connected.map((x) => ({
+        id: x.id, name: x.name, status: x.status, busy: !!x.busy,
+        me: x.key === entry.key,
+        canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
+      })),
+      challenges,
+    });
+  }
+}
+function createDirectChallenge(entry, targetId) {
+  if (!entry || !entry.name) return;
+  expireInvalidChallenges();
+  const snap = connectedSnapshot();
+  const from = snap.find((x) => x.key === entry.key);
+  const target = snap.find((x) => x.id === String(targetId || ''));
+  if (!from || from.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Solo puedes retar desde la sala general, estando libre.' }); return; }
+  if (!target || target.key === entry.key || target.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Ese jugador ya no está libre para retar.' }); broadcastPresence(true); return; }
+  if (pendingChallengeFor(entry.key) || pendingChallengeFor(target.key)) {
+    sendToPresence(entry, { type: 'challengeNotice', text: 'Ya hay un reto esperando respuesta. Espera a que se resuelva.' });
+    return;
+  }
+  const targetEntry = target.entry || presence.get(target.key);
+  if (!targetEntry || !targetEntry.ws || targetEntry.ws.readyState !== 1) {
+    sendToPresence(entry, { type: 'challengeNotice', text: 'Ese jugador ya no está conectado.' });
+    broadcastPresence(true);
+    return;
+  }
+  const ch = {
+    id: 'r' + Math.random().toString(36).slice(2, 12),
+    fromKey: entry.key, toKey: target.key,
+    fromName: entry.name, toName: target.name,
+    expiresAt: Date.now() + CHALLENGE_MS, timer: null,
+  };
+  ch.timer = setTimeout(() => {
+    finishChallenge(ch, {
+      from: ch.toName + ' no respondió al reto.',
+      to: 'El reto de ' + ch.fromName + ' caducó sin respuesta.',
+    });
+    broadcastPresence(true);
+  }, CHALLENGE_MS);
+  if (ch.timer.unref) ch.timer.unref();
+  pendingChallenges.set(ch.id, ch);
+  sendToPresence(entry, { type: 'challengeSent', id: ch.id, toName: ch.toName, expiresAt: ch.expiresAt });
+  sendToPresence(targetEntry, { type: 'challengeInvite', id: ch.id, fromName: ch.fromName, expiresAt: ch.expiresAt });
+  broadcastPresence(true);
+}
+function playerFromPresence(entry, seat) {
+  const player = {
+    id: 'p' + nextPlayerId++, name: entry.name || 'Jugador',
+    token: entry.token || ('t' + Math.random().toString(36).slice(2)),
+    seat, connected: true, ws: entry.ws, bot: false,
+    blocked: new Set(), muted: false, avatar: validAvatar(entry.avatar),
+  };
+  entry.token = player.token;
+  attachWallet(player, { pid: entry.pid, pullaBackup: entry.pullaBackup, avatar: entry.avatar });
+  return player;
+}
+function replyDirectChallenge(entry, challengeId, accept) {
+  const ch = pendingChallenges.get(String(challengeId || ''));
+  if (!ch || !entry || ch.toKey !== entry.key) return;
+  const fromEntry = presence.get(ch.fromKey);
+  if (!accept) {
+    finishChallenge(ch, { from: ch.toName + ' rechazó tu reto.', to: 'Rechazaste el reto de ' + ch.fromName + '.' });
+    broadcastPresence(true);
+    return;
+  }
+  const snap = new Map(connectedSnapshot().map((x) => [x.key, x]));
+  const from = snap.get(ch.fromKey);
+  const to = snap.get(ch.toKey);
+  if (!fromEntry || !from || !to || from.status !== 'libre' || to.status !== 'libre') {
+    finishChallenge(ch, { from: 'El reto caducó: ya no están los dos libres.', to: 'El reto caducó: ya no están los dos libres.' });
+    broadcastPresence(true);
+    return;
+  }
+  clearTimeout(ch.timer);
+  pendingChallenges.delete(ch.id);
+  const challenger = playerFromPresence(fromEntry, 0);
+  const challenged = playerFromPresence(entry, 1);
+  const room = newRoom(challenger);
+  room.settings = { mode: '1v1', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false };
+  room.players.set(challenger.id, challenger);
+  room.players.set(challenged.id, challenged);
+  for (const [e, player] of [[fromEntry, challenger], [entry, challenged]]) {
+    e.roomCode = room.code; e.playerId = player.id; e.home = false;
+    if (e.ws && e.ws._setDominoContext) e.ws._setDominoContext(player, room);
+    send(player, { type: 'joined', code: room.code, token: player.token, id: player.id });
+    sendPulla(player);
+    sendToPresence(e, { type: 'challengeDone', id: ch.id });
+  }
+  sendToPresence(fromEntry, { type: 'challengeNotice', text: ch.toName + ' aceptó tu reto. ¡A la mesa!' });
+  pushState(room);
+}
 
 // ---------- La Pulla: moneda de la casa (Renier, 2026-12-21) ----------
 // Moneda SIN valor monetario: se gana entrando cada día (calendario
@@ -201,7 +455,7 @@ function versusTable(w) {
   return Object.values(ensureVersus(w))
     .sort((a, b) => (b.won + b.lost) - (a.won + a.lost) || b.won - a.won || a.name.localeCompare(b.name))
     .slice(0, 50)
-    .map((r) => ({ name: r.name, won: r.won, lost: r.lost, pollonasGiven: r.pollonasGiven, pollonasReceived: r.pollonasReceived, zapatosGiven: r.zapatosGiven, zapatosReceived: r.zapatosReceived }));
+    .map((r) => ({ name: r.name, played: r.won + r.lost, won: r.won, lost: r.lost, pollonasGiven: r.pollonasGiven, pollonasReceived: r.pollonasReceived, zapatosGiven: r.zapatosGiven, zapatosReceived: r.zapatosReceived }));
 }
 function adoptBackup(pid, name, backup) {
   const w = newWallet(pid, name);
@@ -646,8 +900,8 @@ function tasajoStealVictim(room, seat) {
 
 function newRoom(host) {
   const room = {
-    code: makeCode(), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
-    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2 },
+    code: makeCode(), publicId: 'reto' + Math.random().toString(36).slice(2, 12), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
+    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false },
     players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1,
   };
   rooms.set(room.code, room);
@@ -709,6 +963,10 @@ function deleteRoom(room) {
     clearTimeout(m.salidaTimer); clearAllAbandon(room); clearIdle(room); clearCancelVote(room);
   }
   rooms.delete(room.code);
+  for (const entry of presence.values()) {
+    if (entry.roomCode === room.code) { entry.roomCode = null; entry.playerId = null; entry.home = true; }
+  }
+  broadcastPresence();
 }
 
 function send(p, obj) { if (p && p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(obj)); }
@@ -749,17 +1007,30 @@ function publicState(room, forPlayer) {
     players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
-    // Pase y pensar privados (Renier, 2026-12-25): la broma del pase
-    // solo la ve quien se pasa (a los demás solo les llega el toc
-    // toc) y la de pensar mucho solo quien está pensando. El
-    // servidor ni siquiera manda esos niveles a los demás asientos
-    // (ni a espectadores); si quien se pasa es un robot, ningún
-    // humano ve la frase. «¡Te cogí cagando!» y la del enemigo
-    // siguen para la mesa, como estaban aprobadas, y el aviso de
-    // inactividad «¿Sigues ahí?» no se toca.
+    // Pase privado y pensar para los demás (Renier, 2026-12-25): la
+    // broma del pase solo la ve quien se pasa (a los demás solo les
+    // llega el toc toc); la de pensar mucho les sale a los demás
+    // jugadores, contrarios y compañero, y a quien se demora no,
+    // para que vea la mesa sin distracción. El servidor ni siquiera
+    // le manda esos niveles a quien piensa (ni a espectadores); si
+    // quien piensa es una máquina, la ven los humanos. «¡Te cogí
+    // cagando!» y la del enemigo siguen para la mesa, como estaban
+    // aprobadas, y el aviso de inactividad «¿Sigues ahí?» sigue
+    // para quien no juega, sin tocar.
+    // Frase del número privada (Renier, 2026-12-25): el letrero del
+    // número jugado —y el de acostarse al doble, y el anuncio del
+    // número en la salida con doble— solo le sale al jugador al que
+    // le toca jugar a continuación, «para no colapsar la pagina». A
+    // los demás ni les viaja el nivel; si al que le toca es una
+    // máquina, ningún humano ve la frase. La jugada y el sonido de
+    // ficha se ven y oyen igual para todos.
     const mySeat = forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? forPlayer.seat : null;
     const passPrivate = mySeat !== null && m.passingSeat !== null && m.passingSeat !== undefined && mySeat === m.passingSeat;
-    const thinkPrivate = mySeat !== null && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && mySeat === m.thinkJokeSeat;
+    const thinkForOthers = mySeat !== null && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && mySeat !== m.thinkJokeSeat;
+    const numPrivate = mySeat !== null && m.numSeat !== null && m.numSeat !== undefined
+      && m.numForSeat !== null && m.numForSeat !== undefined && mySeat === m.numForSeat;
+    const doblaPrivate = mySeat !== null && m.doblaSeat !== null && m.doblaSeat !== undefined
+      && m.doblaForSeat !== null && m.doblaForSeat !== undefined && mySeat === m.doblaForSeat;
     let lastEvent = m.lastEvent;
     if (!passPrivate && lastEvent && lastEvent.type === 'pass') {
       lastEvent = { ...lastEvent, joke: false, passJokeLevel: null };
@@ -775,31 +1046,33 @@ function publicState(room, forPlayer) {
       jokeSeat: passPrivate && m.jokeSeat !== undefined ? m.jokeSeat : null,
       passJokeLevel: passPrivate && m.passJokeLevel !== undefined ? m.passJokeLevel : null,
       passJokeSeq: m.passJokeCount || 0,
-      thinkJokeSeat: thinkPrivate ? m.thinkJokeSeat : null,
-      thinkLevel: thinkPrivate ? (m.thinkLevel || null) : null,
-      thinkSeq: thinkPrivate ? (m.thinkCount || 0) : 0,
-      thinkAskSeat: thinkPrivate && m.thinkAskSeat !== undefined ? m.thinkAskSeat : null,
-      thinkAnswerSeat: thinkPrivate && m.thinkAnswerSeat !== undefined ? m.thinkAnswerSeat : null,
-      thinkPhase: thinkPrivate ? (m.thinkPhase || 0) : 0,
+      thinkJokeSeat: thinkForOthers ? m.thinkJokeSeat : null,
+      thinkLevel: thinkForOthers ? (m.thinkLevel || null) : null,
+      thinkSeq: thinkForOthers ? (m.thinkCount || 0) : 0,
+      thinkAskSeat: thinkForOthers && m.thinkAskSeat !== undefined ? m.thinkAskSeat : null,
+      thinkAnswerSeat: thinkForOthers && m.thinkAnswerSeat !== undefined ? m.thinkAnswerSeat : null,
+      thinkPhase: thinkForOthers ? (m.thinkPhase || 0) : 0,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
       drillSeq: m.drillCount || 0,
       botaSeat: m.botaSeat !== undefined ? m.botaSeat : null,
       botaSeq: m.botaSeq || 0,
-      numSeat: m.numSeat !== undefined ? m.numSeat : null,
-      numLevel: m.numLevel || null,
-      numNumber: m.numNumber !== undefined ? m.numNumber : null,
-      numSeq: m.numCount || 0,
-      numPhase: m.numPhase || 0,
+      numSeat: numPrivate ? m.numSeat : null,
+      numForSeat: numPrivate ? m.numForSeat : null,
+      numLevel: numPrivate ? (m.numLevel || null) : null,
+      numNumber: numPrivate && m.numNumber !== undefined ? m.numNumber : null,
+      numSeq: numPrivate ? (m.numCount || 0) : 0,
+      numPhase: numPrivate ? (m.numPhase || 0) : 0,
       agachaoSeat: m.agachaoSeat !== undefined ? m.agachaoSeat : null,
       agachaoLevel: m.agachaoLevel || null,
       agachaoSeq: m.agachaoCount || 0,
       agachaoPhase: m.agachaoPhase || 0,
-      doblaSeat: m.doblaSeat !== undefined ? m.doblaSeat : null,
-      doblaLevel: m.doblaLevel || null,
-      doblaSeq: m.doblaCount || 0,
-      doblaPhase: m.doblaPhase || 0,
+      doblaSeat: doblaPrivate ? m.doblaSeat : null,
+      doblaForSeat: doblaPrivate ? m.doblaForSeat : null,
+      doblaLevel: doblaPrivate ? (m.doblaLevel || null) : null,
+      doblaSeq: doblaPrivate ? (m.doblaCount || 0) : 0,
+      doblaPhase: doblaPrivate ? (m.doblaPhase || 0) : 0,
       casinoSeat: m.casinoSeat !== undefined ? m.casinoSeat : null,
       casinoSeq: m.casinoCount || 0,
       casinoPhase: m.casinoPhase || 0,
@@ -899,7 +1172,7 @@ function publicState(room, forPlayer) {
   }
   return state;
 }
-function pushState(room) { room.lastActivity = Date.now(); for (const p of room.players.values()) send(p, publicState(room, p)); }
+function pushState(room) { room.lastActivity = Date.now(); for (const p of room.players.values()) send(p, publicState(room, p)); broadcastPresence(); }
 
 function sideScores(room) {
   const m = room.match; if (!m) return {};
@@ -985,14 +1258,14 @@ function startMatch(room) {
     // 2026-12-23: «En la Salida cuando se sale con un doble no decir
     // frases de dobles, anunciar el numero»). Rotación sin repetirse
     // seguida, al azar de su lista; un solo letrero de número a la vez (numSeq).
-    numCounts: Array(10).fill(0), numLastIdx: Array(10).fill(-1), numCount: 0, prevSungNumber: null, numSeat: null, numLevel: null, numNumber: null, numPhase: 0, numTimer: null, numPhaseTimer: null,
+    numCounts: Array(10).fill(0), numLastIdx: Array(10).fill(-1), numCount: 0, prevSungNumber: null, numSeat: null, numForSeat: null, numLevel: null, numNumber: null, numPhase: 0, numTimer: null, numPhaseTimer: null,
     // Broma de Renier: el agachao en parejas (no mata la cabeza del
     // contrario pudiendo y su compañero se está pasando), con
     // trompetilla; rota con dos frases nuevas suyas (2026-12-22).
     agachaoCount: 0, agachaoSeat: null, agachaoLevel: null, agachaoPhase: 0, agachaoTimer: null, agachaoPhaseTimer: null,
     // Broma de Renier: el que se va a doblar lo anuncia antes de jugar
     // el doble, en rotación sin repetirse seguida (2026-12-22).
-    doblaCount: 0, doblaSeat: null, doblaLevel: null, doblaPhase: 0, doblaTimer: null, doblaPhaseTimer: null,
+    doblaCount: 0, doblaSeat: null, doblaForSeat: null, doblaLevel: null, doblaPhase: 0, doblaTimer: null, doblaPhaseTimer: null,
     // Broma de Renier: salida con números bajitos (blanco, 1 o 2) es
     // «¡Salida Casino!» (2026-12-22).
     casinoCount: 0, casinoSeat: null, casinoPhase: 0, casinoTimer: null,
@@ -1038,6 +1311,7 @@ function startMatch(room) {
     mayoralCount: 0, conclusionesCount: 0,
     startJoke: null, startSeq: 0, startTimer: null, startPhaseTimer: null,
     buenaCount: 0, buenaReplyCount: 0, africaCount: 0, mudoCount: 0, lastAfricaHand: -99,
+    respCount: 0, respACount: 0, respBCount: 0, respCCount: 0,
     pullaSieteCount: 0, pullaSieteSeat: null, pullaSietePhase: 0, pullaSieteTimer: null, pullaSietePhaseTimer: null,
     // Dueño de cada cabeza [izquierda, derecha] y quién se pasó en su
     // último turno: para cazar al agachao.
@@ -1079,9 +1353,9 @@ function startPicking(room, leaderSeat) {
   m.lastPlayBySeat = [null, null, null, null]; m.enemyJoke = null; m.enemyJokeUsed = [false, false, false, false];
   m.playStreak = [0, 0, 0, 0]; m.drillSeat = null; m.drillLevel = null; clearTimeout(m.drillTimer);
   m.botaCount = [0, 0, 0, 0]; m.botaUsed = [false, false, false, false]; m.botaSeat = null; clearTimeout(m.botaTimer);
-  m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.prevSungNumber = null; clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
+  m.numSeat = null; m.numForSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.prevSungNumber = null; clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
   m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer);
-  m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
+  m.doblaSeat = null; m.doblaForSeat = null; m.doblaLevel = null; m.doblaPhase = 0; clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
   m.casinoSeat = null; m.casinoPhase = 0; clearTimeout(m.casinoTimer);
   m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer);
   m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer);
@@ -1588,6 +1862,44 @@ function maybeAnnouncePollo(room) {
   return true;
 }
 
+// Respuestas a las frases de inicio (Renier, 2026-12-25): un rival
+// contesta en diálogo de mesa, visible para todos, justo después de
+// la frase de arranque y en cola sin taparla. Tres grupos:
+// - A general, para cualquier arranque (incluye las del ciego/mudo
+//   de siempre, que quedan en la rotación).
+// - B para bajarle los humos al que presume: buena mano (5+ de un
+//   número), «Tengo buena data», «Estoy en la playa», «Estoy en
+//   África» y «Estoy en tanga» (incluye las respuestas de buena
+//   mano de siempre al final de la rotación).
+// - C para responder al que llora: «Estoy enyerbao» (y «estoy
+//   gordo» / «tengo mala data» si algún día entran).
+// La respuesta sale del grupo que toca y 1 de cada 3 es una general
+// del A, para variar; cada grupo rota sin repetirse seguida y como
+// los grupos no comparten frases, tampoco se repite el letrero.
+const RESP_A = ['respA0', 'respA1', 'respA2', 'respA3', 'respA4', 'ciegomudo', 'mudo'];
+const RESP_B = ['respB0', 'respB1', 'respB2', 'respB3', 'respB4', 'respB5', 'respB6',
+  'suave', 'oso', 'toro', 'victoria'];
+const RESP_C = ['respC0', 'respC1', 'respC2', 'respC3', 'respC4'];
+function startTone(kind, level) {
+  if (kind === 'buena') return 'humos';
+  if (['buenadata', 'playaStart', 'africa', 'tanga'].includes(level)) return 'humos';
+  if (['enyerbao', 'gordo', 'maladata'].includes(level)) return 'lloron';
+  return 'general';
+}
+function pickStartReply(m, tone) {
+  m.respCount = (m.respCount || 0) + 1;
+  if (tone === 'general' || m.respCount % 3 === 0) {
+    m.respACount = (m.respACount || 0) + 1;
+    return RESP_A[(m.respACount - 1) % RESP_A.length];
+  }
+  if (tone === 'lloron') {
+    m.respCCount = (m.respCCount || 0) + 1;
+    return RESP_C[(m.respCCount - 1) % RESP_C.length];
+  }
+  m.respBCount = (m.respBCount || 0) + 1;
+  return RESP_B[(m.respBCount - 1) % RESP_B.length];
+}
+
 // Bromas de arranque de Renier (2026-12-22), en diálogo de dos
 // letreros seguidos con nombres, como el de Kimbá. Vale en parejas,
 // 1 contra 1 y sólo pa' sólo; no en Carga Tasajo ni en La Quincena.
@@ -1600,8 +1912,8 @@ function maybeAnnouncePollo(room) {
 //   Dice en rotación general, sin repetirse seguida y sin atar la
 //   frase a gordo/bajito: «Estoy en África», «Estoy en la playa» y
 //   las tres de Renier del 2026-12-23, «Estoy enyerbao», «Tengo
-//   buena data» y «Estoy en tanga». Un contrario le contesta con lo
-//   del dominó y el mudo, en rotación.
+//   buena data» y «Estoy en tanga». Un contrario le contesta con
+//   las respuestas de Renier del 2026-12-25 (ver RESP_A/B/C).
 // Si en la misma data hay buena mano, manda esa y África/playa espera.
 function maybeAnnounceStartJoke(room, delayMs) {
   const m = room.match;
@@ -1627,11 +1939,11 @@ function maybeAnnounceStartJoke(room, delayMs) {
     m.buenaCount = (m.buenaCount || 0) + 1;
     m.buenaReplyCount = (m.buenaReplyCount || 0) + 1;
     const buenaLevels = ['fidel', 'coquito', 'yegua'];
-    const replyLevels = ['suave', 'oso', 'toro', 'victoria'];
+    const buenaLevel = buenaLevels[(m.buenaCount - 1) % buenaLevels.length];
     joke = {
       kind: 'buena', seat: best.seat, responder: contraryOf(best.seat),
-      level: buenaLevels[(m.buenaCount - 1) % buenaLevels.length],
-      replyLevel: replyLevels[(m.buenaReplyCount - 1) % replyLevels.length],
+      level: buenaLevel, tone: startTone('buena', buenaLevel),
+      replyLevel: pickStartReply(m, startTone('buena', buenaLevel)),
     };
   } else if (m.handNumber - (m.lastAfricaHand === undefined ? -99 : m.lastAfricaHand) >= 4) {
     const points = m.hands.map((h) => G.handPoints(h));
@@ -1645,11 +1957,11 @@ function maybeAnnounceStartJoke(room, delayMs) {
       m.africaCount = (m.africaCount || 0) + 1;
       m.mudoCount = (m.mudoCount || 0) + 1;
       const startLevels = ['africa', 'playaStart', 'enyerbao', 'buenadata', 'tanga'];
-      const mudoLevels = ['ciegomudo', 'mudo'];
+      const startLevel = startLevels[(m.africaCount - 1) % startLevels.length];
       joke = {
         kind, seat, responder: contraryOf(seat),
-        level: startLevels[(m.africaCount - 1) % startLevels.length],
-        replyLevel: mudoLevels[(m.mudoCount - 1) % mudoLevels.length],
+        level: startLevel, tone: startTone(kind, startLevel),
+        replyLevel: pickStartReply(m, startTone(kind, startLevel)),
       };
     }
   }
@@ -2269,6 +2581,42 @@ setInterval(() => {
   }
 }, fastMs(1000, 150)).unref();
 
+// Bromas de Renier: a los 20 s pensando sale una frase que rota
+// en el partido para no repetirse: el ajedrez, Martí, el mañana,
+// los 15 de Yaquelin, Espabila, el diálogo de Kimbá (un contrario
+// pregunta «¿Quién va?» y el compañero responde «Kimbá es una
+// vieja loca»; sin parejas responde otro jugador de la mesa) y
+// las dos nuevas del 2026-12-25 (el rancho y el chivo loco).
+// Les sale a los demás jugadores y a quien piensa no (corrección
+// de Renier, 2026-12-25): que vea la mesa sin distracción.
+function scheduleThinkJoke(room, thinkingSeat) {
+  const m = room.match;
+  if (!m) return;
+  m.thinkTimer = setTimeout(() => {
+    if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
+    m.thinkCount = (m.thinkCount || 0) + 1;
+    m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba', 'rancho', 'chivoloco'][(m.thinkCount - 1) % 8];
+    m.thinkJokeSeat = thinkingSeat;
+    m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
+    if (m.thinkLevel === 'kimba') {
+      const n = matchCount(room);
+      m.thinkAskSeat = (thinkingSeat + 1) % n;
+      m.thinkAnswerSeat = room.settings.mode === 'parejas'
+        ? (thinkingSeat + 2) % n
+        : (n > 2 ? (thinkingSeat + 2) % n : (thinkingSeat + 1) % n);
+      m.thinkPhase = 1;
+      const seq = m.thinkCount;
+      clearTimeout(m.thinkPhaseTimer);
+      m.thinkPhaseTimer = setTimeout(() => {
+        if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.thinkCount !== seq || m.thinkLevel !== 'kimba') return;
+        m.thinkPhase = 2;
+        pushState(room);
+      }, THINK_PHASE_MS);
+    }
+    pushState(room);
+  }, THINK_MS);
+}
+
 function scheduleTurn(room, keepDeadline = false) {
   const m = room.match;
   if (!m || room.phase !== 'playing') return;
@@ -2325,41 +2673,11 @@ function scheduleTurn(room, keepDeadline = false) {
     m.timerEnds = Date.now() + 30000;
     const eSeat = m.turn; m.timer = setTimeout(() => { if (room.phase === 'playing' && m.turn === eSeat && m.passingSeat === null) autoMove(room); }, 30000);
   } else m.timerEnds = null;
+  // La broma de pensar se programa igual para humano y máquina: si
+  // la máquina se demora, la ven los humanos de la mesa.
+  scheduleThinkJoke(room, m.turn);
   if (p.bot) m.botTimer = setTimeout(() => { try { botTurn(room); } catch (e) { console.error('botTurn:', e); forceTurn(room); } }, fastMs(900 + Math.random() * 700, 30));
-  else {
-    // Bromas de Renier: a los 20 s pensando sale una frase que rota
-    // en el partido para no repetirse: el ajedrez, Martí, el mañana,
-    // los 15 de Yaquelin, Espabila, el diálogo de Kimbá (un contrario
-    // pregunta «¿Quién va?» y el compañero responde «Kimbá es una
-    // vieja loca»; sin parejas responde otro jugador de la mesa) y
-    // las dos nuevas del 2026-12-25 (el rancho y el chivo loco).
-    // Solo la ve quien está pensando.
-    const thinkingSeat = m.turn;
-    m.thinkTimer = setTimeout(() => {
-      if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
-      m.thinkCount = (m.thinkCount || 0) + 1;
-      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba', 'rancho', 'chivoloco'][(m.thinkCount - 1) % 8];
-      m.thinkJokeSeat = thinkingSeat;
-      m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
-      if (m.thinkLevel === 'kimba') {
-        const n = matchCount(room);
-        m.thinkAskSeat = (thinkingSeat + 1) % n;
-        m.thinkAnswerSeat = room.settings.mode === 'parejas'
-          ? (thinkingSeat + 2) % n
-          : (n > 2 ? (thinkingSeat + 2) % n : (thinkingSeat + 1) % n);
-        m.thinkPhase = 1;
-        const seq = m.thinkCount;
-        clearTimeout(m.thinkPhaseTimer);
-        m.thinkPhaseTimer = setTimeout(() => {
-          if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.thinkCount !== seq || m.thinkLevel !== 'kimba') return;
-          m.thinkPhase = 2;
-          pushState(room);
-        }, THINK_PHASE_MS);
-      }
-      pushState(room);
-    }, THINK_MS);
-    scheduleIdle(room);
-  }
+  else scheduleIdle(room);
   pushState(room);
 }
 
@@ -2525,6 +2843,9 @@ function botTurn(room) {
 // El letrero es cortico (NUMBER_SIGN_MS) y espera en cola tras las demás
 // bromas de la jugada (delayMs) para no taparlas; si llega otra
 // jugada antes de que le toque, manda la nueva.
+// Privado (Renier, 2026-12-25): solo lo ve el jugador al que le toca
+// jugar a continuación (numForSeat, el siguiente asiento activo tras
+// quien jugó); a los demás el servidor ni les manda el nivel.
 const NUMBER_LEVELS = [
   ['blanquizal', 'blanquita', 'pesa', 'carcel', 'nieve', 'hueso', 'coco', 'fantasma', 'pela', 'cajadeleche', 'blanquitasricas', 'whiteparaguay', 'bajita'],
   ['lunar', 'buey', 'una', 'pulla', 'chicharo', 'palito', 'fosforo', 'clavito', 'puntilla', 'caballo', 'puntapregunta', 'unarrascas', 'puntoandabuscando', 'unicoremedio'],
@@ -2549,7 +2870,7 @@ function triggerNumberJoke(room, seat, number, delayMs) {
   m.numLastIdx[number] = idx;
   m.numLevel = levels[idx];
   m.numCount = (m.numCount || 0) + 1;
-  m.numSeat = seat; m.numNumber = number; m.numPhase = delayMs ? 0 : 1;
+  m.numSeat = seat; m.numForSeat = nextTurnSeat(room, seat); m.numNumber = number; m.numPhase = delayMs ? 0 : 1;
   clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
   const seq = m.numCount;
   if (delayMs) {
@@ -2561,7 +2882,7 @@ function triggerNumberJoke(room, seat, number, delayMs) {
   }
   m.numTimer = setTimeout(() => {
     if (m.numCount !== seq) return;
-    m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0;
+    m.numSeat = null; m.numForSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0;
     if (rooms.has(room.code)) pushState(room);
   }, fastMs((delayMs || 0) + NUMBER_SIGN_MS, 720));
   return true;
@@ -2651,7 +2972,9 @@ function triggerPlayJokes(room, seat, tile, opts) {
     m.doblaCount = (m.doblaCount || 0) + 1;
     const doblaLevels = ['lager', 'dormir', 'te', 'tabaco', 'pueblo', 'jorobo', 'quedo'];
     m.doblaLevel = doblaLevels[(m.doblaCount - 1) % doblaLevels.length];
-    m.doblaSeat = seat; m.doblaPhase = casino ? 0 : 1;
+    // Privada como la del número (Renier, 2026-12-25): solo la ve el
+    // jugador al que le toca jugar a continuación.
+    m.doblaSeat = seat; m.doblaForSeat = nextTurnSeat(room, seat); m.doblaPhase = casino ? 0 : 1;
     clearTimeout(m.doblaTimer); clearTimeout(m.doblaPhaseTimer);
     const seq = m.doblaCount;
     if (casino) {
@@ -2663,7 +2986,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
     }
     m.doblaTimer = setTimeout(() => {
       if (m.doblaCount !== seq) return;
-      m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0;
+      m.doblaSeat = null; m.doblaForSeat = null; m.doblaLevel = null; m.doblaPhase = 0;
       if (rooms.has(room.code)) pushState(room);
     }, fastMs(delay + 1400, 200));
     delay += 1400; // solo la frase de acostarse: al doble ya no le sigue el nombre del número
@@ -2944,7 +3267,7 @@ function queueEndJokes(room, jokes) {
 function endHand(room, outcome) {
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer); clearTimeout(m.polloTimer); clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer); clearTimeout(m.pegueTimer); clearTimeout(m.endJokeTimer); clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer); clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer); clearIdle(room);
-  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
+  m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.numSeat = null; m.numForSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaForSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
   const mode = room.settings.mode;
   if (isQuincena(room)) {
     // Fin de la data de La Quincena: los tantos ya se anotaron jugada
@@ -3289,6 +3612,9 @@ if (require.main === module) {
 
 wss.on('connection', (ws) => {
   let me = null; let room = null;
+  // Reto directo aceptado: el servidor sienta a los dos en una sala
+  // 1 contra 1 nueva y actualiza el contexto de cada socket.
+  ws._setDominoContext = (newMe, newRoom) => { me = newMe; room = newRoom; };
   ws.lastSeen = Date.now();
   ws.on('pong', () => { ws.lastSeen = Date.now(); });
   ws.on('message', (raw) => {
@@ -3300,30 +3626,48 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && msg.type !== 'join' && msg.type !== 'create' && msg.type !== 'hello') return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply'].includes(msg.type)) return;
     if (msg.type === 'hello') {
       // Sala general: sin entrar en ninguna sala, el jugador pide su
       // cartera y el ranking de la mesa para verlos en la pantalla
       // inicial. No crea sala ni asiento.
-      const visita = { name: censor(msg.name || '').slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
       attachWallet(visita, msg);
+      registerPresence(ws, msg, visita, null);
       sendPulla(visita);
+      broadcastPresence(true);
+      return;
+    }
+    if (msg.type === 'challenge' || msg.type === 'challengeReply') {
+      const entry = registerPresence(ws, msg, me, room);
+      if (msg.type === 'challenge') createDirectChallenge(entry, msg.targetId);
+      else replyDirectChallenge(entry, msg.id, !!msg.accept);
       return;
     }
     if (msg.type === 'create') {
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
       room = newRoom(me);
+      room.settings.publicChallenge = !!msg.publicChallenge;
       room.players.set(me.id, me);
+      registerPresence(ws, msg, me, room);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
       sendPulla(me);
       pushState(room);
       return;
     }
-    if (msg.type === 'join') {
-      room = rooms.get(String(msg.code || '').toUpperCase());
-      if (!room) { ws.send(JSON.stringify({ type: 'error', message: 'Esa sala no existe. Revisa el código.' })); return; }
+    if (msg.type === 'join' || msg.type === 'joinPublic') {
+      room = msg.type === 'joinPublic'
+        ? [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''))
+        : rooms.get(String(msg.code || '').toUpperCase());
+      if (!room) { ws.send(JSON.stringify({ type: 'error', message: msg.type === 'joinPublic' ? 'Ese reto ya no está esperando.' : 'Esa sala no existe. Revisa el código.' })); broadcastPresence(true); return; }
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
+      if (msg.type === 'joinPublic' && !existing
+        && (!room.settings.publicChallenge || room.phase !== 'lobby' || seatCapacity(room) - seatedPlayers(room).length <= 0)) {
+        ws.send(JSON.stringify({ type: 'error', message: 'Ese reto ya no está esperando.' }));
+        broadcastPresence(true);
+        return;
+      }
       if (existing) {
         const oldWs = existing.ws;
         me = existing; me.ws = ws; me.connected = true;
@@ -3339,6 +3683,7 @@ wss.on('connection', (ws) => {
           if (room.phase === 'picking') schedulePick(room);
           if (room.phase === 'playing' && room.match && !room.match.idle) scheduleIdle(room);
         }
+        registerPresence(ws, msg, me, room);
         send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, rejoined: true });
         sendPulla(me);
         pushState(room);
@@ -3352,6 +3697,7 @@ wss.on('connection', (ws) => {
         for (let s = 0; s < n; s++) if (!playerAtSeat(room, s)) { me.seat = s; break; }
       }
       room.players.set(me.id, me);
+      registerPresence(ws, msg, me, room);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
       sendPulla(me);
       pushState(room);
@@ -3375,6 +3721,8 @@ wss.on('connection', (ws) => {
         room.settings.fillBots = !!msg.fillBots && !room.settings.sinMaquinas;
         if ([2, 3, 4].includes(Number(msg.players))) room.settings.players = Number(msg.players);
         if (msg.campeones !== undefined && room.settings.mode !== 'quincena' && room.settings.mode !== 'tasajo') { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
+        if (msg.publicChallenge !== undefined) room.settings.publicChallenge = !!msg.publicChallenge;
+        if (!room.publicId) room.publicId = 'reto' + Math.random().toString(36).slice(2, 12);
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCapacity(room);
           for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
@@ -3489,6 +3837,7 @@ wss.on('connection', (ws) => {
         // Cambiar o quitar mi foto estando en la sala: se valida igual
         // que al entrar y la mesa la ve al momento.
         me.avatar = validAvatar(msg.avatar);
+        { const entry = presenceEntryForWs(ws); if (entry) entry.avatar = me.avatar; }
         { const w = walletOf(me); if (w) { w.avatar = me.avatar; saveWalletsSoon(); } }
         pushState(room);
         break;
@@ -3510,8 +3859,13 @@ wss.on('connection', (ws) => {
         // reciben aviso y vuelven a la sala general.
         if (room.phase !== 'lobby' || !isHost) break;
         broadcast(room, { type: 'roomClosed', byName: me.name });
-        deleteRoom(room);
-        room = null;
+        const roomToDelete = room;
+        for (const p of roomToDelete.players.values()) {
+          if (p.ws && p.ws._setDominoContext) p.ws._setDominoContext(null, null);
+          if (p.ws) clearPresenceRoom(p.ws);
+        }
+        deleteRoom(roomToDelete);
+        me = null; room = null;
         break;
       }
       case 'leave': {
@@ -3521,6 +3875,9 @@ wss.on('connection', (ws) => {
         if (room.match && ACTIVE_PHASES.includes(room.phase) && me.seat !== null && me.seat !== undefined && !me.tasajoFree && !isAbandonedSeat(room, me.seat)) {
           me.connected = false; me.ws = null;
           startAbandonWatch(room, me.seat);
+          clearPresenceRoom(ws);
+          me = null; room = null;
+          broadcastPresence(true);
           break;
         }
         room.players.delete(me.id);
@@ -3530,8 +3887,11 @@ wss.on('connection', (ws) => {
         }
         // Si ya no queda ningún humano, la sala se cierra (las
         // máquinas solas no sostienen una mesa).
-        if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); break; }
+        clearPresenceRoom(ws);
+        if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); me = null; room = null; break; }
         pushState(room);
+        me = null; room = null;
+        broadcastPresence(true);
         break;
       }
     }
@@ -3541,7 +3901,7 @@ wss.on('connection', (ws) => {
     // Cierre tardío de un socket ya sustituido: no tocar al jugador,
     // que ya volvió por el socket nuevo.
     if (me && me.ws && me.ws !== ws) return;
-    if (!me || !room) return;
+    if (!me || !room) { broadcastPresence(true); return; }
     me.connected = false; me.ws = null;
     // Quien ya ganó su puesto en Carga Tasajo está fuera de la
     // partida: si se desconecta, sale de la sala y no la bloquea.
@@ -3552,6 +3912,8 @@ wss.on('connection', (ws) => {
         if (next) room.hostId = next.id;
       }
       if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); return; }
+      pushState(room);
+      return;
     }
     // En partida, desconectarse arranca su cuenta de 20 s para
     // volver a su asiento; si no vuelve, gana quien sigue sentado.
@@ -3564,11 +3926,13 @@ wss.on('connection', (ws) => {
 setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
-    if (now - room.lastActivity > 30 * 60 * 1000) { rooms.delete(code); continue; }
+    if (now - room.lastActivity > 30 * 60 * 1000) { deleteRoom(room); continue; }
     if (room.phase === 'lobby') {
+      let changed = false;
       for (const p of [...room.players.values()]) {
-        if (!p.bot && !p.connected && now - room.lastActivity > 5 * 60 * 1000) room.players.delete(p.id);
+        if (!p.bot && !p.connected && now - room.lastActivity > 5 * 60 * 1000) { room.players.delete(p.id); changed = true; }
       }
+      if (changed) broadcastPresence(true);
     }
   }
 }, 60000);
@@ -3576,4 +3940,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { SIGN_MS, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, RESP_A, RESP_B, RESP_C, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel };
