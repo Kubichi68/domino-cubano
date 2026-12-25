@@ -23,7 +23,16 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-24-4';
+const BUILD = '2026-12-25-1';
+// Duración visible de los letreros de la mesa (Renier, 2026-12-25:
+// «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
+// normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
+// broma de fin de data y frase de número. Las colas encadenadas usan
+// estas mismas constantes para no taparse entre sí.
+const SIGN_MS = 2200;
+const SIGN_LONG_MS = 2800;
+const END_SIGN_MS = 2600;
+const NUMBER_SIGN_MS = 1800;
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -1519,7 +1528,7 @@ function finishPicking(room) {
   }
   m.turn = m.leader;
   const polloAnnounced = maybeAnnouncePollo(room);
-  maybeAnnounceStartJoke(room, polloAnnounced ? 3200 : 0);
+  maybeAnnounceStartJoke(room, polloAnnounced ? SIGN_LONG_MS : 0);
   room.phase = 'playing';
   pushState(room);
   scheduleTurn(room);
@@ -1560,7 +1569,7 @@ function maybeAnnouncePollo(room) {
     if (m.polloCount !== seq) return;
     m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0;
     if (rooms.has(room.code)) pushState(room);
-  }, fastMs(3200, 300));
+  }, fastMs(SIGN_LONG_MS, 300));
   return true;
 }
 
@@ -1643,8 +1652,8 @@ function maybeAnnounceStartJoke(room, delayMs) {
   }, fastMs(ms, fast));
   if (delayMs) m.startPhaseTimer = phaseAt(1, delayMs, 300);
   // Segunda fase (la respuesta) y limpieza, encadenadas tras la primera.
-  const replyTimer = phaseAt(2, (delayMs || 0) + 2600, delayMs ? 550 : 250);
-  const clearTimer = phaseAt(0, (delayMs || 0) + 5200, delayMs ? 800 : 500);
+  const replyTimer = phaseAt(2, (delayMs || 0) + SIGN_MS, delayMs ? 550 : 250);
+  const clearTimer = phaseAt(0, (delayMs || 0) + SIGN_MS * 2, delayMs ? 800 : 500);
   m.startTimer = clearTimer;
   m.startPhaseTimer = replyTimer;
   return true;
@@ -2359,7 +2368,7 @@ function maybeAnnouncePegue(room) {
     if (m.pegueCount !== seq) return;
     m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0;
     if (rooms.has(room.code)) pushState(room);
-  }, fastMs(2600, 320));
+  }, fastMs(SIGN_MS, 320));
   return true;
 }
 
@@ -2386,7 +2395,7 @@ function maybeAnnounceUna(room, seat) {
     if (m.unaCount !== seq) return;
     m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0;
     if (rooms.has(room.code)) pushState(room);
-  }, fastMs(2600, 320));
+  }, fastMs(SIGN_MS, 320));
   return true;
 }
 
@@ -2449,7 +2458,7 @@ function autoPass(room, seat) {
     m.turn = nextTurnSeat(room, seat);
     pushState(room);
     scheduleTurn(room);
-  }, fastMs((joke || enemyJoke) ? 2600 : 2000, 60)); // intervalo del toc toc: se oye el golpe y se lee la broma del pase
+  }, fastMs((joke || enemyJoke) ? SIGN_MS : NUMBER_SIGN_MS, 60)); // intervalo del toc toc: se oye el golpe y se lee la broma del pase
   return true;
 }
 
@@ -2495,7 +2504,7 @@ function botTurn(room) {
 // salvo en la salida, donde anuncia su número y no se acuesta
 // (triggerPlayJokes). Las
 // listas son las mismas de siempre, solo cambia el disparador.
-// El letrero es cortico (~2 s) y espera en cola tras las demás
+// El letrero es cortico (NUMBER_SIGN_MS) y espera en cola tras las demás
 // bromas de la jugada (delayMs) para no taparlas; si llega otra
 // jugada antes de que le toque, manda la nueva.
 const NUMBER_LEVELS = [
@@ -2536,7 +2545,7 @@ function triggerNumberJoke(room, seat, number, delayMs) {
     if (m.numCount !== seq) return;
     m.numSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0;
     if (rooms.has(room.code)) pushState(room);
-  }, fastMs((delayMs || 0) + 2000, 720));
+  }, fastMs((delayMs || 0) + NUMBER_SIGN_MS, 720));
   return true;
 }
 
@@ -2545,8 +2554,8 @@ function triggerNumberJoke(room, seat, number, delayMs) {
 // ordenan para leerse sin taparse: primero la Salida Casino (1,6 s),
 // después la frase de doblarse (1,4 s, solo al doble que no sale),
 // el agachao
-// (2,6 s), la de matar la salida (2,6 s), la del pajarito (2,6 s) y
-// al final la frase del número jugado (~2 s, corrección del
+// (SIGN_MS), la de matar la salida, la del pajarito y
+// al final la frase del número jugado (NUMBER_SIGN_MS, corrección del
 // 2026-12-23: en cualquier ficha que no sea doble, por la cabeza
 // nueva, y también al salir con un doble, anunciando su número sin
 // frase de acostarse; en Carga Tasajo no sale, como antes los
@@ -2659,14 +2668,14 @@ function triggerPlayJokes(room, seat, tile, opts) {
       if (m.agachaoCount !== seq) return;
       m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0;
       if (rooms.has(room.code)) pushState(room);
-    }, fastMs(delay + 2600, 320));
+    }, fastMs(delay + SIGN_MS, 320));
     broadcast(room, { type: 'sound', sound: 'trompetilla' });
   }
   if (mata) {
     m.mataCount = (m.mataCount || 0) + 1;
     const mataLevels = ['pajaro', 'piedra', 'montolio', 'mojon'];
     m.mataLevel = mataLevels[(m.mataCount - 1) % mataLevels.length];
-    const mataDelay = delay + (agachao ? 2600 : 0);
+    const mataDelay = delay + (agachao ? SIGN_MS : 0);
     m.mataSeat = seat; m.mataPhase = mataDelay ? 0 : 1;
     clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer);
     const seq = m.mataCount;
@@ -2681,13 +2690,13 @@ function triggerPlayJokes(room, seat, tile, opts) {
       if (m.mataCount !== seq) return;
       m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0;
       if (rooms.has(room.code)) pushState(room);
-    }, fastMs(mataDelay + 2600, 360));
+    }, fastMs(mataDelay + SIGN_MS, 360));
   }
   if (pajarito) {
     m.pajaritoCount = (m.pajaritoCount || 0) + 1;
     const pajaritoLevels = ['pajarito', 'laguna'];
     m.pajaritoLevel = pajaritoLevels[(m.pajaritoCount - 1) % pajaritoLevels.length];
-    const pajaritoDelay = delay + (agachao ? 2600 : 0) + (mata ? 2600 : 0);
+    const pajaritoDelay = delay + (agachao ? SIGN_MS : 0) + (mata ? SIGN_MS : 0);
     m.pajaritoSeat = seat; m.pajaritoPhase = pajaritoDelay ? 0 : 1;
     clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer);
     const seq = m.pajaritoCount;
@@ -2702,11 +2711,11 @@ function triggerPlayJokes(room, seat, tile, opts) {
       if (m.pajaritoCount !== seq) return;
       m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0;
       if (rooms.has(room.code)) pushState(room);
-    }, fastMs(pajaritoDelay + 2600, 480));
+    }, fastMs(pajaritoDelay + SIGN_MS, 480));
   }
   if (pullaSiete) {
     m.pullaSieteCount = (m.pullaSieteCount || 0) + 1;
-    const pullaSieteDelay = delay + (agachao ? 2600 : 0) + (mata ? 2600 : 0) + (pajarito ? 2600 : 0);
+    const pullaSieteDelay = delay + (agachao ? SIGN_MS : 0) + (mata ? SIGN_MS : 0) + (pajarito ? SIGN_MS : 0);
     m.pullaSieteSeat = seat; m.pullaSietePhase = pullaSieteDelay ? 0 : 1;
     clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer);
     const seq = m.pullaSieteCount;
@@ -2721,7 +2730,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
       if (m.pullaSieteCount !== seq) return;
       m.pullaSieteSeat = null; m.pullaSietePhase = 0;
       if (rooms.has(room.code)) pushState(room);
-    }, fastMs(pullaSieteDelay + 2600, 600));
+    }, fastMs(pullaSieteDelay + SIGN_MS, 600));
   }
   // Frase del número jugado (2026-12-23): cualquier ficha que no
   // sea doble anuncia su cabeza nueva, y la salida con doble
@@ -2737,11 +2746,11 @@ function triggerPlayJokes(room, seat, tile, opts) {
     && opts.newHead !== m.prevSungNumber && !opts.headAlreadyOnTable;
   if (numero) {
     const unaViene = !isTasajo(room) && m.hands[seat] && m.hands[seat].length === 1 && !(m.unaUsed && m.unaUsed[seat]);
-    const numDelay = (casino ? 1600 : 0) + (agachao ? 2600 : 0) + (mata ? 2600 : 0)
-      + (pajarito ? 2600 : 0) + (pullaSiete ? 2600 : 0) + (unaViene ? 2600 : 0)
-      + (m.drillSeat !== null && m.drillSeat !== undefined ? 2600 : 0)
-      + (m.botaSeat !== null && m.botaSeat !== undefined ? 2600 : 0)
-      + (m.pegueSeat !== null && m.pegueSeat !== undefined ? 2600 : 0);
+    const numDelay = (casino ? 1600 : 0) + (agachao ? SIGN_MS : 0) + (mata ? SIGN_MS : 0)
+      + (pajarito ? SIGN_MS : 0) + (pullaSiete ? SIGN_MS : 0) + (unaViene ? SIGN_MS : 0)
+      + (m.drillSeat !== null && m.drillSeat !== undefined ? SIGN_MS : 0)
+      + (m.botaSeat !== null && m.botaSeat !== undefined ? SIGN_MS : 0)
+      + (m.pegueSeat !== null && m.pegueSeat !== undefined ? SIGN_MS : 0);
     triggerNumberJoke(room, seat, opts.newHead, numDelay);
   }
   // Lo cantado en esta jugada manda para la siguiente (también el
@@ -2840,7 +2849,7 @@ function playTile(room, seat, idx, end, auto = false) {
       m.drillLevel = ['taladro', 'pintura', 'botica'][(m.drillCount - 1) % 3];
       m.drillSeat = seat;
       clearTimeout(m.drillTimer);
-      m.drillTimer = setTimeout(() => { m.drillSeat = null; m.drillLevel = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+      m.drillTimer = setTimeout(() => { m.drillSeat = null; m.drillLevel = null; if (rooms.has(room.code)) pushState(room); }, SIGN_MS);
     }
   }
   // Broma del bota gorda: tirar una ficha alta (12+) pudiendo tirar una
@@ -2853,7 +2862,7 @@ function playTile(room, seat, idx, end, auto = false) {
         m.botaUsed[seat] = true;
         m.botaSeat = seat;
         clearTimeout(m.botaTimer);
-        m.botaTimer = setTimeout(() => { m.botaSeat = null; if (rooms.has(room.code)) pushState(room); }, 2600);
+        m.botaTimer = setTimeout(() => { m.botaSeat = null; if (rooms.has(room.code)) pushState(room); }, SIGN_MS);
       }
     }
   }
@@ -2907,7 +2916,7 @@ function queueEndJokes(room, jokes) {
     m.endJoke = next || null;
     if (next) {
       clearTimeout(m.endJokeTimer);
-      m.endJokeTimer = setTimeout(showNext, fastMs(next.dur || 3000, 400));
+      m.endJokeTimer = setTimeout(showNext, fastMs(next.dur || END_SIGN_MS, 400));
     }
     pushState(room);
   };
@@ -3009,7 +3018,7 @@ function endHand(room, outcome) {
     // dominó, «Se trancó el dominó, saque usted sus propias
     // conclusiones» (también en el empate por cierre/tranque).
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes = [{ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: 3000 }];
+    scored.endJokes = [{ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: END_SIGN_MS }];
     queueEndJokes(room, scored.endJokes);
     m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [], endJokes: scored.endJokes };
     room.phase = 'handEnd';
@@ -3059,18 +3068,18 @@ function endHand(room, outcome) {
     // Cierre o tranque: primero el anuncio de Renier, después las
     // demás bromas de fin de data en la misma cola.
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes.push({ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: 3000 });
+    scored.endJokes.push({ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: END_SIGN_MS });
   }
   if (outcome.dominoSeat !== undefined && outcome.capicua) {
     m.capicuaCount = (m.capicuaCount || 0) + 1;
-    scored.endJokes.push({ kind: 'capicua', seats: [outcome.dominoSeat], seq: m.capicuaCount, dur: 3200 });
+    scored.endJokes.push({ kind: 'capicua', seats: [outcome.dominoSeat], seq: m.capicuaCount, dur: SIGN_LONG_MS });
   }
   if (outcome.dominoSeat === undefined && scored.winnerSeat !== null && scored.winnerSeat !== undefined) {
     // Cierre o tranque (no empate: ese sale antes): gana la mano más
     // bajita, y el ganador lo anuncia en rotación sin repetirse seguida.
     m.bajitoCount = (m.bajitoCount || 0) + 1;
     const bajitoLevels = ['acomer', 'crucen', 'voltus'];
-    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: bajitoLevels[(m.bajitoCount - 1) % bajitoLevels.length], seq: m.bajitoCount, dur: 3000 });
+    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: bajitoLevels[(m.bajitoCount - 1) % bajitoLevels.length], seq: m.bajitoCount, dur: END_SIGN_MS });
   }
   if (scored.tranque && m.lastPlayInfo) {
     const tranqueSeat = m.lastPlayInfo.seat;
@@ -3078,7 +3087,7 @@ function endHand(room, outcome) {
     if (Number(tranqueSide) !== Number(scored.winSide)) {
       m.tranqueJokeCount = (m.tranqueJokeCount || 0) + 1;
       const tranqueLevels = ['quintopiso', 'trenandando', 'rueda', 'potrero', 'pichon', 'gavilan'];
-      scored.endJokes.push({ kind: 'tranquePerdio', seats: [tranqueSeat], level: tranqueLevels[(m.tranqueJokeCount - 1) % tranqueLevels.length], seq: m.tranqueJokeCount, dur: 3000 });
+      scored.endJokes.push({ kind: 'tranquePerdio', seats: [tranqueSeat], level: tranqueLevels[(m.tranqueJokeCount - 1) % tranqueLevels.length], seq: m.tranqueJokeCount, dur: END_SIGN_MS });
     }
   }
   if (outcome.dominoSeat !== undefined) {
@@ -3087,12 +3096,12 @@ function endHand(room, outcome) {
     const con9 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 9 && t[1] === 9));
     if (con9.length) {
       m.queda9Count = (m.queda9Count || 0) + 1;
-      scored.endJokes.push({ kind: 'queda9', seats: con9, level: (m.queda9Count % 2 === 1) ? 'lechona' : 'puerca', seq: m.queda9Count, dur: 3000 });
+      scored.endJokes.push({ kind: 'queda9', seats: con9, level: (m.queda9Count % 2 === 1) ? 'lechona' : 'puerca', seq: m.queda9Count, dur: END_SIGN_MS });
     }
     const con6 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 6 && t[1] === 6));
     if (con6.length) {
       m.queda6Count = (m.queda6Count || 0) + 1;
-      scored.endJokes.push({ kind: 'queda6', seats: con6, seq: m.queda6Count, dur: 3000 });
+      scored.endJokes.push({ kind: 'queda6', seats: con6, seq: m.queda6Count, dur: END_SIGN_MS });
     }
   }
   // Broma de Renier (2026-12-22): bando a cero con el contrario a
@@ -3102,7 +3111,7 @@ function endHand(room, outcome) {
   const leaderPre = Math.max(0, ...Object.values(preScores).map((v) => v || 0));
   if ((preScores[scored.winSide] || 0) === 0 && scored.points > 0 && leaderPre > 0 && room.settings.target - leaderPre <= 50) {
     m.gallinaDientesCount = (m.gallinaDientesCount || 0) + 1;
-    scored.endJokes.unshift({ kind: 'gallinaDientes', seats: (sides[scored.winSide] || []).slice(), seq: m.gallinaDientesCount, dur: 3200 });
+    scored.endJokes.unshift({ kind: 'gallinaDientes', seats: (sides[scored.winSide] || []).slice(), seq: m.gallinaDientesCount, dur: SIGN_LONG_MS });
   }
   m.scores[sides[scored.winSide][0]] += scored.points;
   queueEndJokes(room, scored.endJokes);
@@ -3549,4 +3558,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel };
+module.exports = { SIGN_MS, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel };
