@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-25-1';
+const BUILD = '2026-12-25-2';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -749,23 +749,38 @@ function publicState(room, forPlayer) {
     players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
+    // Pase y pensar privados (Renier, 2026-12-25): la broma del pase
+    // solo la ve quien se pasa (a los demás solo les llega el toc
+    // toc) y la de pensar mucho solo quien está pensando. El
+    // servidor ni siquiera manda esos niveles a los demás asientos
+    // (ni a espectadores); si quien se pasa es un robot, ningún
+    // humano ve la frase. «¡Te cogí cagando!» y la del enemigo
+    // siguen para la mesa, como estaban aprobadas, y el aviso de
+    // inactividad «¿Sigues ahí?» no se toca.
+    const mySeat = forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? forPlayer.seat : null;
+    const passPrivate = mySeat !== null && m.passingSeat !== null && m.passingSeat !== undefined && mySeat === m.passingSeat;
+    const thinkPrivate = mySeat !== null && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && mySeat === m.thinkJokeSeat;
+    let lastEvent = m.lastEvent;
+    if (!passPrivate && lastEvent && lastEvent.type === 'pass') {
+      lastEvent = { ...lastEvent, joke: false, passJokeLevel: null };
+    }
     state.match = {
       chain: m.chain, ends: m.ends, turn: m.turn, leader: m.leader,
       scores: m.scores, sideScores: sideScores(room), target: room.settings.target,
       handNumber: m.handNumber, dataDoble: m.dataDoble, matchSeq: room.matchSeq || 1,
-      lastEvent: m.lastEvent, handHistory: m.handHistory,
+      lastEvent, handHistory: m.handHistory,
       saleTu: m.saleTu, swapOffer: m.swapOffer, timerEnds: m.timerEnds || null,
       result: m.result || null, forcedTile: m.forcedTile || null,
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
-      jokeSeat: m.jokeSeat !== undefined ? m.jokeSeat : null,
-      passJokeLevel: m.passJokeLevel !== undefined ? m.passJokeLevel : null,
+      jokeSeat: passPrivate && m.jokeSeat !== undefined ? m.jokeSeat : null,
+      passJokeLevel: passPrivate && m.passJokeLevel !== undefined ? m.passJokeLevel : null,
       passJokeSeq: m.passJokeCount || 0,
-      thinkJokeSeat: m.thinkJokeSeat !== undefined ? m.thinkJokeSeat : null,
-      thinkLevel: m.thinkLevel || null,
-      thinkSeq: m.thinkCount || 0,
-      thinkAskSeat: m.thinkAskSeat !== undefined ? m.thinkAskSeat : null,
-      thinkAnswerSeat: m.thinkAnswerSeat !== undefined ? m.thinkAnswerSeat : null,
-      thinkPhase: m.thinkPhase || 0,
+      thinkJokeSeat: thinkPrivate ? m.thinkJokeSeat : null,
+      thinkLevel: thinkPrivate ? (m.thinkLevel || null) : null,
+      thinkSeq: thinkPrivate ? (m.thinkCount || 0) : 0,
+      thinkAskSeat: thinkPrivate && m.thinkAskSeat !== undefined ? m.thinkAskSeat : null,
+      thinkAnswerSeat: thinkPrivate && m.thinkAnswerSeat !== undefined ? m.thinkAnswerSeat : null,
+      thinkPhase: thinkPrivate ? (m.thinkPhase || 0) : 0,
       enemyJoke: m.enemyJoke || null,
       drillSeat: m.drillSeat !== undefined ? m.drillSeat : null,
       drillLevel: m.drillLevel || null,
@@ -2314,14 +2329,16 @@ function scheduleTurn(room, keepDeadline = false) {
   else {
     // Bromas de Renier: a los 20 s pensando sale una frase que rota
     // en el partido para no repetirse: el ajedrez, Martí, el mañana,
-    // los 15 de Yaquelin, Espabila y el diálogo de Kimbá (un contrario
+    // los 15 de Yaquelin, Espabila, el diálogo de Kimbá (un contrario
     // pregunta «¿Quién va?» y el compañero responde «Kimbá es una
-    // vieja loca»; sin parejas responde otro jugador de la mesa).
+    // vieja loca»; sin parejas responde otro jugador de la mesa) y
+    // las dos nuevas del 2026-12-25 (el rancho y el chivo loco).
+    // Solo la ve quien está pensando.
     const thinkingSeat = m.turn;
     m.thinkTimer = setTimeout(() => {
       if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
       m.thinkCount = (m.thinkCount || 0) + 1;
-      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba'][(m.thinkCount - 1) % 6];
+      m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba', 'rancho', 'chivoloco'][(m.thinkCount - 1) % 8];
       m.thinkJokeSeat = thinkingSeat;
       m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
       if (m.thinkLevel === 'kimba') {
@@ -2417,10 +2434,11 @@ function autoPass(room, seat) {
   if (m.playStreak) m.playStreak[seat] = 0; // pasarse corta la racha del taladro
   const joke = m.passStreak[seat] >= 3;
   if (joke) { m.jokeSeat = seat; m.passStreak[seat] = 0; }
-  // Cada pase lleva su broma en rotación (13 frases de Renier), sin
-  // repetirse seguidas dentro del partido.
+  // Cada pase lleva su broma en rotación (24 frases de Renier: las
+  // 13 de antes y 11 nuevas del 2026-12-25), sin repetirse seguidas
+  // dentro del partido. Solo la ve quien se pasa.
   m.passJokeCount = (m.passJokeCount || 0) + 1;
-  m.passJokeLevel = (m.passJokeCount - 1) % 13;
+  m.passJokeLevel = (m.passJokeCount - 1) % 24;
   // Broma del enemigo en parejas: el compañero cambió una cabeza que el
   // afectado tenía en la mano (le mató la ficha) y ahora se pasa.
   let enemyJoke = false;
