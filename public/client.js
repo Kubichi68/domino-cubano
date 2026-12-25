@@ -79,7 +79,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-24-4';
+const CLIENT_BUILD = '2026-12-25-1';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -309,7 +309,7 @@ function pullaToast(text) {
   t.textContent = text;
   t.classList.remove('hidden');
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add('hidden'), 3500);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 3000); // un pelín menos (Renier, 2026-12-25)
 }
 function maybeAutoPulla() {
   // Al entrar, si hoy toca reclamar, el calendario se abre solo una
