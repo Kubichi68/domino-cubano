@@ -65,21 +65,29 @@ let tasajoRobos = 0;
 let shownJokes = {}; // bromas ya anunciadas en este partido (tipo -> secuencia), para que cada una salga una sola vez
 const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|broma|secuencia
 let announcedRoom = null;
-// Frases del tranque/cierre (Renier, 2026-12-22 y 2026-12-23): al
-// cerrarse la data (también en empate) sale una en
-// rotación sin repetirse seguidas dentro del partido; el servidor
-// manda seq (conclusionesCount) y letrero y nota del conteo usan
-// esta misma función, así muestran la misma frase en esa data.
+// Frases del tranque/cierre (Renier, 2026-12-22, 2026-12-23 y
+// siete nuevas el 2026-12-25): al cerrarse la data (también en
+// empate) sale una en rotación sin repetirse seguidas dentro del
+// partido; el servidor manda seq (conclusionesCount) y letrero y
+// nota del conteo usan esta misma función, así muestran la misma
+// frase en esa data.
 const FRASES_TRANQUE = [
   'Se trancó el dominó, saque usted sus propias conclusiones',
   '¡Eso es un tranque y a virarse!',
   'Esto se trancó, apílense ahí',
+  '¡Ficha abajo y se acabó!',
+  '¡Ahí quedó eso!',
+  '¡Saca la cuenta!',
+  '¡Limpiecito de polvo y paja!',
+  '¡Vamos a contar!',
+  '¡Aquí no juega nadie más!',
+  '¡Pongan las fichas boca arriba!',
 ];
 function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-25-1';
+const CLIENT_BUILD = '2026-12-25-2';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -1400,7 +1408,8 @@ function renderTable() {
     // Broma del enemigo en parejas: el compañero mató la ficha del afectado.
     const enemy = m.enemyJoke && m.enemyJoke.affected === m.passingSeat;
     // Bromas de Renier al pasarse: rotan en el partido sin repetirse
-    // seguidas (el servidor manda el nivel 0-12 en cada pase).
+    // seguidas (el servidor manda el nivel 0-23 en cada pase, y solo
+    // a quien se pasa: pase privado, 2026-12-25).
     const passJokes = [
       'Con los nudillos, que se advirtió',
       'No quiero que te mueras, pero sí que te pases',
@@ -1415,6 +1424,17 @@ function renderTable() {
       'En la mesa habían…',
       '¡Arriba, timbalero!',
       '¡PÁSATE MUERTOOO! 🫵😜 Pa\' pasarme yo también 😩😩',
+      '¡Saca el pasaporte!',
+      '¡Sigue pasando que vas bien!',
+      '¡Aire que viene un tren!',
+      '¡Aquí no hay nada pa\' ti!',
+      '¡Te quedaste mirando!',
+      '¡Eso es mirando y aprendiendo!',
+      '¡Estás pintado en la pared!',
+      '¡Viniste de espectador!',
+      '¡Cómprate un perro!',
+      '¡Te dejaron fuera de la fiesta!',
+      '¡Pide tiempo fuera!',
     ];
     const passJoke = (m.passJokeLevel !== null && m.passJokeLevel !== undefined)
       ? passJokes[m.passJokeLevel % passJokes.length] : null;
@@ -1434,28 +1454,44 @@ function renderTable() {
     // Broma de Renier: si el contrario se pasa a tu salida, quien
     // salió le dice «¡Te cogí cagando!» (sustituye la frase del pase).
     const cagando = m.cagandoSeat !== null && m.cagandoSeat !== undefined;
-    sign.textContent = cagando
-      ? passBase + ' 😂 ' + seatName(m.cagandoSeat) + ': «¡Te cogí cagando!»'
-      : passJoke ? passBase + ' 😂 ' + passJoke : passBase;
-    sign.classList.toggle('joke', true);
-    const signKey = String(m.passingSeat) + (enemy ? '-enemy' + ((m.enemyJoke && m.enemyJoke.seq) || 0) : joke ? '-joke' : '') + '-pass' + (m.passJokeSeq || 0) + (cagando ? '-cagando' + (m.cagandoSeq || 0) : '');
-    if (sign.dataset.seat !== signKey || sign.classList.contains('hidden')) {
-      sign.dataset.seat = signKey;
-      sign.classList.remove('hidden');
-      sign.classList.remove('jokeIn'); sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
+    // Pase privado (Renier, 2026-12-25): el mensaje del pase solo le
+    // sale a quien se pasa; a los demás solo les llega el toc toc,
+    // sin letrero, para que la mesa vaya más dinámica. Se quedan
+    // como estaban aprobadas «¡Te cogí cagando!» y la del enemigo,
+    // que son de la mesa entera.
+    if (!isMe && !enemy && !cagando) {
+      sign.classList.add('hidden');
+      sign.dataset.seat = '';
+    } else {
+      sign.textContent = cagando
+        ? passBase + ' 😂 ' + seatName(m.cagandoSeat) + ': «¡Te cogí cagando!»'
+        : passJoke ? passBase + ' 😂 ' + passJoke : passBase;
+      sign.classList.toggle('joke', true);
+      const signKey = String(m.passingSeat) + (enemy ? '-enemy' + ((m.enemyJoke && m.enemyJoke.seq) || 0) : joke ? '-joke' : '') + '-pass' + (m.passJokeSeq || 0) + (cagando ? '-cagando' + (m.cagandoSeq || 0) : '');
+      if (sign.dataset.seat !== signKey || sign.classList.contains('hidden')) {
+        sign.dataset.seat = signKey;
+        sign.classList.remove('hidden');
+        sign.classList.remove('jokeIn'); sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
+      }
     }
-  } else if (m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || ((sign.dataset.seat || '') === 'think-' + (m.thinkSeq || 0) || (sign.dataset.seat || '').startsWith('think-' + (m.thinkSeq || 0) + '-')) || (m.thinkLevel === 'kimba' && (m.thinkSeq || 0) === (shownJokes.think || 0) && (m.thinkPhase || 0) > (shownJokes.thinkPhase || 0)))) {
+  } else if (mine && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && m.thinkJokeSeat === mine.seat && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || ((sign.dataset.seat || '') === 'think-' + (m.thinkSeq || 0) || (sign.dataset.seat || '').startsWith('think-' + (m.thinkSeq || 0) + '-')) || (m.thinkLevel === 'kimba' && (m.thinkSeq || 0) === (shownJokes.think || 0) && (m.thinkPhase || 0) > (shownJokes.thinkPhase || 0)))) {
     // Bromas de Renier: quien piensa demasiado oye una frase que rota
-    // en el partido para no repetirse. La de Kimbá es un diálogo en dos
-    // letreros seguidos: un contrario pregunta «¿Quién va?» y el
-    // compañero del que piensa responde «Kimbá es una vieja loca»
-    // (sin parejas responde otro jugador de la mesa).
+    // en el partido para no repetirse, y solo la ve él (pensar
+    // privado, 2026-12-25; el servidor tampoco manda el nivel a los
+    // demás). La de Kimbá es un diálogo en dos letreros seguidos: un
+    // contrario pregunta «¿Quién va?» y el compañero del que piensa
+    // responde «Kimbá es una vieja loca» (sin parejas responde otro
+    // jugador de la mesa); el diálogo también lo ve solo el que
+    // piensa. El aviso «¿Sigues ahí?» de inactividad sigue como
+    // estaba, para la mesa.
     const thinkTxt = {
       ajedrez: 'Juega, que esto no es ajedrez',
       marti: 'No pienses tanto, que el único que pensó fue Martí y lo mataron en Dos Ríos',
       manana: 'Piensas como si no hubiera un mañana',
       yaquelin: 'Juega ya, ¿hasta cuándo son los 15 de Yaquelin?',
       espabila: 'Espabila, que esto es para hoy',
+      rancho: '¡Agua que se quema el rancho!',
+      chivoloco: '¡No te hagas el chivo loco!',
     }[m.thinkLevel] || 'Juega, que esto no es ajedrez';
     const isMe = mine && m.thinkJokeSeat === mine.seat;
     if (m.thinkLevel === 'kimba') {
@@ -2726,16 +2762,20 @@ window.__dominoMusic = {
 // si le remontaron), sin celebración de victoria. Después, el resumen
 // completo se muestra a todos.
 let celebrateTimer = null;
-// Frase final del ganador (Renier, 2026-12-23): cuatro frases que rotan
-// sin repetirse seguidas en la pantalla del que gana (modos de tantos:
-// victoria, pollona, Culillo y zapato). La última usada se guarda en
-// el navegador para que la revancha no repita la misma. En Carga
-// Tasajo no sale y al perdedor nunca.
+// Frase final del ganador (Renier, 2026-12-23 y tres nuevas el
+// 2026-12-25): siete frases que rotan sin repetirse seguidas en la
+// pantalla del que gana (modos de tantos: victoria, pollona,
+// Culillo y zapato). La última usada se guarda en el navegador para
+// que la revancha no repita la misma. En Carga Tasajo no sale y al
+// perdedor nunca.
 const FRASES_FINAL_GANADOR = [
   '¡Maneja, que llegamos a la esquina!',
   'Cuando se termina, se acabó lo que se daba',
   "A contarse, que no hay más na'",
   '¡Entra guaguina por la puerta de la cocina!',
+  '¡Se acabó lo que se daba!',
+  '¡Recojan que nos vamos!',
+  '¡A dar agua otra vez!',
 ];
 function fraseFinalGanadorHtml() {
   let last = -1;
