@@ -21,7 +21,11 @@ localStorage.setItem('dominoPid', pid);
 function pullaBackup() { try { return JSON.parse(localStorage.getItem('dominoPulla') || 'null'); } catch (e) { return null; } }
 // Sala general: pedir mi cartera y el ranking de la mesa sin entrar
 // en ninguna sala, para ver la tabla en la pantalla inicial.
-function sendHello() { send({ type: 'hello', name: localStorage.getItem('dominoName') || '', token, pid, pullaBackup: pullaBackup(), avatar: myAvatar }); }
+function identityPayload() {
+  const input = document.getElementById('name');
+  return { name: (input && input.value.trim()) || localStorage.getItem('dominoName') || '', token, pid, pullaBackup: pullaBackup(), avatar: myAvatar };
+}
+function sendHello() { send({ type: 'hello', ...identityPayload() }); }
 // Foto de perfil de cada jugador (Renier, 2026-12-23): cada cual pone
 // la suya desde su aparato; queda guardada en su localStorage
 // (recortada a 128x128) y viaja al crear/entrar a la sala, para que
@@ -87,7 +91,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-25-2';
+const CLIENT_BUILD = '2026-12-25-6';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -208,6 +212,11 @@ function connect() {
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
     if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
     if (msg.type === 'pullaReward') pullaToast('+' + msg.amount + ' pullas · ' + msg.reason);
+    if (msg.type === 'presence') renderPresence(msg);
+    if (msg.type === 'challengeInvite') showChallengeInvite(msg);
+    if (msg.type === 'challengeSent') pullaToast('⚔️ Reto enviado a ' + msg.toName + '. Esperando respuesta…');
+    if (msg.type === 'challengeNotice') pullaToast(msg.text);
+    if (msg.type === 'challengeDone') hideChallengeInvite(msg.id);
   };
 }
 // Latido (Renier, 2026-12-24: «Se volvió a bloquear» en plena
@@ -245,7 +254,7 @@ $('normasAccept').onclick = () => {
   if (pendingEntry) { const a = pendingEntry; pendingEntry = null; a(); }
 };
 $('normasCancel').onclick = () => { pendingEntry = null; $('normasBox').classList.add('hidden'); };
-$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar })); };
+$('createBtn').onclick = () => { const n = myName(); if (n) withNormas(() => send({ type: 'create', name: n, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar, publicChallenge: !!($('publicChallengeChk') && $('publicChallengeChk').checked) })); };
 $('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => { const codigo = $('code').value.trim().toUpperCase(); intentoJoin = { origen: 'manual', codigo }; send({ type: 'join', code: codigo, name: n, token, pid, pullaBackup: pullaBackup(), avatar: myAvatar }); }); };
 
 // Mi círculo de perfil en la sala general, junto a mi nombre: sin foto
@@ -276,6 +285,11 @@ $('avatarBtn').onclick = () => {
 $('avatarChangeBtn').onclick = () => { $('avatarMenu').classList.add('hidden'); $('avatarFile').click(); };
 $('avatarRemoveBtn').onclick = () => guardarMiFoto(null);
 $('name').addEventListener('input', renderAvatarBtn);
+let helloTimer = null;
+$('name').addEventListener('input', () => {
+  clearTimeout(helloTimer);
+  helloTimer = setTimeout(() => { if (!state) sendHello(); }, 500);
+});
 $('avatarFile').addEventListener('change', () => {
   const file = $('avatarFile').files && $('avatarFile').files[0];
   $('avatarFile').value = '';
@@ -333,6 +347,116 @@ function closePulla() { $('pullaBox').classList.add('hidden'); }
 $('pullaChip').onclick = openPulla;
 $('pullaClose').onclick = closePulla;
 $('pullaClaimBtn').onclick = () => send({ type: 'claimDaily' });
+// Conectados, retos libres y reto directo (Renier, 2026-12-25):
+// en la sala general se ve cuántos hay conectados y sus nombres
+// con estado libre / en sala / en partida, sin fotos; los retos
+// libres esperando con botón «Entrar», y «Retar» junto a cada
+// conectado libre. Todo en vivo, sin recargar.
+let presenceData = { connected: [], challenges: [] };
+let challengeInvite = null;
+let challengeTimer = null;
+const MODE_LABELS = { parejas: 'Por parejas', '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena' };
+const PACE_LABELS = { clasica: 'Clásica', expres: 'Exprés', minuto: '1 minuto por turno' };
+function renderPresence(msg) {
+  presenceData = { connected: msg.connected || [], challenges: msg.challenges || [] };
+  const count = $('connectedCount');
+  if (count) count.textContent = String(presenceData.connected.length);
+  const list = $('connectedList');
+  if (list) {
+    list.innerHTML = '';
+    if (!presenceData.connected.length) {
+      list.innerHTML = '<p class="hint">Escribe tu nombre y aparecerás conectado con tu gente.</p>';
+    }
+    for (const person of presenceData.connected) {
+      const row = document.createElement('div');
+      row.className = 'presenceRow';
+      const status = person.status === 'libre' ? '🟢 Libre' : person.status === 'sala' ? '🪑 En sala' : '🎲 En partida';
+      const left = document.createElement('span');
+      left.className = 'presenceName';
+      left.innerHTML = '<b>' + escapeHtml(person.name) + '</b>' + (person.me ? ' (tú)' : '') +
+        ' <span class="presenceStatus">' + status + (person.busy ? ' · reto esperando' : '') + '</span>';
+      row.appendChild(left);
+      if (person.canChallenge) {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = '⚔️ Retar';
+        btn.onclick = () => {
+          const n = myName(); if (!n) return;
+          withNormas(() => send({ type: 'challenge', targetId: person.id, ...identityPayload(), name: n }));
+        };
+        row.appendChild(btn);
+      }
+      list.appendChild(row);
+    }
+  }
+  const open = $('openChallengesList');
+  if (open) {
+    open.innerHTML = '';
+    if (!presenceData.challenges.length) {
+      open.innerHTML = '<p class="hint">Ahora mismo no hay retos libres esperando. Crea tu sala como reto libre y tu gente te verá aquí.</p>';
+    }
+    for (const reto of presenceData.challenges) {
+      const row = document.createElement('div');
+      row.className = 'presenceRow';
+      const left = document.createElement('span');
+      left.className = 'presenceName';
+      const tantos = reto.target ? ' · a ' + reto.target + ' tantos' : ' · sin tantos';
+      const campeones = reto.campeones ? ' · Mesa de los Campeones' : '';
+      left.innerHTML = '<b>' + escapeHtml(reto.creator) + '</b> · ' + escapeHtml(MODE_LABELS[reto.mode] || reto.mode) +
+        tantos + ' · ' + escapeHtml(PACE_LABELS[reto.pace] || reto.pace) + campeones +
+        '<br><span class="presenceStatus">' + reto.seated + '/' + reto.capacity + ' sentados · ' +
+        reto.freeSeats + (reto.freeSeats === 1 ? ' asiento libre' : ' asientos libres') + '</span>';
+      row.appendChild(left);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = 'Entrar';
+      btn.onclick = () => {
+        const n = myName(); if (!n) return;
+        withNormas(() => {
+          intentoJoin = { origen: 'manual', codigo: '' };
+          send({ type: 'joinPublic', challengeId: reto.id, ...identityPayload(), name: n });
+        });
+      };
+      row.appendChild(btn);
+      open.appendChild(row);
+    }
+  }
+}
+function showChallengeInvite(msg) {
+  challengeInvite = msg;
+  $('challengeText').textContent = msg.fromName + ' te reta a un 1 contra 1.';
+  $('challengeBox').classList.remove('hidden');
+  vibrar(200);
+  const tick = () => {
+    const secs = Math.max(0, Math.ceil(((msg.expiresAt || Date.now()) - Date.now()) / 1000));
+    $('challengeSecs').textContent = String(secs);
+    if (secs <= 0) hideChallengeInvite(msg.id);
+  };
+  clearInterval(challengeTimer);
+  tick();
+  challengeTimer = setInterval(tick, 500);
+}
+function hideChallengeInvite(id) {
+  if (id && challengeInvite && challengeInvite.id !== id) return;
+  challengeInvite = null;
+  clearInterval(challengeTimer);
+  const box = $('challengeBox');
+  if (box) box.classList.add('hidden');
+}
+$('challengeAcceptBtn').onclick = () => {
+  if (!challengeInvite) return;
+  const id = challengeInvite.id;
+  const n = myName(); if (!n) return;
+  withNormas(() => {
+    hideChallengeInvite(id);
+    send({ type: 'challengeReply', id, accept: true, ...identityPayload(), name: n });
+  });
+};
+$('challengeRejectBtn').onclick = () => {
+  if (!challengeInvite) return;
+  const id = challengeInvite.id;
+  hideChallengeInvite(id);
+  send({ type: 'challengeReply', id, accept: false, ...identityPayload() });
+};
+
 // Ranking de la mesa en la sala general (Renier, 2026-12-23):
 // ganadas, perdidas, pollonas, zapatos y culillos de cada jugador
 // humano, solo nombre y números: la foto no va en el ranking
@@ -364,7 +488,8 @@ function renderVersus() {
   rows.forEach((row) => {
     const tr = document.createElement('tr');
     tr.innerHTML = '<td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
-      '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td>' +
+      '<td><b>' + (row.played !== undefined ? row.played : row.won + row.lost) + '</b></td>' +
+      '<td>' + row.won + '</td><td>' + row.lost + '</td>' +
       '<td>+' + (row.pollonasGiven || 0) + ' / −' + (row.pollonasReceived || 0) + '</td>' +
       '<td>+' + (row.zapatosGiven || 0) + ' / −' + (row.zapatosReceived || 0) + '</td>';
     tbl.appendChild(tr);
@@ -445,9 +570,9 @@ $('copyBtn').onclick = () => copyLink($('copyBtn'));
 $('copyBtn2').onclick = () => copyLink($('copyBtn2'));
 $('startBtn').onclick = () => send({ type: 'start' });
 function sendSettings() {
-  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value) });
+  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked) });
 }
-for (const id of ['targetSel', 'paceSel', 'campeonesChk', 'jugadoresSel']) $(id).onchange = sendSettings;
+for (const id of ['targetSel', 'paceSel', 'campeonesChk', 'jugadoresSel', 'publicChallengeLobbyChk']) $(id).onchange = sendSettings;
 $('modeSel').onchange = () => {
   // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
@@ -858,6 +983,7 @@ function renderLobby() {
   $('modeSel').value = state.settings.mode;
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
   $('botsChk').checked = !!state.settings.fillBots;
+  if ($('publicChallengeLobbyChk')) $('publicChallengeLobbyChk').checked = !!state.settings.publicChallenge;
   const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
   const waiting = state.settings.mode === 'tasajo'
     ? (!state.settings.fillBots && seatedHumans < 2)
@@ -1474,16 +1600,17 @@ function renderTable() {
         sign.classList.remove('jokeIn'); sign.classList.remove('knock'); void sign.offsetWidth; sign.classList.add('knock');sign.classList.remove('knock'); sign.classList.remove('jokeIn'); void sign.offsetWidth; sign.classList.add('jokeIn');
       }
     }
-  } else if (mine && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && m.thinkJokeSeat === mine.seat && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || ((sign.dataset.seat || '') === 'think-' + (m.thinkSeq || 0) || (sign.dataset.seat || '').startsWith('think-' + (m.thinkSeq || 0) + '-')) || (m.thinkLevel === 'kimba' && (m.thinkSeq || 0) === (shownJokes.think || 0) && (m.thinkPhase || 0) > (shownJokes.thinkPhase || 0)))) {
-    // Bromas de Renier: quien piensa demasiado oye una frase que rota
-    // en el partido para no repetirse, y solo la ve él (pensar
-    // privado, 2026-12-25; el servidor tampoco manda el nivel a los
-    // demás). La de Kimbá es un diálogo en dos letreros seguidos: un
-    // contrario pregunta «¿Quién va?» y el compañero del que piensa
-    // responde «Kimbá es una vieja loca» (sin parejas responde otro
-    // jugador de la mesa); el diálogo también lo ve solo el que
-    // piensa. El aviso «¿Sigues ahí?» de inactividad sigue como
-    // estaba, para la mesa.
+  } else if (mine && m.thinkJokeSeat !== null && m.thinkJokeSeat !== undefined && m.thinkJokeSeat !== mine.seat && (!m.thinkSeq || (m.thinkSeq || 0) > (shownJokes.think || 0) || ((sign.dataset.seat || '') === 'think-' + (m.thinkSeq || 0) || (sign.dataset.seat || '').startsWith('think-' + (m.thinkSeq || 0) + '-')) || (m.thinkLevel === 'kimba' && (m.thinkSeq || 0) === (shownJokes.think || 0) && (m.thinkPhase || 0) > (shownJokes.thinkPhase || 0)))) {
+    // Bromas de Renier: quien piensa demasiado provoca una frase que
+    // rota en el partido para no repetirse, y les sale a los demás
+    // jugadores, contrarios y compañero; a él no, para que vea la
+    // mesa sin distracción (corrección de Renier, 2026-12-25; el
+    // servidor tampoco le manda el nivel). La de Kimbá es un diálogo
+    // en dos letreros seguidos: un contrario pregunta «¿Quién va?» y
+    // el compañero del que piensa responde «Kimbá es una vieja loca»
+    // (sin parejas responde otro jugador de la mesa). El aviso
+    // «¿Sigues ahí?» de inactividad sigue como estaba, para quien
+    // no juega.
     const thinkTxt = {
       ajedrez: 'Juega, que esto no es ajedrez',
       marti: 'No pienses tanto, que el único que pensó fue Martí y lo mataron en Dos Ríos',
@@ -1493,14 +1620,13 @@ function renderTable() {
       rancho: '¡Agua que se quema el rancho!',
       chivoloco: '¡No te hagas el chivo loco!',
     }[m.thinkLevel] || 'Juega, que esto no es ajedrez';
-    const isMe = mine && m.thinkJokeSeat === mine.seat;
     if (m.thinkLevel === 'kimba') {
       const phase = m.thinkPhase || 1;
       const speaker = phase === 1 ? m.thinkAskSeat : m.thinkAnswerSeat;
       const line = phase === 1 ? '¿Quién va?' : 'Kimbá es una vieja loca';
       sign.textContent = '😂 ' + seatName(speaker) + ': «' + line + '»';
     } else {
-      sign.textContent = isMe ? '😂 ' + thinkTxt : '😂 ' + seatName(m.thinkJokeSeat) + ': ' + thinkTxt;
+      sign.textContent = '😂 ' + seatName(m.thinkJokeSeat) + ': ' + thinkTxt;
     }
     sign.classList.add('joke');
     // Con número de secuencia (servidor nuevo) cada frase se anuncia una
@@ -1522,23 +1648,43 @@ function renderTable() {
     }
   } else if (m.startJoke && m.startJoke.phase >= 1 && ((m.startSeq || 0) > (shownJokes.start || 0) || ((sign.dataset.seat || '').startsWith('start-' + (m.startSeq || 0))) || ((m.startSeq || 0) === (shownJokes.start || 0) && (m.startJoke.phase || 0) > (shownJokes.startPhase || 0)))) {
     // Bromas de arranque de Renier (2026-12-22), diálogo en dos
-    // letreros con nombres: buena mano (5+ de un número) con su
-    // respuesta, y arranque extremo de vez en cuando con la del mudo.
+    // letreros con nombres: frase de inicio y respuesta de un rival
+    // (grupos del 2026-12-25), visible para toda la mesa.
     const sj = m.startJoke;
     const buenaTxt = {
       fidel: 'Vas a coger más pase que el hijo de Fidel en el servicio',
       coquito: 'Van a saber lo que es coquito con mortadella',
       yegua: 'Tú vas a saber lo que es amarrar yegua en ventana podrida',
     }[sj.level] || 'Van a saber lo que es coquito con mortadella';
-    const buenaReplyTxt = {
+    // Respuestas de Renier (2026-12-25) a las frases de inicio: un
+    // rival contesta en la mesa. A general, B bajarle los humos al
+    // que presume y C responder al que llora; las de siempre (suave,
+    // oso, toro, victoria y ciego/mudo) quedan en su rotación.
+    const respTxt = {
+      respA0: '¡En la mesa es donde se ve!',
+      respA1: '¡Menos lengua y más ficha!',
+      respA2: '¡Aquí no se habla, aquí se pone!',
+      respA3: "¡Juega calla'o que el pescado muere por la boca!",
+      respA4: '¡Las fichas no hablan!',
+      respB0: '¡Eso decían los del Titanic!',
+      respB1: '¡Vamos a ver si esta data camina!',
+      respB2: '¡Cuidado no te quedes con ella en la mano!',
+      respB3: '¡No cantes victoria antes de tiempo!',
+      respB4: '¡Ahorita te veo pasándote!',
+      respB5: "¡Guarda esa data pa'l final!",
+      respB6: "¡Camina pa' que te conozcan!",
+      respC0: "¡Llorón, seguro estás carga'o!",
+      respC1: '¡No llores tanto y tira!',
+      respC2: '¡Eso es cuento chino!',
+      respC3: '¡El que mucho llora, poco mama!',
+      respC4: '¡A otro perro con ese hueso!',
       suave: 'Suave, para que se te dé',
       oso: 'No se puede vender la piel del oso hasta que lo caces',
       toro: 'Hasta la punta del rabo todo es toro',
       victoria: 'No se puede cantar victoria antes de tiempo',
-    }[sj.replyLevel] || 'Suave, para que se te dé';
-    const mudoTxt = sj.replyLevel === 'mudo'
-      ? 'EL DOMINÓ LO INVENTÓ UN MUDO'
-      : 'EL DOMINÓ LO INVENTÓ UN CIEGO PARA QUE LO JUGARA UN MUDO';
+      ciegomudo: 'EL DOMINÓ LO INVENTÓ UN CIEGO PARA QUE LO JUGARA UN MUDO',
+      mudo: 'EL DOMINÓ LO INVENTÓ UN MUDO',
+    }[sj.replyLevel] || '¡En la mesa es donde se ve!';
     const extremaTxt = {
       africa: 'Estoy en África',
       playaStart: 'Estoy en la playa',
@@ -1550,7 +1696,7 @@ function renderTable() {
       const line1 = sj.kind === 'buena' ? buenaTxt : extremaTxt;
       sign.textContent = '😂 ' + seatName(sj.seat) + ': «' + line1 + '»';
     } else {
-      const line2 = sj.kind === 'buena' ? buenaReplyTxt : mudoTxt;
+      const line2 = respTxt;
       sign.textContent = '😂 ' + seatName(sj.responder) + ': «' + line2 + '»';
     }
     sign.classList.add('joke');
@@ -1592,11 +1738,13 @@ function renderTable() {
     } else if (sign.dataset.seat === casinoKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.doblaSeat !== null && m.doblaSeat !== undefined && m.doblaPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0))) {
+  } else if (mine && m.doblaForSeat !== null && m.doblaForSeat !== undefined && m.doblaForSeat === mine.seat && m.doblaSeat !== null && m.doblaSeat !== undefined && m.doblaPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|dobla|' + (m.doblaSeq || 0))) {
     // Broma de Renier: el que se va a doblar lo anuncia con su frase
     // de acostarse, en rotación sin repetirse seguida. Al doble ya
     // no le sigue el nombre del número, y al salir con doble no se
     // acuesta: anuncia su número (corrección del 2026-12-23).
+    // Privada (2026-12-25): solo la ve el jugador al que le toca
+    // jugar a continuación; el servidor ni la manda a los demás.
     const doblaTxt = {
       lager: 'Me voy a echar un lager',
       dormir: 'Voy a acostarme a dormir',
@@ -1783,13 +1931,16 @@ function renderTable() {
     } else if (sign.dataset.seat === drillKey) {
       sign.classList.remove('hidden');
     }
-  } else if (m.numSeat !== null && m.numSeat !== undefined && m.numPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0))) {
+  } else if (mine && m.numForSeat !== null && m.numForSeat !== undefined && m.numForSeat === mine.seat && m.numSeat !== null && m.numSeat !== undefined && m.numPhase === 1 && (!announcedJokes.has((m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0)) || sign.dataset.seat === (m.matchSeq || 1) + '|' + (m.handNumber || 0) + '|num|' + (m.numSeq || 0))) {
     // Corrección de Renier (2026-12-23): la frase de cada número sale
     // al jugar ese número en cualquier ficha (la cabeza nueva), ya
     // no solo al jugar su doble; al doble le queda solo la de
     // acostarse, salvo en la salida, donde anuncia su número. Va la
     // última en prioridad y el servidor la pone en
     // cola tras las demás bromas de la jugada, para no taparlas.
+    // Privada (2026-12-25): solo la ve el jugador al que le toca
+    // jugar a continuación, «para no colapsar la pagina»; el
+    // servidor ni la manda a los demás.
     const NUM_TXT = {
       0: { emoji: '⚪😂', fallback: '¡Blanquizal de Jaruco!', txt: {
       blanquizal: '¡Blanquizal de Jaruco!',

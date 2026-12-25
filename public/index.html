@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-25-2">
+<link rel="stylesheet" href="style.css?v=2026-12-25-6">
 </head>
 <body>
 <header>
@@ -43,21 +43,28 @@
     <button type="button" id="avatarRemoveBtn">Quitar foto</button>
   </div>
   <p class="hint avatarHint">Toca el círculo para poner tu foto de perfil: cada cual pone la suya y se ve en la sala junto a tu nombre.</p>
+  <label class="publicChallengeLabel"><input type="checkbox" id="publicChallengeChk"> Publicar mi sala como reto libre: los conectados la verán esperando jugador</label>
   <button id="createBtn" class="big">Crear sala</button>
   <div class="row">
     <input id="code" maxlength="6" placeholder="CÓDIGO" style="text-transform:uppercase">
     <button id="joinBtn" class="big alt">Entrar</button>
   </div>
   <p id="homeErr" class="err" aria-live="polite"></p>
-  <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro.</p>
+  <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro. Si no publicas el reto libre, tu sala solo entra por código o enlace.</p>
+  <div id="presenceBox" class="presenceBox" aria-live="polite">
+    <h3>🟢 Conectados en la app: <span id="connectedCount">…</span></h3>
+    <div id="connectedList" class="presenceList"><p class="hint">Buscando a tu gente…</p></div>
+    <h3>⚔️ Retos libres esperando jugar</h3>
+    <div id="openChallengesList" class="presenceList"><p class="hint">Ahora mismo no hay retos libres esperando.</p></div>
+  </div>
   <div id="rankingBox" class="rankingBox">
     <h3>🏆 Ranking de la mesa</h3>
     <p class="hint">Partidos de tantos: G ganadas · P perdidas · 🐔 pollonas · 🥾 zapatos · 📈 culillos. Las máquinas no cuentan.</p>
     <div class="rankingWrap"><table class="rankingTable"><thead><tr><th>#</th><th>Jugador</th><th title="Ganadas">G</th><th title="Perdidas">P</th><th title="Pollonas">🐔</th><th title="Zapatos">🥾</th><th title="Culillos">📈</th></tr></thead><tbody id="rankingTable"></tbody></table></div>
     <p id="rankingHint" class="hint">El ranking se llena jugando partidos de tantos.</p>
     <h3 class="versusTitle">⚔️ Tu cara a cara</h3>
-    <p class="hint">Tus partidos de tantos contra cada rival: a favor y en contra, con 🐔 pollonas y 🥾 zapatos dados (+) y recibidos (−). Las máquinas no cuentan.</p>
-    <div class="rankingWrap"><table class="rankingTable"><thead><tr><th>Rival</th><th title="Partidos ganados contra él">A favor</th><th title="Partidos perdidos contra él">En contra</th><th title="Pollonas dadas (+) y recibidas (−)">🐔 +/−</th><th title="Zapatos dados (+) y recibidos (−)">🥾 +/−</th></tr></thead><tbody id="versusTable"></tbody></table></div>
+    <p class="hint">Tus partidos de tantos contra cada rival: jugados, ganados y perdidos, con 🐔 pollonas y 🥾 zapatos a favor (+) y en contra (−). Las máquinas no cuentan.</p>
+    <div class="rankingWrap"><table class="rankingTable versusTable"><thead><tr><th>Rival</th><th title="Partidos jugados contra él">Jugados</th><th title="Partidos ganados contra él">Ganados</th><th title="Partidos perdidos contra él">Perdidos</th><th title="Pollonas a favor (+) y en contra (−)">🐔 +/−</th><th title="Zapatos a favor (+) y en contra (−)">🥾 +/−</th></tr></thead><tbody id="versusTable"></tbody></table></div>
     <p id="versusHint" class="hint">Juega un partido de tantos contra tu gente y aquí sale tu cara a cara.</p>
   </div>
   <p class="hint"><a href="privacidad.html" target="_blank" rel="noopener">Privacidad y normas de la mesa</a></p>
@@ -96,6 +103,7 @@
     <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100 tantos, el que gana se queda)</label>
     <label><input type="checkbox" id="sinMaquinasChk" checked> Sin máquinas: esperar jugadores</label>
     <label><input type="checkbox" id="botsChk"> Rellenar con máquinas si faltan jugadores</label>
+    <label><input type="checkbox" id="publicChallengeLobbyChk"> Reto libre público: que los conectados vean esta sala esperando</label>
     <button id="startBtn" class="big">¡A jugar!</button>
   </div>
   <p id="lobbyHint" class="hint"></p>
@@ -214,10 +222,19 @@
   </div>
 </div>
 
+<div id="challengeBox" class="modal hidden" role="dialog" aria-live="polite">
+  <div class="card challengeCard">
+    <h3>⚔️ ¡Te retan!</h3>
+    <p id="challengeText"></p>
+    <p class="hint">1 contra 1 a 150 tantos. Te quedan <b id="challengeSecs">30</b> s para responder.</p>
+    <div class="row"><button id="challengeAcceptBtn" class="big">Aceptar reto</button><button id="challengeRejectBtn" class="big alt">Rechazar</button></div>
+  </div>
+</div>
+
 <div id="pullaToast" class="hidden" aria-live="polite"></div>
 
 <div id="celebration" class="hidden"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-25-2"></script>
+<script src="client.js?v=2026-12-25-6"></script>
 </body>
 </html>

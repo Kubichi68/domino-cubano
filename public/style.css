@@ -411,3 +411,35 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 /* Tu cara a cara bajo el ranking (Renier, 2026-12-24): misma tabla
    sencilla, solo nombre y números, sin fotos. */
 .versusTitle{margin:16px 0 4px}
+
+/* Conectados y retos libres en la sala general (Renier, 2026-12-25):
+   listas desplazables, sin fotos, legibles en vertical y horizontal. */
+.publicChallengeLabel{display:flex;gap:8px;align-items:flex-start;text-align:left;font-size:14px;line-height:1.35}
+.publicChallengeLabel input{width:auto;margin-top:3px;flex:0 0 auto}
+.presenceBox{margin-top:16px;border-top:2px solid #dbe4f5;padding-top:10px;text-align:left}
+.presenceBox h3{margin:12px 0 6px}
+.presenceBox h3:first-child{margin-top:0}
+.presenceList{max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid #e3eaf6;border-radius:10px;padding:4px 8px;background:#f8fbff}
+.presenceList .hint{margin:8px 2px}
+.presenceRow{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid #e3eaf6}
+.presenceRow:last-child{border-bottom:0}
+.presenceName{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.presenceStatus{opacity:.72;font-size:13px;white-space:nowrap}
+.presenceBtn{flex:0 0 auto;padding:8px 12px;border-radius:999px;background:#2471a3;font-size:14px;white-space:nowrap}
+#challengeBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:90;overflow:auto}
+#challengeBox.hidden{display:none}
+.challengeCard{max-width:420px;margin:12vh auto;text-align:center}
+.challengeCard h3{margin-top:0}
+#challengeText{font-size:20px;font-weight:800}
+.versusTable{font-size:14px}
+.versusTable th,.versusTable td{padding:6px 4px}
+@media (max-width:480px){
+  .presenceList{max-height:180px}
+  .presenceStatus{white-space:normal}
+  .versusTable{font-size:13px}
+  .versusTable th,.versusTable td{padding:5px 3px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .presenceList{max-height:150px}
+  .challengeCard{margin:4vh auto}
+}
