@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-8';
+const CLIENT_BUILD = '2026-12-26-9';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -541,6 +541,8 @@ function renderMiDomino() {
   const cur = (pulla && pulla.winStreak) || 0;
   $('miBestStreak').textContent = best + (best === 1 ? ' victoria' : ' victorias');
   $('miWinStreak').textContent = cur > 0 ? '(racha actual: ' + cur + ')' : '';
+  $('miRank').textContent = (pulla && pulla.rank && pulla.rank.name) || 'Aprendiz';
+  $('miTotalTantos').textContent = (pulla && pulla.totalTantos) || 0;
   $('miRankingPos').textContent = pulla && pulla.rankingPos
     ? 'puesto ' + pulla.rankingPos + ' de ' + pulla.rankingTotal
     : 'sin puesto todavía';
@@ -691,10 +693,16 @@ function copyLink(btn) {
   const codigo = state && state.code ? state.code : '';
   const Share = capPlugin('Share');
   if (Share) { Share.share({ title: 'Dominó Cubano Doble 9', text: 'Entra a mi sala de dominó cubano. Código: ' + codigo, url: link, dialogTitle: 'Compartir la sala' }).catch(() => {}); return; }
-  $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText(link); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = btn.id === 'copyBtn2' ? '📋 Copiar enlace de la sala' : 'Copiar enlace'; }, 2000);
+  $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText(link); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = '📋 Copiar enlace de la sala'; }, 2000);
 }
 $('copyBtn').onclick = () => copyLink($('copyBtn'));
-$('copyBtn2').onclick = () => copyLink($('copyBtn2'));
+$('copyRoomCodeBtn').onclick = () => {
+  const btn = $('copyRoomCodeBtn');
+  const codigo = state && state.code ? state.code : '';
+  if (codigo && navigator.clipboard) navigator.clipboard.writeText(codigo);
+  btn.textContent = '¡Código copiado!';
+  setTimeout(() => { btn.textContent = 'Copiar código'; }, 2000);
+};
 $('startBtn').onclick = () => send({ type: 'start' });
 function sendSettings() {
   send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked), serie: $('serieSel') ? $('serieSel').value : 'libre' });
@@ -1095,6 +1103,9 @@ function render() {
   $('home').classList.add('hidden');
   $('chatBox').classList.remove('hidden');
   const inLobby = state.phase === 'lobby';
+  document.body.classList.toggle('inLobby', inLobby);
+  document.querySelectorAll('.lobbyQuick').forEach((b) => b.classList.toggle('hidden', !inLobby));
+  if (!inLobby) { prevLobbyPlayers = null; prevLobbyCode = null; }
   $('lobby').classList.toggle('hidden', !inLobby);
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
@@ -1110,6 +1121,16 @@ function render() {
   checkOrientation();
 }
 
+let prevLobbyPlayers = null; // id -> nombre, para avisar entra/sale una vez
+let prevLobbyCode = null;
+let lobbyToastTimer = null;
+function lobbyToast(texto) {
+  const el = $('lobbyToast'); if (!el) return;
+  el.textContent = texto;
+  el.classList.remove('hidden');
+  clearTimeout(lobbyToastTimer);
+  lobbyToastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
 function renderLobby() {
   $('roomCode').textContent = state.code;
   $('shareLink').value = (HOST_LOCAL ? 'https://' + SERVIDOR + '/' : location.origin + location.pathname) + '?sala=' + state.code;
@@ -1120,15 +1141,55 @@ function renderLobby() {
   for (let s = 0; s < n; s++) {
     const p = state.players.find((x) => x.seat === s);
     const d = document.createElement('div');
-    d.className = 'seat' + (p && p.id === state.you ? ' me' : '') + (!p ? ' empty' : '');
-    const sideLabel = state.settings.mode === 'parejas' ? (s % 2 === 0 ? 'Pareja A' : 'Pareja B') : '';
-    d.innerHTML = '<b>Asiento ' + (s + 1) + '</b> <span class="tag">' + sideLabel + '</span><br>' +
-      (p ? avatarHTML(p) + ' ' + escapeHtml(p.name) + (p.bot ? ' 🤖' : '') + (p.isHost ? ' 👑' : '') + (p.connected ? '' : ' (desconectado)') +
-        (!p.bot && p.rank ? '<br><span class="rankTag">' + escapeHtml(p.rank) + '</span> <span class="rackTag">' + escapeHtml(RACK_NAMES[p.rack] || RACK_NAMES.madera) + '</span>' : '')
-        : 'Libre — toca para sentarte');
+    const pareja = state.settings.mode === 'parejas' ? (s % 2 === 0 ? ' parejaA' : ' parejaB') : '';
+    d.className = 'seat' + pareja + (p && p.id === state.you ? ' me' : '') + (!p ? ' empty' : '');
+    const sideLabel = state.settings.mode === 'parejas' ? (s % 2 === 0 ? '🔵 Pareja A' : '🔴 Pareja B') : '';
+    const top = '<span class="seatTop">Asiento ' + (s + 1) + (sideLabel ? ' · ' + sideLabel : '') + '</span>';
+    if (p) {
+      const dot = p.bot ? '' : '<span class="connDot ' + (p.connected ? 'on' : 'off') + '" aria-hidden="true"></span>';
+      const estado = p.bot ? '🤖 Máquina' : (p.connected ? '🟢 Conectado' : '🔴 Desconectado · esperando vuelta');
+      d.innerHTML = top +
+        '<span class="seatAvatarWrap">' + avatarHTML(p) + dot + '</span>' +
+        '<b class="seatName">' + escapeHtml(p.name) + (p.isHost ? ' 👑' : '') + (p.id === state.you ? ' (tú)' : '') + '</b>' +
+        (!p.bot && p.rank ? '<span class="seatMeta"><span class="rankTag">⭐ ' + escapeHtml(p.rank) + '</span></span>' : '') +
+        '<span class="seatState">' + estado + '</span>' +
+        (p.bot ? '<button type="button" class="seatBtn">Sentarme</button>' : '');
+    } else {
+      d.innerHTML = top +
+        '<span class="seatAvatarWrap"><span class="avatar seatSilueta" aria-hidden="true">👤</span></span>' +
+        '<b class="seatName">Libre</b>' +
+        '<span class="seatState">Esperando jugador</span>' +
+        '<button type="button" class="seatBtn">Sentarme</button>';
+    }
     if (!p || (p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
     seats.appendChild(d);
   }
+  // Compartir sala: WhatsApp con invitación, código y enlace listos.
+  const wa = $('whatsappBtn');
+  if (wa) wa.href = 'https://wa.me/?text=' + encodeURIComponent('¡Échate una partida de Dominó Cubano conmigo! 🇨🇺 Entra a mi sala con el código ' + state.code + ': ' + $('shareLink').value);
+  // Indicador de visibilidad del reto libre, según el estado real.
+  const vis = $('retoVisibilidad');
+  if (vis) vis.textContent = state.settings.publicChallenge
+    ? '👁️ Público: los conectados ven esta sala esperando'
+    : '🔒 Privada: solo por código';
+  // Jugadores X/Y y aviso breve cuando alguien entra o abandona la
+  // sala de espera (una vez; reconectar el mismo no repite aviso).
+  const seatedNow = state.players.filter((x) => x.seat !== null && x.seat !== undefined && x.seat < n).length;
+  const countEl = $('lobbyCount');
+  if (countEl) countEl.textContent = 'Jugadores: ' + seatedNow + '/' + n;
+  const humansNow = new Map(state.players.filter((x) => !x.bot).map((x) => [x.id, x.name]));
+  if (prevLobbyPlayers && prevLobbyCode === state.code) {
+    const avisos = [];
+    for (const [id, nombre] of humansNow) {
+      if (id !== state.you && !prevLobbyPlayers.has(id)) avisos.push('👋 ' + nombre + ' entró a la sala');
+    }
+    for (const [id, nombre] of prevLobbyPlayers) {
+      if (id !== state.you && !humansNow.has(id)) avisos.push('🚪 ' + nombre + ' salió de la sala');
+    }
+    if (avisos.length) lobbyToast(avisos.join(' · '));
+  }
+  prevLobbyPlayers = humansNow;
+  prevLobbyCode = state.code;
   // Espera de jugadores: sin máquinas, la partida no arranca hasta completar humanos.
   $('jugadoresBox').classList.toggle('hidden', state.settings.mode !== 'quincena');
   if ([2, 3, 4].includes(state.settings.players)) $('jugadoresSel').value = String(state.settings.players);
@@ -1156,8 +1217,15 @@ function renderLobby() {
         ? 'Esperando a tu rival… comparte el enlace de la sala'
         : 'Esperando jugadores… comparte el enlace de la sala (faltan ' + (n - seatedHumans) + ')';
   }
-  $('startBtn').disabled = waiting;
-  $('startBtn').textContent = waiting ? 'Esperando jugadores…' : '¡A jugar!';
+  const startBtn = $('startBtn');
+  startBtn.disabled = waiting;
+  const faltan = Math.max(0, (state.settings.mode === 'tasajo' ? 2 : n) - seatedHumans);
+  startBtn.classList.toggle('ready', !waiting);
+  startBtn.textContent = waiting
+    ? (seatedHumans <= 0 ? 'Esperando jugadores…'
+      : faltan === 1 ? 'Falta 1 jugador'
+      : 'Faltan ' + faltan + ' jugadores')
+    : (state.settings.fillBots && faltan > 0 ? '¡Comenzar partida! (con máquinas)' : '¡Comenzar partida!');
   if (state.settings.mode === 'tasajo' && state.tasajoStartAt) {
     const secs = Math.max(0, Math.ceil((state.tasajoStartAt - Date.now()) / 1000));
     $('waitBox').classList.remove('hidden');
