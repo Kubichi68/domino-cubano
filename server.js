@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-22';
+const BUILD = '2026-12-26-23';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -786,14 +786,25 @@ function sendPulla(player) {
   const w = walletOf(player);
   if (w && player.ws && player.ws.readyState === 1) send(player, pullaPayload(w));
 }
-function awardPulla(player, amount, reason, toast = true) {
+// Animación de la Pulla (Renier, 2026-12-26): cada premio viaja con
+// su tipo para que el cliente anime la variante que toca: 'diaria'
+// (lluvia suave), 'partida' (moneda girando tras la celebración) o
+// 'tiempo' (se acumula en silencio y se anuncia al salir de la data,
+// nunca en mitad de la jugada). Si el premio cruza un rango, viaja
+// newRank y el cliente presenta la nueva categoría con explosión
+// dorada. El saldo ya va en el mensaje 'pulla' anterior.
+function awardPulla(player, amount, reason, kind = 'partida') {
   if (!player || player.bot) return 0;
   const w = walletOf(player);
   if (!w || !amount) return 0;
+  const rankBefore = rankOf(w.lifetime).name;
   w.balance += amount; w.lifetime += amount; w.updatedAt = pullaNow();
+  const rankAfter = rankOf(w.lifetime).name;
   saveWalletsSoon();
   sendPulla(player);
-  if (toast && player.ws && player.ws.readyState === 1) send(player, { type: 'pullaReward', amount, reason });
+  if (kind && player.ws && player.ws.readyState === 1) {
+    send(player, { type: 'pullaReward', amount, reason, kind, balance: w.balance, newRank: rankAfter !== rankBefore ? rankAfter : null });
+  }
   return amount;
 }
 function claimDaily(player) {
@@ -802,11 +813,7 @@ function claimDaily(player) {
   const cal = pullaCalendarInfo(w);
   if (!cal.canClaim) { sendPulla(player); return; }
   w.streak = cal.nextStreak; w.lastClaim = cal.today;
-  const reward = cal.todayReward;
-  w.balance += reward; w.lifetime += reward; w.updatedAt = pullaNow();
-  saveWalletsSoon();
-  sendPulla(player);
-  send(player, { type: 'pullaReward', amount: reward, reason: 'Día ' + cal.cycleDay + ' de tu calendario' });
+  awardPulla(player, cal.todayReward, 'Día ' + cal.cycleDay + ' de tu calendario', 'diaria');
 }
 function buyRack(player, rackId) {
   const w = walletOf(player);
@@ -999,7 +1006,7 @@ setInterval(() => {
       if (w.timeDay !== today) { w.timeDay = today; w.timeEarned = 0; }
       if (w.timeEarned >= PULLA_TIME_CAP) continue;
       w.timeEarned += 1;
-      awardPulla(p, 1, 'Tiempo en la mesa', false);
+      awardPulla(p, 1, 'Tiempo en la mesa', 'tiempo');
     }
   }
 }, PULLA_TICK_MS);
