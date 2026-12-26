@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-24';
+const BUILD = '2026-12-26-25';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -131,11 +131,65 @@ const NUMBER_SIGN_MS = 1800;
 // su destinatario, como siempre. Los contadores m.*Count se quedan
 // como secuencia para que el cliente no repita letreros; solo
 // cambia quién elige la frase.
+// Persistencia de las barajas (Renier, 2026-12-26: «sigue el
+// problema con las frases para fin del partido, solo esta
+// repitiendo la misma: Unete como voltus cinco»). La que él veía
+// repetida es la broma bajito de fin de data (cierre/tranque
+// ganado bajito, lista de 3 con Voltus), no la frase final del
+// ganador: su baraja vivía solo en memoria y se reiniciaba cada
+// vez que Render dormía o redesplegaba, así que con 3 frases
+// Voltus volvía enseguida. Ahora TODAS las barajas (finales
+// general/pollona/capicúa/tranque, bajito y el resto) se guardan
+// en disco junto a las pullas (data/frases.json; DOMINO_FRASES_FILE
+// solo para pruebas), se cargan al arrancar y se guardan al sacar
+// frase con la misma espera corta que las carteras. Límite
+// honesto: en Render Free el disco es efímero al REDESPLEGAR (ahí
+// la baraja vuelve a empezar), pero ya no se reinicia al dormir,
+// reconectar ni entre partidos seguidos.
+const FRASES_FILE = process.env.DOMINO_FRASES_FILE || path.join(__dirname, 'data', 'frases.json');
 const phraseDecks = {};
+function sanitizePhraseDeck(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const last = Number.isInteger(raw.last) && raw.last >= -1 && raw.last < 1000 ? raw.last : -1;
+  const bag = [];
+  for (const v of Array.isArray(raw.bag) ? raw.bag : []) {
+    if (Number.isInteger(v) && v >= 0 && v < 1000 && v !== last && !bag.includes(v)) bag.push(v);
+    if (bag.length >= 200) break;
+  }
+  return { bag, last };
+}
+function loadPhraseDecks() {
+  try {
+    const data = JSON.parse(fs.readFileSync(FRASES_FILE, 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    for (const [k, v] of Object.entries(data)) {
+      const key = String(k).slice(0, 64);
+      const deck = sanitizePhraseDeck(v);
+      if (key && deck) phraseDecks[key] = deck;
+    }
+  } catch (e) { /* sin archivo todavía: se empieza de cero */ }
+}
+let frasesSaveTimer = null;
+function savePhraseDecksSoon() {
+  clearTimeout(frasesSaveTimer);
+  frasesSaveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(FRASES_FILE), { recursive: true });
+      const tmp = FRASES_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(phraseDecks));
+      fs.renameSync(tmp, FRASES_FILE);
+    } catch (e) { /* disco no disponible: la baraja sigue en memoria */ }
+  }, 400);
+}
+loadPhraseDecks();
 function drawPhraseIndex(key, n) {
   if (!n || n < 1) return 0;
   let deck = phraseDecks[key];
   if (!deck) deck = phraseDecks[key] = { bag: [], last: -1 };
+  // Lo cargado de disco se sanea contra el tamaño actual de la
+  // lista (por si una lista cambió de tamaño entre versiones).
+  deck.bag = deck.bag.filter((i, pos, arr) => Number.isInteger(i) && i >= 0 && i < n && arr.indexOf(i) === pos);
+  if (!Number.isInteger(deck.last) || deck.last >= n) deck.last = -1;
   if (!deck.bag.length) {
     deck.bag = Array.from({ length: n }, (_, i) => i);
     for (let i = deck.bag.length - 1; i > 0; i--) {
@@ -149,6 +203,7 @@ function drawPhraseIndex(key, n) {
   }
   const idx = deck.bag.shift();
   deck.last = idx;
+  savePhraseDecksSoon();
   return idx;
 }
 function drawPhrase(key, levels) {
@@ -156,6 +211,7 @@ function drawPhrase(key, levels) {
 }
 function resetPhraseDecks() {
   for (const k of Object.keys(phraseDecks)) delete phraseDecks[k];
+  savePhraseDecksSoon();
 }
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
@@ -3850,6 +3906,7 @@ function pickFinalPhraseIndex(kind) {
 }
 function resetFinalPhraseDecks() {
   for (const k of Object.keys(phraseDecks)) if (k.startsWith('final:')) delete phraseDecks[k];
+  savePhraseDecksSoon();
 }
 
 function endMatch(room, forced) {
@@ -4403,4 +4460,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
