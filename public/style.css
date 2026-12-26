@@ -370,13 +370,59 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 #chain .qTile .face{width:calc(var(--qT,34px) - 4px);height:calc(var(--qT,34px) - 4px)}
 .endBtn.endN{left:50%;top:6px;transform:translateX(-50%)}
 .endBtn.endS{left:50%;bottom:6px;top:auto;transform:translateX(-50%)}
-/* Pullas en la celebración de victoria: monedas cayendo una sola vez */
-.pullaRain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.pullaRain img{position:absolute;top:-64px;width:52px;height:52px;border-radius:50%;animation:pullaFall 2.6s ease-in both}
+/* Animación «¡Has ganado Pullas!» (Renier, 2026-12-26): oscurece un
+   pelín, moneda oficial girando con destellos, +N con rebote y saldo
+   contando. Diaria = lluvia suave; partida = moneda girando tras la
+   celebración; nivel = explosión de luz dorada. Tocable para saltar.
+   Las animaciones terminan visibles (fill both) y el fundido de
+   salida lo hace la clase hidden al quitarse el overlay: nada de
+   reaparecer al acabar (lección de los letreros, 2026-12-20). */
+#pullaFx{position:fixed;inset:0;background:rgba(0,8,32,.55);z-index:95;display:flex;align-items:center;justify-content:center;padding:16px;animation:pullaFxIn .3s both;cursor:pointer}
+#pullaFx.hidden{display:none}
+@keyframes pullaFxIn{from{opacity:0}to{opacity:1}}
+.pullaFxCard{position:relative;text-align:center;color:#fff;max-width:min(92vw,420px);background:rgba(4,18,54,.88);border:3px solid #d9a514;border-radius:26px;padding:22px 18px 16px;box-shadow:0 18px 50px rgba(0,0,0,.55);animation:pullaFxCardIn .45s both}
+@keyframes pullaFxCardIn{from{transform:scale(.82);opacity:0}60%{transform:scale(1.04);opacity:1}to{transform:scale(1);opacity:1}}
+.pullaFxTitle{font-size:clamp(26px,7vw,40px);font-weight:900;color:#ffd54d;text-shadow:0 3px 0 #000;line-height:1.1}
+.pullaFxCoinWrap{position:relative;width:168px;height:168px;margin:10px auto 2px}
+.pullaFxCoin{width:168px;height:168px;border-radius:50%;box-shadow:0 10px 34px rgba(0,0,0,.55),0 0 44px rgba(255,213,77,.55);animation:pullaCoinSpin 1.5s ease-in-out both}
+/* Doble cara: al girar se ve la cruz de la moneda, nunca el texto
+   espejado. */
+.pullaFxCoin3d{position:absolute;inset:0;transform-style:preserve-3d;animation:pullaCoinSpin 1.5s ease-in-out both}
+.pullaFxCoin3d .pullaFxCoin{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;animation:none}
+.pullaFxCoin3d .pullaFxCoin.cruz{transform:rotateY(180deg)}
+@keyframes pullaCoinSpin{0%{transform:perspective(700px) rotateY(0deg) scale(.6)}55%{transform:perspective(700px) rotateY(540deg) scale(1.06)}100%{transform:perspective(700px) rotateY(720deg) scale(1)}}
+.pullaFxSpark{position:absolute;color:#ffe082;font-size:26px;text-shadow:0 0 12px #ffd54d;animation:pullaSpark .9s ease-in-out infinite alternate}
+.pullaFxSpark.s1{top:2px;left:6px}.pullaFxSpark.s2{top:14px;right:2px;animation-delay:.25s}
+.pullaFxSpark.s3{bottom:16px;left:-4px;animation-delay:.45s}.pullaFxSpark.s4{bottom:4px;right:10px;animation-delay:.65s}
+@keyframes pullaSpark{from{opacity:.25;transform:scale(.7) rotate(0deg)}to{opacity:1;transform:scale(1.25) rotate(40deg)}}
+.pullaFxAmount{font-size:clamp(34px,9vw,52px);font-weight:900;color:#ffd54d;text-shadow:0 3px 0 #000;animation:pullaAmountBounce .7s .35s both}
+@keyframes pullaAmountBounce{0%{transform:scale(.4);opacity:0}55%{transform:scale(1.18);opacity:1}75%{transform:scale(.94)}100%{transform:scale(1);opacity:1}}
+.pullaFxReason{margin:4px 0 0;font-size:17px;font-weight:800;text-shadow:0 2px 0 #000}
+.pullaFxBalance{margin:8px 0 0;font-size:19px;font-weight:800}
+.pullaFxBalance b{color:#ffd54d;font-size:24px}
+.pullaFxHint{margin:10px 0 0;font-size:13px;opacity:.85}
+.pullaFxRain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pullaFxRain img.pullaRain{position:absolute;top:-64px;width:46px;height:46px;border-radius:50%;animation:pullaFall 2.4s ease-in both}
 @keyframes pullaFall{
   0%{transform:translateY(0) rotate(0deg);opacity:0}
   12%{opacity:1}
   100%{transform:translateY(105vh) rotate(340deg);opacity:0}
+}
+.pullaFxBurst{display:none}
+#pullaFx.pullaFx-nivel .pullaFxBurst{display:block;position:absolute;inset:-58px;border-radius:50%;background:radial-gradient(circle,rgba(255,236,170,.95) 0%,rgba(255,213,77,.55) 34%,rgba(255,213,77,0) 68%);animation:pullaBurst 1.1s ease-out both;pointer-events:none}
+@keyframes pullaBurst{0%{transform:scale(.25);opacity:0}35%{opacity:1}100%{transform:scale(1.5);opacity:.85}}
+#pullaFx.pullaFx-nivel .pullaFxCoin3d{animation-duration:1.9s}
+.pullaFxToggle{display:flex;align-items:center;gap:8px;font-weight:800;margin:6px 0 12px;cursor:pointer}
+.pullaFxToggle input{width:20px;height:20px;margin:0}
+@media (prefers-reduced-motion: reduce){
+  #pullaFx,#pullaFx .pullaFxCard,#pullaFx .pullaFxCoin3d,#pullaFx .pullaFxAmount,#pullaFx .pullaFxSpark,#pullaFx .pullaFxRain img.pullaRain,#pullaFx.pullaFx-nivel .pullaFxBurst{animation:none}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .pullaFxCoinWrap{width:104px;height:104px;margin:4px auto 0}
+  .pullaFxCoin{width:104px;height:104px}
+  .pullaFxTitle{font-size:26px}
+  .pullaFxAmount{font-size:34px}
+  .pullaFxHint{display:none}
 }
 .pullaWin{display:flex;align-items:center;justify-content:center;gap:9px;font-size:clamp(19px,4vw,28px);font-weight:900;color:#ffd54d;text-shadow:0 2px 0 #000}
 .pullaWin img{width:44px;height:44px;border-radius:50%;box-shadow:0 4px 12px rgba(0,0,0,.45)}

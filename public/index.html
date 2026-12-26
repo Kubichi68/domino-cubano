@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-26-22">
+<link rel="stylesheet" href="style.css?v=2026-12-26-23">
 </head>
 <body>
 <header>
@@ -275,6 +275,7 @@
     <p id="pullaStreak"></p>
     <div id="pullaCal" class="pullaCal"></div>
     <button id="pullaClaimBtn" class="big">Reclamar</button>
+    <label class="pullaFxToggle"><input type="checkbox" id="pullaFxChk"> ✨ Animación al ganar Pullas</label>
     <h4>🏆 Soportes de fichas</h4>
     <p class="hint">Tu soporte se ve bajo tus fichas y tu gente lo ve en la mesa. El de madera es el de la casa; los demás se compran con pullas.</p>
     <div id="pullaShop" class="pullaShop"></div>
@@ -301,9 +302,21 @@
 
 <div id="pullaToast" class="hidden" aria-live="polite"></div>
 
+<div id="pullaFx" class="hidden" role="dialog" aria-live="polite" aria-label="Has ganado Pullas">
+  <div class="pullaFxRain" aria-hidden="true"></div>
+  <div class="pullaFxCard">
+    <div class="pullaFxTitle" id="pullaFxTitle">¡Has ganado Pullas!</div>
+    <div class="pullaFxCoinWrap"><span class="pullaFxBurst" aria-hidden="true"></span><div class="pullaFxCoin3d"><img class="pullaFxCoin cara" src="assets/pulla.png" alt="Moneda Pulla"><img class="pullaFxCoin cruz" src="assets/pulla.png" alt="" aria-hidden="true"></div><span class="pullaFxSpark s1" aria-hidden="true">✦</span><span class="pullaFxSpark s2" aria-hidden="true">✦</span><span class="pullaFxSpark s3" aria-hidden="true">✦</span><span class="pullaFxSpark s4" aria-hidden="true">✦</span></div>
+    <div class="pullaFxAmount" id="pullaFxAmount">+0 PULLAS</div>
+    <p class="pullaFxReason" id="pullaFxReason"></p>
+    <p class="pullaFxBalance">Tu bolsillo: <b id="pullaFxSaldo">0</b> pullas</p>
+    <p class="pullaFxHint">Toca para seguir</p>
+  </div>
+</div>
+
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-26-22"></script>
+<script src="client.js?v=2026-12-26-23"></script>
 </body>
 </html>

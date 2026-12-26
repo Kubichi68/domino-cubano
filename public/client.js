@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-22';
+const CLIENT_BUILD = '2026-12-26-23';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -196,7 +196,7 @@ function connect() {
     if (msg.type === 'ping') { send({ type: 'pong' }); return; }
     if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } }
     if (msg.type === 'state') {
-      state = msg; render(); updateMusic();
+      state = msg; render(); updateMusic(); flushPullaTiempo();
     }
     if (msg.type === 'error') {
       const intento = intentoJoin; intentoJoin = null;
@@ -226,7 +226,7 @@ function connect() {
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
     if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
     if (msg.type === 'recoverResult') applyRecovered(msg);
-    if (msg.type === 'pullaReward') pullaToast('+' + msg.amount + ' pullas · ' + msg.reason);
+    if (msg.type === 'pullaReward') showPullaReward(msg);
     if (msg.type === 'presence') renderPresence(msg);
     if (msg.type === 'challengeInvite') showChallengeInvite(msg);
     if (msg.type === 'challengeSent') pullaToast('⚔️ Reto enviado a ' + msg.toName + '. Esperando respuesta…');
@@ -349,6 +349,108 @@ function pullaToast(text) {
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.add('hidden'), 3000); // un pelín menos (Renier, 2026-12-25)
 }
+// Animación «¡Has ganado Pullas!» (Renier, 2026-12-26): la pantalla
+// se oscurece un pelín, la moneda oficial gira en el centro con
+// destellos dorados, «+N PULLAS» entra con rebote y el saldo cuenta
+// hasta el nuevo total; 2-3 s y desaparece suave. Tres variantes:
+// conexión diaria = lluvia suave de monedas; partida ganada = moneda
+// girando tras la celebración de la mesa (pollona, zapato y Culillo
+// mandan primero, sin duplicar su lluvia vieja); nuevo rango =
+// explosión de luz dorada y presentación de la categoría. Las pullas
+// de tiempo NO animan en mitad de la data: se acumulan en silencio y
+// se anuncian con un aviso discreto al terminar la data, el partido
+// o al volver a la sala. Tocable para saltar; con el ajuste apagado
+// o movimiento reducido queda el aviso de siempre.
+let pullaFxEnabled = true;
+try { pullaFxEnabled = localStorage.getItem('dominoPullaFx') !== 'off'; } catch (e) {}
+let pullaFxQueue = [];
+let pullaFxShowing = false;
+let pullaFxTimer = null;
+let pullaTiempoPendiente = 0;
+function pullaFxReduced() {
+  try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+}
+function showPullaReward(msg) {
+  const amount = Number(msg.amount) || 0;
+  if (!amount) return;
+  if (msg.kind === 'tiempo') { pullaTiempoPendiente += amount; return; }
+  if (!pullaFxEnabled || pullaFxReduced()) {
+    pullaToast('+' + amount + ' pullas · ' + msg.reason + (msg.newRank ? ' · ¡Nuevo rango: ' + msg.newRank + '!' : ''));
+    return;
+  }
+  pullaFxQueue.push({
+    amount, reason: msg.reason || '',
+    kind: msg.newRank ? 'nivel' : (msg.kind === 'diaria' ? 'diaria' : 'partida'),
+    newRank: msg.newRank || null,
+    balance: Number.isFinite(msg.balance) ? msg.balance : (pulla ? pulla.balance : amount),
+  });
+  pullaFxNext();
+}
+function flushPullaTiempo() {
+  if (!pullaTiempoPendiente || !state) return;
+  if (!['handEnd', 'saleTu', 'matchEnd', 'lobby'].includes(state.phase)) return;
+  const n = pullaTiempoPendiente;
+  pullaTiempoPendiente = 0;
+  pullaToast('⏱️ +' + n + ' pullas por tiempo en la mesa');
+}
+function pullaFxNext() {
+  if (pullaFxShowing || !pullaFxQueue.length) return;
+  const item = pullaFxQueue.shift();
+  pullaFxShowing = true;
+  // La celebración de la mesa va primero: en partida la moneda espera
+  // a que la gallina, la bota o el Culillo ya estén en pantalla.
+  const delay = item.kind === 'diaria' ? 350 : 2400;
+  pullaFxTimer = setTimeout(() => pullaFxShow(item), delay);
+}
+function pullaFxShow(item) {
+  const box = $('pullaFx');
+  if (!box) { pullaFxShowing = false; pullaFxNext(); return; }
+  box.className = 'pullaFx-' + item.kind;
+  $('pullaFxTitle').textContent = item.kind === 'nivel' ? '¡Nuevo rango!' : '¡Has ganado Pullas!';
+  $('pullaFxAmount').textContent = '+' + item.amount + ' PULLAS';
+  $('pullaFxReason').textContent = item.kind === 'nivel'
+    ? 'Ahora eres ' + item.newRank + '. ¡Gracias por jugar Dominó Cubano!'
+    : (item.reason ? item.reason + ' · ' : '') + '¡Tu bolsillo sigue creciendo!';
+  const rain = box.querySelector('.pullaFxRain');
+  rain.innerHTML = '';
+  if (item.kind === 'diaria') {
+    let coins = '';
+    for (let i = 0; i < 16; i++) {
+      coins += '<img class="pullaRain" src="assets/pulla.png" alt="" style="left:' + (2 + i * 6.2) + '%;animation-delay:' + (i * 0.14).toFixed(2) + 's">';
+    }
+    rain.innerHTML = coins;
+  }
+  box.classList.remove('hidden');
+  uiSound(item.kind === 'nivel' ? 'pullaLevel' : 'pullaCoins');
+  // Contador de saldo: del total anterior al nuevo.
+  const saldoEl = $('pullaFxSaldo');
+  const from = Math.max(0, item.balance - item.amount);
+  const t0 = Date.now();
+  const tick = () => {
+    if (box.classList.contains('hidden')) return;
+    const k = Math.min(1, (Date.now() - t0) / 900);
+    saldoEl.textContent = Math.round(from + (item.balance - from) * k);
+    if (k < 1) setTimeout(tick, 40);
+  };
+  tick();
+  clearTimeout(pullaFxTimer);
+  pullaFxTimer = setTimeout(pullaFxHide, item.kind === 'nivel' ? 3200 : 2600);
+}
+function pullaFxHide() {
+  clearTimeout(pullaFxTimer);
+  const box = $('pullaFx');
+  if (box) box.classList.add('hidden');
+  pullaFxShowing = false;
+  pullaFxNext();
+}
+$('pullaFx').addEventListener('click', pullaFxHide);
+$('pullaFxChk').checked = pullaFxEnabled;
+$('pullaFxChk').onchange = () => {
+  pullaFxEnabled = !!$('pullaFxChk').checked;
+  try { localStorage.setItem('dominoPullaFx', pullaFxEnabled ? 'on' : 'off'); } catch (e) {}
+  if (!pullaFxEnabled) { pullaFxQueue = []; pullaFxHide(); }
+};
+window.__dominoPullaFx = { show: showPullaReward, state: () => ({ enabled: pullaFxEnabled, showing: pullaFxShowing, queued: pullaFxQueue.length, tiempoPendiente: pullaTiempoPendiente }) };
 function maybeAutoPulla() {
   // Al entrar, si hoy toca reclamar, el calendario se abre solo una
   // vez (nunca en mitad de una partida en curso).
@@ -3396,6 +3498,15 @@ function uiSoundSchedule(kind) {
       uiTone(ctx, 900 - i * 110, dt, 0.05, 'triangle', 0.04);
     });
   }
+  else if (kind === 'pullaCoins') {
+    // Tintineo de monedas bajito: golpecitos metálicos agudos.
+    [2093, 2637, 3136, 2637, 3520].forEach((f, i) => { uiTone(ctx, f, i * 0.09, 0.22, 'sine', 0.045); uiTone(ctx, f * 1.5, i * 0.09, 0.12, 'sine', 0.018); });
+  }
+  else if (kind === 'pullaLevel') {
+    // Nuevo rango: arpegio dorado ascendente con brillo final.
+    [784, 988, 1175, 1568].forEach((f, i) => uiTone(ctx, f, i * 0.13, 0.34, 'triangle', 0.06));
+    [2093, 2637, 3136].forEach((f, i) => uiTone(ctx, f, 0.55 + i * 0.1, 0.3, 'sine', 0.04));
+  }
   else if (kind === 'soundOff') { uiTone(ctx, 587, 0, 0.11, 'triangle', 0.05); uiTone(ctx, 392, 0.09, 0.16, 'triangle', 0.05); }
   else return false;
   return true;
@@ -3825,12 +3936,9 @@ function celebrate(kind, marks, youWon, msg) {
   // cae sobre la celebración y el titular dice cuántas fueron.
   const pullaAward = marks && marks.pullaAward ? marks.pullaAward : 0;
   if (youWon && pullaAward) {
-    let coins = '<div class="pullaRain" aria-hidden="true">';
-    for (let i = 0; i < 14; i++) {
-      coins += '<img src="assets/pulla.png" alt="" style="left:' + (4 + i * 6.8) + '%;animation-delay:' + (i * 0.13).toFixed(2) + 's">';
-    }
-    coins += '</div>';
-    html = coins + html + '<p class="pullaWin"><img src="assets/pulla.png" alt="Pulla"> +' + pullaAward + ' pullas en este partido</p>';
+    // La lluvia vieja de monedas se sustituye por la animación de la
+    // Pulla (moneda girando tras esta celebración, sin duplicar).
+    html = html + '<p class="pullaWin"><img src="assets/pulla.png" alt="Pulla"> +' + pullaAward + ' pullas en este partido</p>';
   }
   if (libre) {
     // Libre al momento: seguir jugando en otra mesa ya, o quedarse
