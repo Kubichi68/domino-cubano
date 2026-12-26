@@ -91,7 +91,7 @@ function fraseTranque(seq) {
   const n = Number(seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-25-6';
+const CLIENT_BUILD = '2026-12-26-1';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -2913,13 +2913,26 @@ window.__dominoMusic = {
 // si le remontaron), sin celebración de victoria. Después, el resumen
 // completo se muestra a todos.
 let celebrateTimer = null;
-// Frase final del ganador (Renier, 2026-12-23 y tres nuevas el
-// 2026-12-25): siete frases que rotan sin repetirse seguidas en la
-// pantalla del que gana (modos de tantos: victoria, pollona,
-// Culillo y zapato). La última usada se guarda en el navegador para
-// que la revancha no repita la misma. En Carga Tasajo no sale y al
-// perdedor nunca.
+// Frase final del ganador (Renier, 2026-12-23, tres el 2026-12-25
+// y 19 la noche del 2026-12-25/26): rotan sin repetirse seguidas en
+// la pantalla del que gana (modos de tantos: victoria, pollona,
+// Culillo y zapato). Las nuevas van primero en cada rotación y las
+// anteriores quedan al final sin perderse. Categoría según cómo se
+// ganó el partido (marks.finalKind, del servidor): pollona primero,
+// después capicúa, después tranque/cierre y después la general. La
+// última usada de cada lista se guarda en el navegador para que la
+// revancha no repita la misma. En Carga Tasajo no sale y al
+// perdedor nunca: quien pierde a cero ve solo su gallina.
 const FRASES_FINAL_GANADOR = [
+  "¡Agua pa' los gallos! Partida ganada.",
+  '¡Esto es dominó, mi socio! A recoger las fichas.',
+  '¡Se acabó el abuso! Victoria limpia.',
+  '¡Ponle cuño que esto ya tiene dueño!',
+  "¡Qué clase de clase! A estudiar pa' la próxima.",
+  '¡Recoge que nos vamos! Hoy no era tu día.',
+  '¡Llama a los bomberos, que esta mesa está encendia!',
+  '¡Demasiado nivel para una sola mesa!',
+  '¡Sigan participando! El maestro está en la sala.',
   '¡Maneja, que llegamos a la esquina!',
   'Cuando se termina, se acabó lo que se daba',
   "A contarse, que no hay más na'",
@@ -2928,13 +2941,38 @@ const FRASES_FINAL_GANADOR = [
   '¡Recojan que nos vamos!',
   '¡A dar agua otra vez!',
 ];
-function fraseFinalGanadorHtml() {
+const FRASES_FINAL_POLLONA = [
+  '¡POLLONA! Limpios y sin café.',
+  '¡POLLONA! Ni una ficha pudieron anotar.',
+  "¡Pollona de campeonato! Esto se queda pa' la historia.",
+  '¡A lavar los platos! Se fueron en blanco.',
+];
+const FRASES_FINAL_CAPICUA = [
+  '¡CAPICÚA! Con broche de oro y por las puntas.',
+  "¡Toma capicúa pa' que respetes!",
+  '¡La última ficha manda! Victoria por capicúa.',
+];
+const FRASES_FINAL_TRANQUE = [
+  '¡Trancado y ganado! Aquí se juega con cabeza.',
+  '¡Cerró la mesa y se llevó los puntos!',
+  "¡Ni pa' ti, ni pa' nadie! Pa' mi victoria por tranque.",
+];
+function fraseFinalGanadorHtml(marks) {
+  // Prioridad: pollona > capicúa > tranque > general. La pollona se
+  // mira también en marks por si la pantalla es Culillo con pollona.
+  let lista = FRASES_FINAL_GANADOR;
+  let clave = 'dominoFraseFinalGanador2';
+  const kind = marks && marks.pollonaSides && marks.pollonaSides.length
+    ? 'pollona' : (marks && marks.finalKind) || 'general';
+  if (kind === 'pollona') { lista = FRASES_FINAL_POLLONA; clave = 'dominoFraseFinalPollona'; }
+  else if (kind === 'capicua') { lista = FRASES_FINAL_CAPICUA; clave = 'dominoFraseFinalCapicua'; }
+  else if (kind === 'tranque') { lista = FRASES_FINAL_TRANQUE; clave = 'dominoFraseFinalTranque'; }
   let last = -1;
-  try { last = parseInt(localStorage.getItem('dominoFraseFinalGanador') || '-1', 10); } catch (e) { last = -1; }
-  if (!Number.isInteger(last) || last < -1 || last >= FRASES_FINAL_GANADOR.length) last = -1;
-  const next = (last + 1) % FRASES_FINAL_GANADOR.length;
-  try { localStorage.setItem('dominoFraseFinalGanador', String(next)); } catch (e) {}
-  return '<p class="fraseFinalGanador">' + FRASES_FINAL_GANADOR[next] + '</p>';
+  try { last = parseInt(localStorage.getItem(clave) || '-1', 10); } catch (e) { last = -1; }
+  if (!Number.isInteger(last) || last < -1 || last >= lista.length) last = -1;
+  const next = (last + 1) % lista.length;
+  try { localStorage.setItem(clave, String(next)); } catch (e) {}
+  return '<p class="fraseFinalGanador">' + lista[next] + '</p>';
 }
 function celebrate(kind, marks, youWon, msg) {
   const c = $('celebration');
@@ -2964,7 +3002,7 @@ function celebrate(kind, marks, youWon, msg) {
       ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
       : 'Tu rival quedó en cero: ';
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste! ¡Pollona!</div>' +
-      fraseFinalGanadorHtml() +
+      fraseFinalGanadorHtml(marks) +
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'pollona') {
@@ -2973,7 +3011,7 @@ function celebrate(kind, marks, youWon, msg) {
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
     html = '<div class="boot">🥾</div>' + (youWon
-      ? '<div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml() + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
+      ? '<div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     setTimeout(() => playSound('taconeo'), 500);
   } else if (kind === 'culillo') {
@@ -2981,13 +3019,13 @@ function celebrate(kind, marks, youWon, msg) {
     html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' +
       (youWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div>' +
       (youWon
-        ? fraseFinalGanadorHtml() + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
+        ? fraseFinalGanadorHtml(marks) + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
         : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
     if (youWon) playSound('victoria');
     else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
   } else if (kind === 'victoria') {
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml() + '<p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
+    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
