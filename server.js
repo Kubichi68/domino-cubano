@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-15';
+const BUILD = '2026-12-26-17';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -3366,10 +3366,11 @@ function playTile(room, seat, idx, end, auto = false) {
     m.qLast = { seat, sum, score, pegado };
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
     m.lastEvent = { type: 'play', seat, tile, end: resQ.armDir, auto, quincena: { sum, score, pegado } };
-    broadcast(room, { type: 'sound', sound: 'toc' });
+    const blockedQ = !pegado && isBlockedActive(room);
+    broadcast(room, { type: 'sound', sound: blockedQ ? 'fichaTranque' : 'ficha' });
     if (pegado) return endHand(room, { quincenaPegado: seat });
     maybeAnnounceUna(room, seat);
-    if (isBlockedActive(room)) return endHand(room, { quincenaTranque: true });
+    if (blockedQ) return endHand(room, { quincenaTranque: true, tileSound: true });
     m.turn = nextTurnSeat(room, seat);
     pushState(room);
     scheduleTurn(room);
@@ -3385,7 +3386,7 @@ function playTile(room, seat, idx, end, auto = false) {
     m.chain = resT.chain; m.ends = resT.ends; m.forcedTile = null; m.swapOffer = [];
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
     m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
-    broadcast(room, { type: 'sound', sound: 'toc' });
+    broadcast(room, { type: 'sound', sound: 'ficha' });
     if (hand.length === 0) {
       if (tasajoExit(room, seat, 'domino')) return true;
       m.turn = nextActiveSeat(room, seat);
@@ -3456,9 +3457,10 @@ function playTile(room, seat, idx, end, auto = false) {
   m.swapOffer = [];
   m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
   m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
-  broadcast(room, { type: 'sound', sound: 'toc' });
+  const blockedNow = hand.length > 0 && isBlockedActive(room);
+  broadcast(room, { type: 'sound', sound: blockedNow ? 'fichaTranque' : 'ficha' });
   if (hand.length === 0) return endHand(room, { dominoSeat: seat, capicua: res.capicua });
-  if (isBlockedActive(room)) return endHand(room, { blocked: true });
+  if (blockedNow) return endHand(room, { blocked: true, tileSound: true });
   maybeAnnounceUna(room, seat);
   m.turn = nextTurnSeat(room, seat);
   pushState(room);
@@ -3528,7 +3530,8 @@ function endHand(room, outcome) {
       // Broma de Renier: quedarse con muchas fichas (5+) al final.
       guardaSeats: m.hands.map((h, s2) => (s2 !== nextLeader && !isAbandonedSeat(room, s2) && h.length >= 5 ? s2 : null)).filter((x) => x !== null),
     };
-    broadcast(room, { type: 'sound', sound: pegadoSeat !== null ? 'capicua' : 'tranque' });
+    if (pegadoSeat !== null) broadcast(room, { type: 'sound', sound: 'capicua' });
+    else if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: 'tranque' });
     if (activeSeats(room).some((s2) => m.scores[s2] >= room.settings.target)) return endMatch(room);
     room.phase = 'handEnd';
     pushState(room);
@@ -3558,13 +3561,13 @@ function endHand(room, outcome) {
     }
     scored.winnerSeat = scored.tie ? null : minSeats[0];
     scored.tranque = !scored.tie && m.lastPlayInfo && m.lastPlayInfo.movesBefore > 1;
-    broadcast(room, { type: 'sound', sound: scored.tranque ? 'tranque' : 'cierre' });
+    if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: scored.tranque ? 'tranque' : 'cierre' });
     scored.playa = [];
   } else {
     scored = G.scoreBlocked(m.hands, mode, m.dataDoble);
     scored.winnerSeat = scored.tie ? null : scored.individual.indexOf(Math.min(...scored.individual));
     scored.tranque = !scored.tie && m.lastPlayInfo && m.lastPlayInfo.movesBefore > 1;
-    broadcast(room, { type: 'sound', sound: scored.tranque ? 'tranque' : 'cierre' });
+    if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: scored.tranque ? 'tranque' : 'cierre' });
     // Broma de la playa: virarse con el doble blanco o con muy pocos
     // tantos (≤9, o doble blanco con ≤15). Primera vez en el partido:
     // «Ñoo, estás en la playa»; si repite: «Y no escampa».
