@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-18';
+const BUILD = '2026-12-26-19';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -33,6 +33,8 @@ const STICKERS = {
   'dios-siempre': 'Dios Siempre', 'tu-puedes': 'Tú Puedes',
   'buena-partida': 'Buena Partida', relajate: 'Relájate', perfecto: '¡Perfecto!',
   ganador: 'Ganador', perdedor: 'Perdedor',
+  pollona: 'Pollona', zapato: 'Zapato', culillo: 'Culillo',
+  victoria: 'Victoria', derrota: 'Derrota',
 };
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
