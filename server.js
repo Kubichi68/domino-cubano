@@ -5,6 +5,7 @@ const http = require('http');
 const { WebSocketServer } = require('ws');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const G = require('./game');
 
 const app = express();
@@ -23,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-1';
+const BUILD = '2026-12-26-6';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -33,6 +34,47 @@ const SIGN_MS = 2200;
 const SIGN_LONG_MS = 2800;
 const END_SIGN_MS = 2600;
 const NUMBER_SIGN_MS = 1800;
+// Baraja de frases sin reposición en el SERVIDOR (Renier,
+// 2026-12-26: «Haz lo mismo con todas las frases, para que no se
+// repitan tenemos un repertorio»). Antes casi todo rotaba
+// secuencial por partido ((count-1) % N), así que cada partido
+// arrancaba por la primera frase y se oían siempre las mismas.
+// Ahora cada categoría (y sublista: por número, por grupo de
+// respuesta) tiene su baraja GLOBAL en el servidor: se baraja la
+// lista y sale una a una sin repetirse ninguna hasta agotarla; al
+// rebarajar, la primera no puede ser la última que salió. Global y
+// no por sala ni por aparato: no se reinicia al cambiar de móvil,
+// de navegador o de partida. Las frases privadas (pase, número,
+// acostarse) se barajan igual aquí, pero el letrero solo viaja a
+// su destinatario, como siempre. Los contadores m.*Count se quedan
+// como secuencia para que el cliente no repita letreros; solo
+// cambia quién elige la frase.
+const phraseDecks = {};
+function drawPhraseIndex(key, n) {
+  if (!n || n < 1) return 0;
+  let deck = phraseDecks[key];
+  if (!deck) deck = phraseDecks[key] = { bag: [], last: -1 };
+  if (!deck.bag.length) {
+    deck.bag = Array.from({ length: n }, (_, i) => i);
+    for (let i = deck.bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck.bag[i], deck.bag[j]] = [deck.bag[j], deck.bag[i]];
+    }
+    if (n > 1 && deck.bag[0] === deck.last) {
+      const j = 1 + Math.floor(Math.random() * (n - 1));
+      [deck.bag[0], deck.bag[j]] = [deck.bag[j], deck.bag[0]];
+    }
+  }
+  const idx = deck.bag.shift();
+  deck.last = idx;
+  return idx;
+}
+function drawPhrase(key, levels) {
+  return levels[drawPhraseIndex(key, levels.length)];
+}
+function resetPhraseDecks() {
+  for (const k of Object.keys(phraseDecks)) delete phraseDecks[k];
+}
 // Renier (2026-12-21): si un jugador abandona, se le dan 20 segundos
 // para regresar a su asiento; si no vuelve, la victoria es de quien
 // sigue sentado en la mesa. (DOMINO_ABANDON_MS solo acorta la espera
@@ -325,7 +367,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
   const challenger = playerFromPresence(fromEntry, 0);
   const challenged = playerFromPresence(entry, 1);
   const room = newRoom(challenger);
-  room.settings = { mode: '1v1', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false };
+  room.settings = { mode: '1v1', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false, serie: 'libre' };
   room.players.set(challenger.id, challenger);
   room.players.set(challenged.id, challenged);
   for (const [e, player] of [[fromEntry, challenger], [entry, challenged]]) {
@@ -408,7 +450,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -421,6 +463,68 @@ function sanitizeStats(raw) {
   return { won: num(st.won), lost: num(st.lost), pollonas: num(st.pollonas), zapatos: num(st.zapatos), culillos: num(st.culillos) };
 }
 function ensureStats(w) { w.stats = sanitizeStats(w.stats); return w.stats; }
+// Mi Dominó (Renier, 2026-12-26, propuesta de estadísticas): racha
+// de victorias seguidas y fecha de la última partida, registrados
+// desde esta versión (empiezan en 0 / sin fecha para todos, sin
+// inventar el pasado). Viven en la cartera con la misma copia de
+// respaldo en el aparato que el resto de estadísticas.
+function sanitizeStreaks(raw) {
+  const num = (v) => Math.min(1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const winStreak = num(src.winStreak);
+  const bestWinStreak = Math.max(winStreak, num(src.bestWinStreak));
+  let lastMatchAt = null;
+  const t = Date.parse(src.lastMatchAt || '');
+  if (Number.isFinite(t) && t > 0 && t <= pullaNow() + 86400000) lastMatchAt = new Date(t).toISOString();
+  return { winStreak, bestWinStreak, lastMatchAt };
+}
+function ensureStreaks(w) {
+  const st = sanitizeStreaks(w);
+  w.winStreak = st.winStreak; w.bestWinStreak = st.bestWinStreak; w.lastMatchAt = st.lastMatchAt;
+  return st;
+}
+// Código de jugador (Renier, 2026-12-26: «Con identificador para
+// que no pierdan sus datos»): código privado de recuperación,
+// aleatorio largo (16 símbolos, unos 80 bits, no secuencial ni
+// derivado del nombre), guardado en la cartera y en la copia del
+// aparato. Solo viaja a su dueño en su payload de cartera: nunca
+// en ranking, conectados, cara a cara ni mensajes a otros. Quien
+// lo tenga entra como ese jugador, como una contraseña. Límite
+// honesto: sin cuentas ni base de datos externa, si el servidor
+// se redespliega y ningún aparato con respaldo vuelve a entrar,
+// la cartera del servidor se puede perder y el código no tendrá
+// qué recuperar hasta que ese aparato restaure su copia.
+const PLAYER_CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function normalizePlayerCode(raw) {
+  let s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.startsWith('DC')) s = s.slice(2);
+  s = s.replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (s.length !== 16) return null;
+  for (const ch of s) if (!PLAYER_CODE_ALPHABET.includes(ch)) return null;
+  return 'DC-' + s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12) + '-' + s.slice(12, 16);
+}
+function generatePlayerCode() {
+  const bytes = crypto.randomBytes(16);
+  let s = '';
+  for (const b of bytes) s += PLAYER_CODE_ALPHABET[b & 31];
+  return normalizePlayerCode(s);
+}
+function walletByPlayerCode(raw) {
+  const code = normalizePlayerCode(raw);
+  if (!code) return null;
+  for (const w of wallets.values()) if (normalizePlayerCode(w.playerCode) === code) return w;
+  return null;
+}
+function ensurePlayerCode(w) {
+  const current = normalizePlayerCode(w.playerCode);
+  const owner = current ? walletByPlayerCode(current) : null;
+  if (current && (!owner || owner === w)) { w.playerCode = current; return current; }
+  let code = generatePlayerCode();
+  while (walletByPlayerCode(code)) code = generatePlayerCode();
+  w.playerCode = code;
+  saveWalletsSoon();
+  return code;
+}
 // Cara a cara (Renier, 2026-12-24: «A las estadísticas se puede
 // agregar las partidas a favor y en contra contra otros
 // jugadores», y «Añadiendo pollonas y zapatos dados y recibidos,
@@ -471,6 +575,13 @@ function adoptBackup(pid, name, backup) {
   w.wins = num(backup.wins, 1000000);
   w.stats = sanitizeStats(backup.stats);
   w.versus = sanitizeVersus(backup.versus);
+  const streaks = sanitizeStreaks({
+    winStreak: backup.winStreak !== undefined ? backup.winStreak : (backup.stats && backup.stats.winStreak),
+    bestWinStreak: backup.bestWinStreak !== undefined ? backup.bestWinStreak : (backup.stats && backup.stats.bestWinStreak),
+    lastMatchAt: backup.lastMatchAt !== undefined ? backup.lastMatchAt : (backup.stats && backup.stats.lastMatchAt),
+  });
+  w.winStreak = streaks.winStreak; w.bestWinStreak = streaks.bestWinStreak; w.lastMatchAt = streaks.lastMatchAt;
+  w.playerCode = normalizePlayerCode(backup.playerCode);
   w.avatar = validAvatar(backup.avatar);
   return w;
 }
@@ -481,7 +592,7 @@ function attachWallet(player, msg) {
   if (!pid) return null;
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
-  ensureStats(w); ensureVersus(w);
+  ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w);
   if (player.name) {
     w.name = player.name;
     // Si este jugador cambió de nombre, el cara a cara de los demás
@@ -494,7 +605,11 @@ function attachWallet(player, msg) {
   // nombre y asientos de la sala de espera. En la mesa no va, y en
   // el ranking tampoco (Renier, 2026-12-23: «la foto no debe estar
   // en el rankig»): ahí solo nombre y números.
-  if (player.avatar !== undefined) w.avatar = validAvatar(player.avatar);
+  // Solo se sustituye la foto si el mensaje la trae (aunque sea
+  // null al quitarla); si no viaja, se conserva la de la cartera o
+  // la restaurada del respaldo del aparato.
+  if (msg && msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar);
+  else if (player.avatar) w.avatar = validAvatar(player.avatar);
   return w;
 }
 function walletOf(player) { return player && player.pid ? wallets.get(player.pid) || null : null; }
@@ -540,6 +655,7 @@ function pullaPayload(w) {
   const table = pullaTable(w.pid);
   const ranking = rankingTable(w.pid);
   const stats = ensureStats(w);
+  const streaks = ensureStreaks(w);
   const versus = versusTable(w);
   return {
     type: 'pulla', build: BUILD, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
@@ -548,8 +664,8 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    stats: { ...stats }, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), avatar: validAvatar(w.avatar) },
+    stats: { ...stats }, playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -639,6 +755,21 @@ function recordMatchStats(room, marks) {
         if (zapato) st.zapatos += 1;
         if (culillo) st.culillos += 1;
       } else st.lost += 1;
+      // Racha de Mi Dominó: solo cuenta contra rivales humanos (si
+      // el otro bando es todo máquinas, ni sube ni se corta, aunque
+      // la ganada/perdida del ranking se anote como hasta ahora).
+      // Ganar suma a la racha y guarda la mejor; perder (también
+      // por abandono) la corta. La fecha de la última partida se
+      // anota siempre que el partido cuenta en estas estadísticas.
+      ensureStreaks(w);
+      const rivalHumans = wonSide
+        ? Object.entries(humans).some(([s2, list2]) => String(s2) !== String(side) && list2.length > 0)
+        : (humans[winnerSide] || []).length > 0;
+      if (rivalHumans) {
+        if (wonSide) { w.winStreak += 1; if (w.winStreak > w.bestWinStreak) w.bestWinStreak = w.winStreak; }
+        else w.winStreak = 0;
+      }
+      w.lastMatchAt = new Date(pullaNow()).toISOString();
       // Cara a cara: contra cada rival humano del bando contrario.
       // En Sólo pa' sólo el ganador suma a favor contra cada
       // perdedor y cada perdedor en contra solo contra el ganador
@@ -901,11 +1032,41 @@ function tasajoStealVictim(room, seat) {
 function newRoom(host) {
   const room = {
     code: makeCode(), publicId: 'reto' + Math.random().toString(36).slice(2, 12), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
-    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false },
-    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1,
+    settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false, serie: 'libre' },
+    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1, series: null,
   };
   rooms.set(room.code, room);
   return room;
+}
+
+// Serie acordada en la sala (Renier, 2026-12-26): jugando con un
+// amigo no podía seguir, propuso cancelar, el amigo no aceptó y
+// siguió jugando. Ahora el anfitrión configura antes de empezar:
+// 'libre' revancha como siempre (por defecto), 'uno' solo 1
+// partido sin revancha, 'mejor3' al mejor de 3 (primero en ganar
+// 2 partidos es el ganador de la serie). Visible para toda la
+// mesa antes de empezar: es acuerdo, no sorpresa. La pollona
+// suma 1 en la serie como cualquier victoria (aclarado por
+// Renier: «Déjalo en 1» era la pollona); el marcador de sala
+// (room.wins) sigue contándola como dos partidas, son contadores
+// separados. Solo modos de tantos: en Carga Tasajo/La Quincena y
+// en la Mesa de los Campeones el selector queda en libre.
+function serieMode(room) {
+  const v = room.settings && room.settings.serie;
+  return ['uno', 'mejor3'].includes(v) && !isTasajo(room) && !isQuincena(room) && !room.settings.campeones ? v : 'libre';
+}
+function serieInfo(room) {
+  const mode = serieMode(room);
+  const sr = room.series || { wins: {}, played: 0, done: false, champion: null };
+  return {
+    mode, wins: { ...sr.wins }, played: sr.played || 0,
+    done: mode !== 'libre' && !!sr.done,
+    champion: sr.champion !== undefined ? sr.champion : null,
+    canRematch: mode === 'libre' || !sr.done,
+  };
+}
+function resetSeries(room) {
+  room.series = { wins: {}, played: 0, done: false, champion: null };
 }
 
 function tasajoCountdownCheck(room) {
@@ -1004,7 +1165,7 @@ function publicState(room, forPlayer) {
   });
   const state = {
     type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null,
-    players, wins: room.wins, you: forPlayer ? forPlayer.id : null,
+    players, wins: room.wins, serie: serieInfo(room), you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
     // Pase privado y pensar para los demás (Renier, 2026-12-25): la
@@ -1184,6 +1345,10 @@ function sideScores(room) {
 
 // ---------- Flujo de la partida ----------
 function startMatch(room) {
+  // Arranque desde la sala de espera: serie nueva a cero. La
+  // revancha/siguiente partido entra con phase 'matchEnd' y sigue
+  // la serie como iba.
+  if (room.phase === 'lobby') resetSeries(room);
   room.matchSeq = (room.matchSeq || 0) + 1;
   removeBots(room);
   // Las máquinas solo rellenan si el anfitrión activó «Rellenar con máquinas»
@@ -1608,7 +1773,7 @@ function scheduleIdle(room) {
     const levels = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila'];
     m.idle = {
       seat, deadline: Date.now() + IDLE_GRACE_MS,
-      level: levels[(m.idleCount - 1) % levels.length], seq: m.idleCount,
+      level: drawPhrase('idle', levels), seq: m.idleCount,
     };
     m.lastEvent = { type: 'idleWarn', seat, seq: m.idleCount };
     pushState(room);
@@ -1846,7 +2011,7 @@ function maybeAnnouncePollo(room) {
   if (!zeroSides.length) return false;
   m.polloCount = (m.polloCount || 0) + 1;
   const polloLevels = ['calienta', 'amarra'];
-  m.polloLevel = polloLevels[(m.polloCount - 1) % polloLevels.length];
+  m.polloLevel = drawPhrase('pollo', polloLevels);
   m.polloSeats = zeroSides.flatMap((sd) => sides[sd] || []);
   m.polloPhase = 1;
   if (m.lastEvent) {
@@ -1890,14 +2055,14 @@ function pickStartReply(m, tone) {
   m.respCount = (m.respCount || 0) + 1;
   if (tone === 'general' || m.respCount % 3 === 0) {
     m.respACount = (m.respACount || 0) + 1;
-    return RESP_A[(m.respACount - 1) % RESP_A.length];
+    return drawPhrase('respA', RESP_A);
   }
   if (tone === 'lloron') {
     m.respCCount = (m.respCCount || 0) + 1;
-    return RESP_C[(m.respCCount - 1) % RESP_C.length];
+    return drawPhrase('respC', RESP_C);
   }
   m.respBCount = (m.respBCount || 0) + 1;
-  return RESP_B[(m.respBCount - 1) % RESP_B.length];
+  return drawPhrase('respB', RESP_B);
 }
 
 // Bromas de arranque de Renier (2026-12-22), en diálogo de dos
@@ -1939,7 +2104,7 @@ function maybeAnnounceStartJoke(room, delayMs) {
     m.buenaCount = (m.buenaCount || 0) + 1;
     m.buenaReplyCount = (m.buenaReplyCount || 0) + 1;
     const buenaLevels = ['fidel', 'coquito', 'yegua'];
-    const buenaLevel = buenaLevels[(m.buenaCount - 1) % buenaLevels.length];
+    const buenaLevel = drawPhrase('buena', buenaLevels);
     joke = {
       kind: 'buena', seat: best.seat, responder: contraryOf(best.seat),
       level: buenaLevel, tone: startTone('buena', buenaLevel),
@@ -1957,7 +2122,7 @@ function maybeAnnounceStartJoke(room, delayMs) {
       m.africaCount = (m.africaCount || 0) + 1;
       m.mudoCount = (m.mudoCount || 0) + 1;
       const startLevels = ['africa', 'playaStart', 'enyerbao', 'buenadata', 'tanga'];
-      const startLevel = startLevels[(m.africaCount - 1) % startLevels.length];
+      const startLevel = drawPhrase('arranque', startLevels);
       joke = {
         kind, seat, responder: contraryOf(seat),
         level: startLevel, tone: startTone(kind, startLevel),
@@ -2595,7 +2760,7 @@ function scheduleThinkJoke(room, thinkingSeat) {
   m.thinkTimer = setTimeout(() => {
     if (!rooms.has(room.code) || room.phase !== 'playing' || m.turn !== thinkingSeat || m.passingSeat !== null) return;
     m.thinkCount = (m.thinkCount || 0) + 1;
-    m.thinkLevel = ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba', 'rancho', 'chivoloco'][(m.thinkCount - 1) % 8];
+    m.thinkLevel = drawPhrase('pensar', ['ajedrez', 'marti', 'manana', 'yaquelin', 'espabila', 'kimba', 'rancho', 'chivoloco']);
     m.thinkJokeSeat = thinkingSeat;
     m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
     if (m.thinkLevel === 'kimba') {
@@ -2695,7 +2860,7 @@ function maybeAnnouncePegue(room) {
   m.pegueKey = key;
   m.pegueCount = (m.pegueCount || 0) + 1;
   const levels = ['mepegue', 'clases', 'noganaagua', 'maternidad'];
-  m.pegueLevel = levels[(m.pegueCount - 1) % levels.length];
+  m.pegueLevel = drawPhrase('pegue', levels);
   m.pegueSeat = seat; m.peguePhase = 1;
   clearTimeout(m.pegueTimer);
   const seq = m.pegueCount;
@@ -2720,7 +2885,7 @@ function maybeAnnounceUna(room, seat) {
   m.unaUsed[seat] = true;
   m.unaCount = (m.unaCount || 0) + 1;
   const levels = ['dameesa', 'venconesta', 'dameesta', 'espaldaenjabonao'];
-  m.unaLevel = levels[(m.unaCount - 1) % levels.length];
+  m.unaLevel = drawPhrase('una', levels);
   m.unaSeat = seat;
   m.unaSpeaker = nextTurnSeat(room, seat);
   m.unaPhase = 1;
@@ -2756,7 +2921,7 @@ function autoPass(room, seat) {
   // 13 de antes y 11 nuevas del 2026-12-25), sin repetirse seguidas
   // dentro del partido. Solo la ve quien se pasa.
   m.passJokeCount = (m.passJokeCount || 0) + 1;
-  m.passJokeLevel = (m.passJokeCount - 1) % 24;
+  m.passJokeLevel = drawPhraseIndex('pase', 24);
   // Broma del enemigo en parejas: el compañero cambió una cabeza que el
   // afectado tenía en la mano (le mató la ficha) y ahora se pasa.
   let enemyJoke = false;
@@ -2770,7 +2935,7 @@ function autoPass(room, seat) {
       // un contrario después.
       const hadMove = G.legalMoves(m.hands[seat], lp.endsBefore).length > 0;
       const leftWithNone = G.legalMoves(m.hands[seat], lp.endsAfter).length === 0;
-      if (hadMove && leftWithNone) { enemyJoke = true; m.enemyJokeCount = (m.enemyJokeCount || 0) + 1; m.enemyJoke = { affected: seat, partner, level: (m.enemyJokeCount - 1) % 3, seq: m.enemyJokeCount }; m.enemyJokeUsed[seat] = true; }
+      if (hadMove && leftWithNone) { enemyJoke = true; m.enemyJokeCount = (m.enemyJokeCount || 0) + 1; m.enemyJoke = { affected: seat, partner, level: drawPhraseIndex('enemigo', 3), seq: m.enemyJokeCount }; m.enemyJokeUsed[seat] = true; }
     }
   }
   // Broma de Renier (2026-12-22): si el contrario se pasa a tu
@@ -2865,10 +3030,10 @@ function triggerNumberJoke(room, seat, number, delayMs) {
   if (!m.numLastIdx) m.numLastIdx = Array(10).fill(-1);
   m.numCounts[number] = (m.numCounts[number] || 0) + 1;
   const levels = NUMBER_LEVELS[number];
-  let idx = Math.floor(Math.random() * levels.length);
-  if (levels.length > 1 && idx === m.numLastIdx[number]) idx = (idx + 1 + Math.floor(Math.random() * (levels.length - 1))) % levels.length;
-  m.numLastIdx[number] = idx;
-  m.numLevel = levels[idx];
+  // Baraja por número: no se repite ninguna frase de ese número
+  // hasta que salgan todas (y nunca la ya cantada por el anterior,
+  // que ya se excluye en triggerPlayJokes con prevSungNumber).
+  m.numLevel = drawPhrase('numero' + number, levels);
   m.numCount = (m.numCount || 0) + 1;
   m.numSeat = seat; m.numForSeat = nextTurnSeat(room, seat); m.numNumber = number; m.numPhase = delayMs ? 0 : 1;
   clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer);
@@ -2971,7 +3136,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   if (dobla) {
     m.doblaCount = (m.doblaCount || 0) + 1;
     const doblaLevels = ['lager', 'dormir', 'te', 'tabaco', 'pueblo', 'jorobo', 'quedo'];
-    m.doblaLevel = doblaLevels[(m.doblaCount - 1) % doblaLevels.length];
+    m.doblaLevel = drawPhrase('dobla', doblaLevels);
     // Privada como la del número (Renier, 2026-12-25): solo la ve el
     // jugador al que le toca jugar a continuación.
     m.doblaSeat = seat; m.doblaForSeat = nextTurnSeat(room, seat); m.doblaPhase = casino ? 0 : 1;
@@ -2994,7 +3159,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   if (agachao) {
     m.agachaoCount = (m.agachaoCount || 0) + 1;
     const agachaoLevels = ['tremendo', 'cucarachas', 'feo', 'debajomesa', 'nogana'];
-    m.agachaoLevel = agachaoLevels[(m.agachaoCount - 1) % agachaoLevels.length];
+    m.agachaoLevel = drawPhrase('agachao', agachaoLevels);
     m.agachaoSeat = seat; m.agachaoPhase = delay ? 0 : 1;
     clearTimeout(m.agachaoTimer); clearTimeout(m.agachaoPhaseTimer);
     const seq = m.agachaoCount;
@@ -3015,7 +3180,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   if (mata) {
     m.mataCount = (m.mataCount || 0) + 1;
     const mataLevels = ['pajaro', 'piedra', 'montolio', 'mojon'];
-    m.mataLevel = mataLevels[(m.mataCount - 1) % mataLevels.length];
+    m.mataLevel = drawPhrase('mata', mataLevels);
     const mataDelay = delay + (agachao ? SIGN_MS : 0);
     m.mataSeat = seat; m.mataPhase = mataDelay ? 0 : 1;
     clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer);
@@ -3036,7 +3201,7 @@ function triggerPlayJokes(room, seat, tile, opts) {
   if (pajarito) {
     m.pajaritoCount = (m.pajaritoCount || 0) + 1;
     const pajaritoLevels = ['pajarito', 'laguna'];
-    m.pajaritoLevel = pajaritoLevels[(m.pajaritoCount - 1) % pajaritoLevels.length];
+    m.pajaritoLevel = drawPhrase('pajarito', pajaritoLevels);
     const pajaritoDelay = delay + (agachao ? SIGN_MS : 0) + (mata ? SIGN_MS : 0);
     m.pajaritoSeat = seat; m.pajaritoPhase = pajaritoDelay ? 0 : 1;
     clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer);
@@ -3187,7 +3352,7 @@ function playTile(room, seat, idx, end, auto = false) {
     if (m.playStreak[seat] >= 6) {
       m.playStreak[seat] = 0;
       m.drillCount = (m.drillCount || 0) + 1;
-      m.drillLevel = ['taladro', 'pintura', 'botica'][(m.drillCount - 1) % 3];
+      m.drillLevel = drawPhrase('taladro', ['taladro', 'pintura', 'botica']);
       m.drillSeat = seat;
       clearTimeout(m.drillTimer);
       m.drillTimer = setTimeout(() => { m.drillSeat = null; m.drillLevel = null; if (rooms.has(room.code)) pushState(room); }, SIGN_MS);
@@ -3347,7 +3512,7 @@ function endHand(room, outcome) {
         // Cuatro frases que rotan para no repetirse: playa → no escampa →
         // dale Juana con la palangana → siempre anda en bikini → y vuelta.
         const levels = ['playa', 'noescampa', 'palangana', 'bikini'];
-        scored.playa.push({ seat, level: levels[(m.playaCount[seat] - 1) % 4] });
+        scored.playa.push({ seat, level: drawPhrase('playa', levels) });
       }
     });
   }
@@ -3359,7 +3524,7 @@ function endHand(room, outcome) {
     // dominó, «Se trancó el dominó, saque usted sus propias
     // conclusiones» (también en el empate por cierre/tranque).
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes = [{ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: END_SIGN_MS }];
+    scored.endJokes = [{ kind: 'conclusiones', seats: [], level: drawPhraseIndex('tranque', 10), seq: m.conclusionesCount, dur: END_SIGN_MS }];
     queueEndJokes(room, scored.endJokes);
     m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [], endJokes: scored.endJokes };
     room.phase = 'handEnd';
@@ -3380,7 +3545,7 @@ function endHand(room, outcome) {
   // pa' que el guagüero te vea → van a coger brazo aquí dando agua.
   m.mayoralCount = (m.mayoralCount || 0) + 1;
   const mayoralLevels = ['mayoral', 'guaguero', 'brazo'];
-  scored.mayoralLevel = mayoralLevels[(m.mayoralCount - 1) % mayoralLevels.length];
+  scored.mayoralLevel = drawPhrase('mayoral', mayoralLevels);
   scored.mayoralSeq = m.mayoralCount;
   // Broma de Renier (2026-12-22): si el contrario se queda con
   // muchas fichas al final de la data (5 o más, criterio a su
@@ -3409,7 +3574,7 @@ function endHand(room, outcome) {
     // Cierre o tranque: primero el anuncio de Renier, después las
     // demás bromas de fin de data en la misma cola.
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes.push({ kind: 'conclusiones', seats: [], seq: m.conclusionesCount, dur: END_SIGN_MS });
+    scored.endJokes.push({ kind: 'conclusiones', seats: [], level: drawPhraseIndex('tranque', 10), seq: m.conclusionesCount, dur: END_SIGN_MS });
   }
   if (outcome.dominoSeat !== undefined && outcome.capicua) {
     m.capicuaCount = (m.capicuaCount || 0) + 1;
@@ -3420,7 +3585,7 @@ function endHand(room, outcome) {
     // bajita, y el ganador lo anuncia en rotación sin repetirse seguida.
     m.bajitoCount = (m.bajitoCount || 0) + 1;
     const bajitoLevels = ['acomer', 'crucen', 'voltus'];
-    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: bajitoLevels[(m.bajitoCount - 1) % bajitoLevels.length], seq: m.bajitoCount, dur: END_SIGN_MS });
+    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: drawPhrase('bajito', bajitoLevels), seq: m.bajitoCount, dur: END_SIGN_MS });
   }
   if (scored.tranque && m.lastPlayInfo) {
     const tranqueSeat = m.lastPlayInfo.seat;
@@ -3428,7 +3593,7 @@ function endHand(room, outcome) {
     if (Number(tranqueSide) !== Number(scored.winSide)) {
       m.tranqueJokeCount = (m.tranqueJokeCount || 0) + 1;
       const tranqueLevels = ['quintopiso', 'trenandando', 'rueda', 'potrero', 'pichon', 'gavilan'];
-      scored.endJokes.push({ kind: 'tranquePerdio', seats: [tranqueSeat], level: tranqueLevels[(m.tranqueJokeCount - 1) % tranqueLevels.length], seq: m.tranqueJokeCount, dur: END_SIGN_MS });
+      scored.endJokes.push({ kind: 'tranquePerdio', seats: [tranqueSeat], level: drawPhrase('tranquePerdio', tranqueLevels), seq: m.tranqueJokeCount, dur: END_SIGN_MS });
     }
   }
   if (outcome.dominoSeat !== undefined) {
@@ -3437,7 +3602,7 @@ function endHand(room, outcome) {
     const con9 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 9 && t[1] === 9));
     if (con9.length) {
       m.queda9Count = (m.queda9Count || 0) + 1;
-      scored.endJokes.push({ kind: 'queda9', seats: con9, level: (m.queda9Count % 2 === 1) ? 'lechona' : 'puerca', seq: m.queda9Count, dur: END_SIGN_MS });
+      scored.endJokes.push({ kind: 'queda9', seats: con9, level: drawPhrase('queda9', ['lechona', 'puerca']), seq: m.queda9Count, dur: END_SIGN_MS });
     }
     const con6 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 6 && t[1] === 6));
     if (con6.length) {
@@ -3511,6 +3676,24 @@ function finalKindFor(marks, handHistory, opts) {
   return 'general';
 }
 
+// Baraja de frases finales del ganador (Renier, 2026-12-26: «se
+// repiten las mismas frases»): la elección vive en el SERVIDOR, no
+// en el localStorage de cada aparato (que arrancaba siempre en la
+// primera frase y se reiniciaba). Por categoría se baraja la lista
+// y se reparte una a una sin reposición hasta agotarla; al
+// rebarajar, la primera no puede ser la última que salió. Así
+// ninguna frase se repite hasta que salgan todas, juegue quien
+// juegue y desde el aparato que sea. Los tamaños deben coincidir
+// con las listas FRASES_FINAL_* de public/client.js.
+const FINAL_PHRASE_COUNTS = { general: 16, pollona: 4, capicua: 3, tranque: 3 };
+function pickFinalPhraseIndex(kind) {
+  const n = FINAL_PHRASE_COUNTS[kind] || FINAL_PHRASE_COUNTS.general;
+  return drawPhraseIndex('final:' + kind, n);
+}
+function resetFinalPhraseDecks() {
+  for (const k of Object.keys(phraseDecks)) if (k.startsWith('final:')) delete phraseDecks[k];
+}
+
 function endMatch(room, forced) {
   const m = room.match;
   const mode = room.settings.mode;
@@ -3550,9 +3733,29 @@ function endMatch(room, forced) {
     const ap = playerAtSeat(room, forced.abandonSeat);
     marks.abandon = { seat: forced.abandonSeat, name: (m.seatNames && m.seatNames[forced.abandonSeat]) || (ap ? ap.name : 'Un jugador'), voluntary: !!forced.voluntary, reason: forced.reason || null };
   }
+  // Serie: cada partido suma 1 al bando ganador, pollona incluida
+  // (en la serie vale 1; el 2 de la pollona es solo del marcador
+  // de sala, más abajo). Al llegar a 2 en mejor de 3, o al
+  // terminar el partido único, se acabó: sin revancha para nadie
+  // y salir no castiga nada.
+  if (serieMode(room) !== 'libre' && !m.seriesCounted) {
+    m.seriesCounted = true;
+    if (!room.series) resetSeries(room);
+    room.series.wins[marks.winnerSide] = (room.series.wins[marks.winnerSide] || 0) + 1;
+    room.series.played = (room.series.played || 0) + 1;
+    if (serieMode(room) === 'uno') room.series.done = true;
+    else if (room.series.wins[marks.winnerSide] >= 2) {
+      room.series.done = true;
+      room.series.champion = String(marks.winnerSide);
+    }
+  }
+  marks.serie = serieInfo(room);
   marks.finalKind = finalKindFor(marks, m.handHistory, {
     quincena: isQuincena(room), forced: !!forced, abandoned: abandonedSeats(room).length > 0,
   });
+  // Frase final elegida por el servidor (baraja sin reposición):
+  // todos los ganadores de este partido ven la misma.
+  marks.finalPhraseIndex = pickFinalPhraseIndex(marks.finalKind);
   // Resumen del partido para la pantalla final: datos curiosos verificables
   // contra el historial mano a mano.
   const hist = m.handHistory;
@@ -3646,6 +3849,31 @@ wss.on('connection', (ws) => {
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
     if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply'].includes(msg.type)) return;
+    if (msg.type === 'recoverCode') {
+      // Recuperar historial con el código de jugador, solo desde la
+      // sala general. Si el código no existe, error claro y no se
+      // toca nada del aparato. Intentos limitados por conexión.
+      const now = Date.now();
+      ws._recoverAttempts = (ws._recoverAttempts || []).filter((t) => now - t < 600000);
+      if (ws._recoverAttempts.length >= 8) {
+        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: 'Demasiados intentos seguidos. Espera unos minutos y prueba otra vez. No se borró nada.' }));
+        return;
+      }
+      ws._recoverAttempts.push(now);
+      const w = walletByPlayerCode(msg.code);
+      if (!w) {
+        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se borró nada de este aparato.' }));
+        return;
+      }
+      ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w);
+      ws.send(JSON.stringify({
+        type: 'recoverResult', ok: true, pid: w.pid, name: w.name,
+        playerCode: w.playerCode, avatar: validAvatar(w.avatar),
+        backup: pullaPayload(w).backup,
+        message: '¡Historial recuperado, ' + w.name + '! Este aparato ya es tu jugador.',
+      }));
+      return;
+    }
     if (msg.type === 'hello') {
       // Sala general: sin entrar en ninguna sala, el jugador pide su
       // cartera y el ranking de la mesa para verlos en la pantalla
@@ -3741,6 +3969,17 @@ wss.on('connection', (ws) => {
         if ([2, 3, 4].includes(Number(msg.players))) room.settings.players = Number(msg.players);
         if (msg.campeones !== undefined && room.settings.mode !== 'quincena' && room.settings.mode !== 'tasajo') { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
         if (msg.publicChallenge !== undefined) room.settings.publicChallenge = !!msg.publicChallenge;
+        // Serie: solo el anfitrión, en la sala de espera, y solo en
+        // modos de tantos sin Mesa de los Campeones; si no, libre.
+        if (msg.serie !== undefined) {
+          const serieNueva = ['uno', 'mejor3'].includes(msg.serie)
+            && room.settings.mode !== 'tasajo' && room.settings.mode !== 'quincena' && !room.settings.campeones
+            ? msg.serie : 'libre';
+          if (serieNueva !== room.settings.serie) { room.settings.serie = serieNueva; resetSeries(room); }
+        }
+        if (room.settings.mode === 'tasajo' || room.settings.mode === 'quincena' || room.settings.campeones) {
+          if (room.settings.serie !== 'libre') { room.settings.serie = 'libre'; resetSeries(room); }
+        }
         if (!room.publicId) room.publicId = 'reto' + Math.random().toString(36).slice(2, 12);
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCapacity(room);
@@ -3788,6 +4027,10 @@ wss.on('connection', (ws) => {
       }
       case 'rematch': {
         if (room.phase !== 'matchEnd') break;
+        // Partido único o serie cerrada: no hay revancha para
+        // nadie, aunque alguien la pida. Salir a la sala general
+        // no cuenta abandono ni castiga nada.
+        if (!serieInfo(room).canRematch) break;
         // Carga Tasajo: quien quedó libre y se quedó mirando vuelve a
         // sentarse si hay revancha; quien se fue a otra mesa ya no
         // está y la nueva partida arranca con los presentes.
@@ -3959,4 +4202,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, RESP_A, RESP_B, RESP_C, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode };
