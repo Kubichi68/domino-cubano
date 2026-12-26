@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-6';
+const CLIENT_BUILD = '2026-12-26-8';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -548,6 +548,22 @@ function renderMiDomino() {
   const ultima = fmtUltimaPartida(pulla && pulla.lastMatchAt);
   $('miLastMatchRow').classList.toggle('hidden', !ultima);
   if (ultima) $('miLastMatch').textContent = ultima;
+  // Últimos resultados (desde esta versión, automático al terminar):
+  // rival, marcador, GANADA/PERDIDA y fecha, máximo 10.
+  const recent = (pulla && Array.isArray(pulla.recentResults)) ? pulla.recentResults : [];
+  const list = $('miRecentResults');
+  if (list) {
+    list.innerHTML = recent.map((r) => {
+      const fecha = Number.isFinite(Date.parse(r.at || ''))
+        ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(new Date(r.at)) : '';
+      return '<li class="miRecentRow"><span class="miRecentRival">vs ' + escapeHtml(r.rival || 'Rival') +
+        ' <b>' + (Number(r.myScore) || 0) + '–' + (Number(r.rivalScore) || 0) + '</b>' +
+        (fecha ? ' <span class="miDominoSub">' + fecha + '</span>' : '') + '</span>' +
+        '<span class="miRecentBadge ' + (r.won ? 'ganada' : 'perdida') + '">' + (r.won ? 'GANADA' : 'PERDIDA') + '</span></li>';
+    }).join('');
+    const hint = $('miRecentHint');
+    if (hint) hint.classList.toggle('hidden', recent.length > 0);
+  }
 }
 // Accesos rápidos del inicio (Mi perfil / Estadísticas / Ranking):
 // scroll suave a cada tarjeta, sin salir de la sala general.
@@ -716,7 +732,26 @@ $('botsChk').onchange = () => { if ($('botsChk').checked) $('sinMaquinasChk').ch
 $('chatSend').onclick = sendChat;
 $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); $('chatInput').value = ''; } }
-function addChat(line) { const d = document.createElement('div'); d.textContent = line; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6; }
+// Mensajes rápidos del chat de mesa: van por el chat de siempre,
+// con su filtro, administrador y reportar/bloquear intactos.
+document.querySelectorAll('.chatQuickBtn').forEach((b) => {
+  b.onclick = () => send({ type: 'chat', text: b.dataset.quick });
+});
+// Indicador de mensaje nuevo con el chat minimizado.
+let chatUnread = 0;
+function renderChatBadge() {
+  const badge = $('chatBadge'); if (!badge) return;
+  badge.textContent = chatUnread ? '● ' + chatUnread + (chatUnread === 1 ? ' nuevo' : ' nuevos') : '';
+  badge.classList.toggle('hidden', !chatUnread);
+  // Centelleo dorado (Renier): brilla hasta abrir/leer el chat.
+  $('chatBox').classList.toggle('hasUnread', chatUnread > 0);
+}
+function noteChatActivity(fromOther) {
+  if (!fromOther) return;
+  if ($('chatBox').classList.contains('collapsed')) { chatUnread += 1; renderChatBadge(); }
+}
+function clearChatUnread() { chatUnread = 0; renderChatBadge(); }
+function addChat(line) { const d = document.createElement('div'); d.textContent = line; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6; noteChatActivity(true); }
 function blockedNames() { try { return JSON.parse(localStorage.getItem('dominoBloqueados') || '[]'); } catch (e) { return []; } }
 function addChatMsg(msg) {
   if (msg.fromId && msg.fromId !== myId && blockedNames().includes(msg.name)) return;
@@ -730,6 +765,7 @@ function addChatMsg(msg) {
     d.appendChild(rep); d.appendChild(blk);
   }
   $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6;
+  noteChatActivity(!!(msg.fromId && msg.fromId !== myId));
 }
 function reportMsg(msg) {
   const reason = prompt('Reportar a ' + msg.name + '. Escribe el motivo: insulto, acoso, sexual o spam', 'insulto');
@@ -1030,14 +1066,16 @@ function checkOrientation() {
 $('giradoBtn').onclick = () => { document.body.classList.add('girado'); $('rotateNotice').classList.add('hidden'); setTimeout(layoutChain, 60); };
 window.addEventListener('resize', checkOrientation);
 window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 80));
-// Chat colapsable para que no robe pantalla en horizontal.
-$('chatToggle').onclick = () => {
-  const c = $('chatBox').classList.toggle('collapsed');
-  $('chatToggle').textContent = c ? 'Mostrar' : 'Ocultar';
-};
-if (window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
-  $('chatBox').classList.add('collapsed'); $('chatToggle').textContent = 'Mostrar';
+// Chat minimizable para que no robe pantalla ni tape fichas en
+// horizontal; con mensajes nuevos, el indicador avisa sin abrirlo.
+function setChatCollapsed(c) {
+  $('chatBox').classList.toggle('collapsed', c);
+  $('chatToggle').textContent = c ? 'Ampliar' : 'Minimizar';
+  $('chatToggle').setAttribute('aria-expanded', String(!c));
+  if (!c) clearChatUnread();
 }
+$('chatToggle').onclick = () => setChatCollapsed(!$('chatBox').classList.contains('collapsed'));
+if (window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches) setChatCollapsed(true);
 
 function me() { return state && state.players.find((p) => p.id === state.you); }
 function seatName(seat) {
@@ -1141,6 +1179,83 @@ function sideLabel(seat) {
 }
 function sideName(sd) {
   return state.settings.mode === 'parejas' ? (String(sd) === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
+}
+// Nombres de los jugadores de un bando (en parejas, los dos), para
+// la tarjeta final VS y el marcador: nombres de verdad, no «Pareja A».
+function sidePlayersName(sd, marks) {
+  const names = (marks && marks.names) || [];
+  const nameAt = (seat) => names[seat] || seatName(seat);
+  if (state && state.settings.mode === 'parejas') {
+    const base = Number(sd) % 2;
+    return [base, base + 2].map(nameAt).join(' + ');
+  }
+  return nameAt(Number(sd));
+}
+function mySideOf() {
+  const mine = me();
+  return mine && mine.seat !== null && mine.seat !== undefined
+    ? String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat) : null;
+}
+// Marcador superior claro: quién va ganando (👑 y dorado) y cuánto
+// le falta para la meta del partido (100/150/200), en una línea que
+// no tapa la cadena ni empuja las fichas.
+function scorebarHtml(ss, target, extra) {
+  const sides = Object.keys(ss || {});
+  if (!sides.length) return '';
+  const top = Math.max(...sides.map((sd) => Number(ss[sd]) || 0));
+  const leaders = sides.filter((sd) => (Number(ss[sd]) || 0) === top);
+  const chips = sides.map((sd) => {
+    const leader = leaders.length === 1 && leaders[0] === sd && top > 0;
+    return '<span class="scoreChip' + (leader ? ' leader' : '') + '">' + (leader ? '👑 ' : '') +
+      escapeHtml(sidePlayersName(sd)) + ' <b>' + (Number(ss[sd]) || 0) + '</b></span>';
+  }).join('<span class="scoreVs">VS</span>');
+  const falta = Math.max(0, (Number(target) || 150) - top);
+  const estado = top === 0
+    ? 'a ' + target + ' tantos'
+    : leaders.length > 1
+      ? 'empate arriba · faltan ' + falta + ' para ' + target
+      : 'va ganando ' + escapeHtml(sidePlayersName(leaders[0])) + ' · le faltan ' + falta + ' para ' + target;
+  return chips + '<span class="scoreMeta">' + estado + (extra || '') + '</span>';
+}
+// Tarjeta protagonista de fin de partida (idea traída por Renier):
+// el resultado es lo primero que se ve, marcador grande tipo VS con
+// nombres y tantos de cada bando, Victoria/Derrota, manos, meta y
+// casillas de pases toc toc y capicúas reales del resumen.
+function finalCardHtml(marks, youWon, headline) {
+  if (!marks || !marks.sideScores || marks.winnerSide === undefined || marks.tasajo) return '';
+  const winnerSide = String(marks.winnerSide);
+  const mySide = mySideOf();
+  let sides = Object.keys(marks.sideScores);
+  if (sides.length === 2 && mySide !== null && sides.includes(mySide)) {
+    sides = [mySide, sides.find((sd) => sd !== mySide)];
+  } else {
+    sides = sides.slice().sort((a, b) => (String(b) === winnerSide) - (String(a) === winnerSide) ||
+      (Number(marks.sideScores[b]) || 0) - (Number(marks.sideScores[a]) || 0));
+  }
+  const winnerName = sidePlayersName(winnerSide, marks);
+  const title = headline || (youWon ? '¡Ganaste!' : '¡Ganó ' + winnerName + '!');
+  const target = marks.target || (state.match && state.match.target) || state.settings.target || 150;
+  const sum = marks.summary || {};
+  const hands = sum.handsPlayed !== undefined ? sum.handsPlayed : ((state.match && state.match.handHistory) || []).length;
+  const vs = sides.map((sd, i) => {
+    const won = String(sd) === winnerSide;
+    return (i ? '<span class="finalVs">VS</span>' : '') +
+      '<span class="finalSide' + (won ? ' winner' : '') + '">' +
+      '<span class="finalScore">' + (Number(marks.sideScores[sd]) || 0) + '</span>' +
+      '<span class="finalName">' + escapeHtml(sidePlayersName(sd, marks)) + '</span>' +
+      '<span class="finalTag ' + (won ? 'victoria' : 'derrota') + '">' + (won ? 'Victoria' : 'Derrota') + '</span></span>';
+  }).join('');
+  let h = '<div class="finalCard"><div class="finalTitle">🏆 FIN DE LA PARTIDA</div>' +
+    '<div class="finalHeadline">' + escapeHtml(title) + '</div>' +
+    (youWon === false ? '<div class="finalSub">Perdiste</div>' : '') +
+    '<div class="finalVsRow' + (sides.length > 2 ? ' many' : '') + '">' + vs + '</div>' +
+    '<div class="finalMeta">' + hands + (hands === 1 ? ' mano jugada' : ' manos jugadas') + ' · a ' + target + ' tantos</div>';
+  if (sum.totalPasses !== undefined || sum.capicuas !== undefined) {
+    h += '<div class="finalStats">' +
+      '<span class="finalStat"><b>' + (sum.totalPasses ?? 0) + '</b>Pases con toc toc</span>' +
+      '<span class="finalStat"><b>' + (sum.capicuas ?? 0) + '</b>Capicúas</span></div>';
+  }
+  return h + '</div>';
 }
 
 // Fichas de mi mano que casan ahora mismo (con salida obligada si la hay).
@@ -1464,17 +1579,14 @@ function renderTable() {
       (m.tasajo.exited.length ? ' · ya ganaron: ' + m.tasajo.exited.map(seatName).join(', ') : ' · el último pierde');
   } else if (state.settings.mode === 'quincena' && m.quincena) {
     const q = m.quincena;
-    $('scorebar').textContent = 'La Quincena · ' + Object.keys(ss).map((sd) => seatName(Number(sd)) + ' ' + ss[sd]).join(' · ') +
-      ' · a ' + m.target + ' tantos' +
+    $('scorebar').innerHTML = '<span class="scoreMeta">La Quincena</span>' + scorebarHtml(ss, m.target,
       (q.board ? ' · cabezas suman ' + q.sum : '') +
-      (q.last && q.last.score ? ' · +' + q.last.score + ' para ' + seatName(q.last.seat) : '');
-  } else $('scorebar').textContent = Object.keys(ss).map((sd) => {
-    const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
-    return names + ' ' + ss[sd];
-  }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '') +
+      (q.last && q.last.score ? ' · +' + q.last.score + ' para ' + escapeHtml(seatName(q.last.seat)) : ''));
+  } else $('scorebar').innerHTML = scorebarHtml(ss, m.target,
+    (m.dataDoble ? ' · ¡DATA DOBLE!' : '') +
     (state.serie && state.serie.mode === 'mejor3'
-      ? ' · 🏆 Serie: ' + Object.keys(ss).map((sd) => (state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd))) + ' ' + ((state.serie.wins || {})[sd] || 0)).join(' · ') + ' (gana 2)'
-      : state.serie && state.serie.mode === 'uno' ? ' · ⏱️ Partido único' : '');
+      ? ' · 🏆 Serie: ' + Object.keys(ss).map((sd) => escapeHtml(sidePlayersName(sd)) + ' ' + ((state.serie.wins || {})[sd] || 0)).join(' · ') + ' (gana 2)'
+      : state.serie && state.serie.mode === 'uno' ? ' · ⏱️ Partido único' : ''));
   // Contrarios: dorsos «Cuba» y cantidad; «Pasa» junto a quien está pasando.
   // Al terminar la mano todos viran sus fichas para el conteo: se ven las
   // fichas de cada contrario boca arriba con los puntos que suma su mano.
@@ -2438,16 +2550,12 @@ function resultHtml(m) {
   }
   const r = m.result;
   const s = r.summary || {};
-  const finalScore = Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + r.sideScores[sd]).join(' · ');
-  const mine = me();
-  const mySide = mine && mine.seat !== null && mine.seat !== undefined
-    ? String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat) : null;
-  let h = mySide === null
-    ? '<h3>🏆 Ganó ' + sideName(r.winnerSide) + '</h3>'
-    : mySide === String(r.winnerSide)
-      ? '<h3>🏆 ¡Ganaste!</h3>'
-      : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
-  h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
+  const mySide = mySideOf();
+  const youWon = mySide === null ? undefined : mySide === String(r.winnerSide);
+  // El resultado manda: tarjeta final protagonista primero, sin
+  // buscarlo entre los datos.
+  let h = finalCardHtml(r, youWon) ||
+    ('<h3>🏆 Ganó ' + escapeHtml(sidePlayersName(r.winnerSide, r)) + '</h3>');
   if (r.serie && r.serie.mode === 'uno') {
     h += '<p>⏱️ <b>Partido único acordado: hasta aquí, campeón.</b> Sin revancha; salir no castiga nada.</p>';
   } else if (r.serie && r.serie.mode === 'mejor3') {
@@ -2468,13 +2576,20 @@ function resultHtml(m) {
   if (r.pollonaSides.length) h += '<p><img class="henMini" src="assets/gallina-gorda.svg" alt=""> <b>¡POLLONA!</b> ' + r.pollonaSides.map(sideName).join(', ') + ' quedó en cero: cuenta como dos partidas ganadas.</p>';
   if (r.zapatoSides.length) h += '<p>🥾 <b>¡ZAPATO!</b> ' + r.zapatoSides.map(sideName).join(', ') + ' solo sumó puntos en una mano.</p>';
   if (r.culillo) h += '<p>📈 <b>¡CULILLO!</b> ' + culilloStory(m) + '</p>';
-  h += '<h4>Resumen mano a mano</h4>';
-  h += '<table class="resultTable"><tr><th>Mano</th><th>Ganó</th><th>Puntos</th><th>Nota</th><th>Pases</th></tr>';
+  h += '<h4>Resumen de manos</h4>';
+  h += '<div class="resultTableWrap"><table class="resultTable"><tr><th>Mano</th><th>Ganador</th><th>Tantos</th><th>Nota</th><th>Pases</th></tr>';
   m.handHistory.forEach((x) => {
-    h += '<tr><td>' + x.hand + '</td><td>' + (x.winSide === null ? 'Empate' : sideName(x.winSide)) + '</td><td>' + x.points + '</td><td>' +
-      (x.kind === 'quincenaPegado' ? 'Se pegó' : x.kind === 'quincenaTranque' ? 'Tranque' : x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '') + '</td><td>' + (x.passes || 0) + '</td></tr>';
+    const nota = x.kind === 'quincenaPegado' ? 'Se pegó' : x.kind === 'quincenaTranque' ? 'Tranque' : x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '';
+    const acumulado = x.running
+      ? Object.keys(x.running).map((sd) => escapeHtml(sidePlayersName(sd, r)) + ' ' + x.running[sd]).join(' · ') : '';
+    h += '<tr class="' + (x.winSide === null ? 'tieRow' : 'winRow') + '"><td>' + x.hand + '</td><td>' +
+      (x.winSide === null ? 'Empate' : escapeHtml(sidePlayersName(x.winSide, r))) + '</td><td><b>' + x.points + '</b></td><td>' +
+      (nota ? '<span class="handNote">' + nota + '</span>' : '') +
+      (acumulado ? '<details class="handDetail"><summary>Ver detalle</summary>Marcador tras la mano: ' + acumulado +
+        ' · pases toc toc: ' + (x.passes || 0) + (nota ? ' · ' + nota : '') + '</details>' : '') +
+      '</td><td>' + (x.passes || 0) + '</td></tr>';
   });
-  h += '</table>';
+  h += '</table></div>';
   h += '<h4>Datos del partido</h4><ul class="summaryList">';
   h += '<li>Manos jugadas: ' + (s.handsPlayed ?? m.handHistory.length) + '</li>';
   if (s.bestHand) h += '<li>Mano de más puntos: la ' + s.bestHand.hand + ', ' + s.bestHand.points + ' tantos para ' + sideName(s.bestHand.winSide) + '</li>';
@@ -3133,14 +3248,17 @@ function celebrate(kind, marks, youWon, msg) {
   // Carga Tasajo (Renier): al ganar tu puesto quedas libre al momento.
   const libre = !!(msg && msg.free);
   const libreText = libre ? '<p>Ya quedaste libre: puedes seguir jugando en otra mesa sin esperar a que esta termine.</p>' : '';
-  const scoreLine = marks && marks.sideScores
-    ? '<p><b>Marcador:</b> ' + Object.keys(marks.sideScores).map((sd) => sideName(sd) + ' ' + marks.sideScores[sd]).join(' · ') + '</p>'
+  const scoreLine = '';
+  const winnerLine = marks && marks.tasajo && marks.loserSeat !== null && marks.loserSeat !== undefined
+    ? '<p>' + escapeHtml((marks.names && marks.names[marks.loserSeat]) || seatName(marks.loserSeat)) + ' quedó último: cargó el tasajo.</p>'
     : '';
-  const winnerLine = marks && marks.winnerSide !== undefined
-    ? '<p>Ganó ' + sideName(marks.winnerSide) + '.</p>'
-    : marks && marks.tasajo && marks.loserSeat !== null && marks.loserSeat !== undefined
-      ? '<p>' + escapeHtml((marks.names && marks.names[marks.loserSeat]) || seatName(marks.loserSeat)) + ' quedó último: cargó el tasajo.</p>'
-      : '';
+  // Tarjeta final protagonista primero; la celebración de cada
+  // asiento (frase, gallina, bota, culillo) va debajo, como aprobada.
+  const finalHeadline = kind === 'pollona' && youWon ? '¡Ganaste! ¡Pollona!'
+    : kind === 'culillo' && youWon ? '¡Diste Culillo!'
+    : kind === 'zapato' && youWon ? '¡Ganaste! ¡Zapato!' : null;
+  const finalCard = finalCardHtml(marks, youWon, finalHeadline);
+  c.dataset.final = finalCard ? '1' : '';
   // Quien dio la pollona celebra VICTORIA (orquesta), nunca la gallina:
   // la gallina bailando es solo para quien quedó a cero.
   if (kind === 'pollona' && youWon) kind = 'victoriaPollona';
@@ -3150,23 +3268,22 @@ function celebrate(kind, marks, youWon, msg) {
     const zeroText = zeros.length
       ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
       : 'Tu rival quedó en cero: ';
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste! ¡Pollona!</div>' +
+    html = finalCard + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' +
       fraseFinalGanadorHtml(marks) +
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'pollona') {
     const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.85; a.play().catch(() => {});
-    html = '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' +
+    html = finalCard + '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' +
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
-    html = '<div class="boot">🥾</div>' + (youWon
-      ? '<div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
+    html = finalCard + '<div class="boot">🥾</div>' + (youWon
+      ? fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     setTimeout(() => playSound('taconeo'), 500);
   } else if (kind === 'culillo') {
     const needed = marks && marks.culillo ? marks.culillo.needed : '?';
-    html = '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">' +
-      (youWon ? '¡Diste Culillo!' : '¡Te dieron Culillo!') + '</div>' +
+    html = finalCard + (youWon ? '' : '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">¡Te dieron Culillo!</div>') +
       (youWon
         ? fraseFinalGanadorHtml(marks) + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
@@ -3174,7 +3291,7 @@ function celebrate(kind, marks, youWon, msg) {
     if (youWon) playSound('victoria');
     else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
   } else if (kind === 'victoria') {
-    html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>' + scoreLine;
+    html = finalCard + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>';
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
@@ -3192,14 +3309,14 @@ function celebrate(kind, marks, youWon, msg) {
     tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
     tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
   } else if (kind === 'derrota') {
-    html = '<div class="bigText">Perdiste</div>' + winnerLine + scoreLine +
+    html = finalCard + winnerLine +
       (marks.serie && marks.serie.done
         ? (marks.serie.mode === 'uno' ? '<p>⏱️ Partido único acordado: hasta aquí, campeón.</p>'
           : '<p>🏆 Serie cerrada: ' + sideName(marks.serie.champion) + ' es el campeón de la serie.</p>')
         : '<p>La revancha te espera, campeón.</p>');
     tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);
   } else { // 'fin': espectador, pantalla neutra
-    html = '<div class="bigText">Fin del partido</div>' + winnerLine + scoreLine;
+    html = finalCard || '<div class="bigText">Fin del partido</div>' + winnerLine;
   }
   // Pullas ganadas en este partido (Renier, 2026-12-22): la moneda
   // cae sobre la celebración y el titular dice cuántas fueron.
