@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" role="img" aria-label="Gallina gorda de la pollona bailando">
+  <style>
+    .wing{transform-origin:215px 225px;animation:flap .4s ease-in-out infinite alternate}
+    @keyframes flap{from{transform:rotate(5deg)}to{transform:rotate(-22deg)}}
+    .tail{transform-origin:125px 225px;animation:sway .6s ease-in-out infinite alternate}
+    @keyframes sway{from{transform:rotate(-4deg)}to{transform:rotate(6deg)}}
+    .head{transform-origin:300px 165px;animation:bob .5s ease-in-out infinite alternate}
+    @keyframes bob{from{transform:rotate(-2deg)}to{transform:rotate(3deg) translateY(3px)}}
+  </style>
+  <defs>
+    <radialGradient id="bodyGrad" cx="38%" cy="32%" r="80%">
+      <stop offset="0%" stop-color="#f9c74f"/>
+      <stop offset="55%" stop-color="#f08c1e"/>
+      <stop offset="100%" stop-color="#d35400"/>
+    </radialGradient>
+    <radialGradient id="bellyGrad" cx="45%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#fff3cf"/>
+      <stop offset="100%" stop-color="#ffd98a"/>
+    </radialGradient>
+    <linearGradient id="wingGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e8641b"/>
+      <stop offset="100%" stop-color="#a63d00"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Cola verde azulada y dorada -->
+  <g class="tail">
+    <path d="M130 215 C70 190 45 120 60 60 C95 95 120 145 138 200 Z" fill="#0aa6a6"/>
+    <path d="M140 205 C95 165 85 95 110 40 C135 85 148 140 150 195 Z" fill="#f4b41a"/>
+    <path d="M150 200 C120 150 125 85 155 35 C170 90 168 145 162 195 Z" fill="#12805c"/>
+  </g>
+
+  <!-- Patas -->
+  <g stroke="#e08900" stroke-width="9" stroke-linecap="round">
+    <line x1="185" y1="335" x2="180" y2="375"/>
+    <line x1="245" y1="335" x2="252" y2="375"/>
+  </g>
+  <g fill="#e08900">
+    <path d="M158 382 L205 382 L182 368 Z"/>
+    <path d="M230 382 L277 382 L254 368 Z"/>
+  </g>
+
+  <!-- Cuerpo gordo rojizo/dorado -->
+  <ellipse cx="212" cy="242" rx="138" ry="112" fill="url(#bodyGrad)"/>
+  <ellipse cx="228" cy="268" rx="88" ry="72" fill="url(#bellyGrad)"/>
+  <g fill="none" stroke="#b84a00" stroke-width="4" stroke-linecap="round" opacity="0.35">
+    <path d="M180 250 q18 14 36 0"/>
+    <path d="M222 262 q18 14 36 0"/>
+    <path d="M200 282 q18 14 36 0"/>
+    <path d="M240 292 q16 12 32 0"/>
+  </g>
+
+  <!-- Ala que se mueve al bailar -->
+  <g class="wing">
+    <path d="M150 215 C110 250 118 300 165 318 C205 300 218 255 200 222 C185 208 165 205 150 215 Z" fill="url(#wingGrad)"/>
+    <path d="M158 240 C140 262 145 288 168 300" fill="none" stroke="#7e2c00" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+    <path d="M182 232 C168 256 172 284 190 294" fill="none" stroke="#7e2c00" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+  </g>
+
+  <!-- Cabeza -->
+  <g class="head">
+    <circle cx="302" cy="132" r="60" fill="url(#bodyGrad)"/>
+    <!-- Cresta roja -->
+    <g fill="#e63946">
+      <circle cx="272" cy="82" r="17"/>
+      <circle cx="300" cy="72" r="21"/>
+      <circle cx="328" cy="84" r="16"/>
+    </g>
+    <!-- Barba -->
+    <ellipse cx="334" cy="182" rx="13" ry="22" fill="#e63946"/>
+    <!-- Pico amarillo -->
+    <polygon points="352,124 392,140 352,156" fill="#ffb703" stroke="#e08900" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Ojo -->
+    <circle cx="316" cy="122" r="8" fill="#2b1a08"/>
+    <circle cx="319" cy="119" r="2.8" fill="#fff"/>
+    <!-- Mejilla rosada -->
+    <circle cx="292" cy="150" r="12" fill="#ff8fab" opacity="0.85"/>
+    <!-- Sonrisa -->
+    <path d="M330 152 q10 6 20 2" fill="none" stroke="#a63d00" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+</svg>

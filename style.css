@@ -10,75 +10,238 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px;fle
 .tapetes button[aria-pressed="true"]{border-color:#fff;background:rgba(255,255,255,.3)}
 .tapetes .tAzul{background:#002a8f}.tapetes .tRojo{background:#cf142b}.tapetes .tBlanco{background:#f7f3e8;color:#17233b}
 h1{font-size:20px;margin:0}.conn{font-size:12px;opacity:.8}
+.musicBtn{padding:5px 10px;border-radius:999px;font-size:12px;background:rgba(255,255,255,.14);border:2px solid transparent;color:#fff}
+.musicBtn[aria-pressed="true"]{border-color:#fff;background:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px}
+.brandLogo{border-radius:9px;box-shadow:0 1px 5px rgba(0,0,0,.45);flex:0 0 auto}
+.heroLogo{text-align:center;margin:2px 0 4px}
+.heroLogo img{width:min(190px,52vw);height:auto;border-radius:22px;box-shadow:0 6px 18px rgba(0,17,61,.28)}
 .card{background:#fff;color:#123;margin:12px auto;max-width:640px;padding:16px;border-radius:14px}
 .hidden{display:none!important}
 label{display:block;margin:10px 0}input,select{padding:10px;border:1px solid #bbb;border-radius:8px;font-size:16px;width:100%}
 button{padding:10px 14px;border:0;border-radius:10px;background:#c0392b;color:#fff;font-weight:700;cursor:pointer}
 button.alt{background:#2471a3}button.big{width:100%;margin:8px 0;font-size:18px;padding:14px}
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row.small{font-size:13px}.row.small button{flex:0 0 auto;padding:6px 10px}
-.hint{opacity:.75;font-size:14px}.err{color:#c0392b;min-height:20px}
+.hint{opacity:.75;font-size:14px}.err{color:#c0392b;font-weight:700;margin:8px 0 0}.err:not(:empty){background:#fdecea;border:2px solid #e6b0aa;border-radius:10px;padding:10px 12px}
 #seats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
 .seat{border:2px solid #ccc;border-radius:10px;padding:10px;min-height:64px}
 .seat.me{border-color:#002a8f;background:#e8eefc}.seat.empty{opacity:.6;cursor:pointer}
-.seat .tag{font-size:12px;opacity:.7}
+".seat .tag{font-size:12px;opacity:.7}
+/* Foto de perfil de cada jugador (Renier, 2026-12-23): círculo pequeño
+   junto al nombre; sin foto, su inicial sobre azul/rojo de la bandera. */
+.avatar{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;overflow:hidden;vertical-align:middle;flex:0 0 auto;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-weight:800;font-size:15px;border:2px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.nameRow{display:flex;gap:12px;align-items:center;margin:10px 0}
+.nameRow .nameLabel{flex:1;margin:0}
+.avatarBtn{width:58px;height:58px;min-width:58px;border-radius:50%;padding:0;flex:0 0 auto;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-size:26px;border:3px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.avatarBtn .avatar{width:100%;height:100%;font-size:26px;border:0;box-shadow:none;background:none}
+.avatarMenu{display:flex;gap:8px;margin:0 0 6px}
+.avatarMenu button{flex:1;padding:8px 10px}
+.avatarHint{margin:4px 0 0}
+.seat .avatar{width:34px;height:34px;font-size:17px}
 #waitBox{background:#fef9e7;border:2px dashed #d4ac0d;border-radius:10px;padding:12px;margin:12px 0;text-align:center}
 #waitBox p{margin:0 0 8px;font-weight:700}
 button:disabled{background:#999;cursor:not-allowed;opacity:.7}
 #scorebar{background:var(--barra);color:#fff;padding:8px 12px;font-weight:700;text-align:center;line-height:1.5;overflow-wrap:anywhere}
+/* Botón de Renier (2026-12-22): regresar a la sala general para volver
+   a jugar sin salir de la app, visible en la mesa junto al marcador. */
+#tableTop{display:flex;align-items:stretch;gap:0;background:var(--barra)}
+#tableTop #scorebar{flex:1 1 auto}
+#salaGeneralBtn{flex:0 0 auto;margin:6px 8px 6px 0;padding:8px 12px;border-radius:999px;background:#2471a3;color:#fff;font-size:14px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 #opponents{display:flex;justify-content:space-around;gap:8px;padding:8px;flex-wrap:wrap}
 .opp{text-align:center;font-size:13px}.opp.turn{outline:3px solid gold;border-radius:10px}
-.backs{display:flex;gap:2px;justify-content:center;margin-top:4px}
-.back{width:16px;height:30px;border-radius:3px;border:1px solid #d4af37;
- background:linear-gradient(to bottom,#002a8f 0 20%,#fff 20% 40%,#002a8f 40% 60%,#fff 60% 80%,#002a8f 80% 100%);
- position:relative;overflow:hidden}
-.back::before{content:"";position:absolute;left:0;top:0;border-style:solid;border-width:15px 0 15px 10px;border-color:transparent transparent transparent #cf142b}
-.back::after{content:"★";position:absolute;left:1px;top:8px;color:#fff;font-size:8px}
+.backs{display:flex;gap:2px;justify-content:center;margin-top:4px;flex-wrap:wrap}
+/* Dorso «Cuba» como el dominó original: SVG con la palabra manuscrita, el
+   triángulo rojo con su estrella y las franjas verticales; el diseño gira
+   con la ficha si el dorso va acostado. */
+.back{width:20px;height:38px;border-radius:3px;position:relative;overflow:hidden;flex:0 0 auto;box-shadow:0 1px 2px var(--tileSombra)}
+.back svg{width:100%;height:100%;display:block}
+.back.horiz{width:38px;height:20px}
+.back.horiz svg{transform:rotate(90deg) scale(1.9)}
+.pasaBadge{background:#c0392b;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:800}
+/* Conteo al terminar la mano: fichas viradas boca arriba, en miniatura,
+   con los puntos de cada mano junto a su nombre. */
+.tile.mini{width:22px;height:40px;border-radius:4px}
+.tile.mini .face{width:19px;height:19px}
+.tile.mini .rivet{width:4px;height:4px}
+.backs.revealed{gap:3px}
+#countBox{background:rgba(0,17,61,.88);color:#fff;border:2px solid gold;border-radius:12px;margin:6px 8px;padding:8px 10px}
+body[data-tapete="blanco"] #countBox{background:#002a8f}
+.countTitle{font-weight:900;text-align:center;margin-bottom:6px}
+.countRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:3px 0;border-top:1px solid rgba(255,255,255,.18)}
+.countRow b{min-width:70px}
+.countTiles{display:flex;gap:3px;flex-wrap:wrap;flex:1}
+.countPts{font-weight:900;color:gold;white-space:nowrap}
+.countEmpty{opacity:.85;font-style:italic}
+.countNote{text-align:center;margin-top:6px;font-weight:700}
+/* Letrero «¡Me paso!» y bromas: superpuesto en la parte baja del
+   tapete, sin reservar franja ni empujar las fichas (Renier,
+   2026-12-23: «puedes bajarlo un poco para que se vean los
+   números»; la franja reservada del BUILD -5 dejaba «las fichas
+   super abajo» y se quitó: la cadena vuelve al centro como en
+   el -4 y el texto baja solo un poco, anclado abajo del tapete
+   sin tapar la cadena del centro ni la mano). Sin bloquear la
+   mesa. Tiempos y efectos de entrada como siempre: las
+   animaciones propias del letrero (signIn/signKnock) terminan
+   visibles con fill both para que no «se repita dos veces».
+   jokeIn queda para quien ya la usaba. */
+#passSign{position:absolute;left:50%;bottom:7px;transform:translateX(-50%);z-index:20;pointer-events:none;background:rgba(0,17,61,.88);color:#fff;border:3px solid gold;border-radius:14px;padding:10px 22px;font-size:clamp(22px,4.5vw,38px);font-weight:900;letter-spacing:.5px;text-shadow:0 2px 0 #000;white-space:nowrap}
+#passSign.knock{animation:passKnock 1.2s ease-out}
+#passSign.joke{font-size:clamp(16px,3.2vw,26px);max-width:92vw;text-align:center;line-height:1.25;white-space:normal;overflow-wrap:break-word;padding:7px 18px}
+/* Entrada de las bromas: una sola vez, suave y sin desaparecer. La
+   animación anterior terminaba en opacity 0 y al acabar el letrero
+   volvía a verse: parecía que el mensaje se repetía. */
+#passSign.jokeIn{animation:signIn .35s ease-out both}
+@keyframes signIn{
+  0%{transform:translateX(-50%) scale(.85);opacity:0}
+  100%{transform:translateX(-50%) scale(1);opacity:1}
+}
+#passSign.joke.capicuaBig{font-size:clamp(34px,7vw,64px);border-width:5px;background:rgba(120,0,0,.92)}
+@keyframes jokeIn{
+  0%{transform:translate(-50%,-50%) scale(.85);opacity:0}
+  100%{transform:translate(-50%,-50%) scale(1);opacity:1}
+}
+/* Los dos golpes del toc toc (0 y 0,19 s), ahora sobre el anclaje
+   bajo: saltito de 5px y termina visible, sin salto al acabar. */
+@keyframes passKnock{
+  0%{transform:translateX(-50%) scale(.7);opacity:0}
+  6%{transform:translate(-50%,-5px) scale(1.08);opacity:1}
+  12%{transform:translateX(-50%) scale(1)}
+  22%{transform:translate(-50%,-5px) scale(1.06)}
+  30%{transform:translateX(-50%) scale(1)}
+  100%{transform:translateX(-50%) scale(1);opacity:1}
+}
+/* Fase de elección: las 55 fichas pequeñas y mezcladas sobre el tapete,
+   como al lavarlas en la mesa real (posiciones y giros del servidor).
+   Se elige tocando una a una o deslizando el dedo sobre varias. */
+#board.picking{flex-direction:column;align-items:stretch;padding-bottom:14px}
+#pickGrid{position:relative;width:100%;height:clamp(200px,46vh,340px);touch-action:none;user-select:none;-webkit-user-select:none}
+#pickGrid.mine{outline:3px solid gold;outline-offset:4px;border-radius:8px}
+.pickBack{position:absolute;width:calc(var(--pickH,48px)*.529);height:var(--pickH,48px);padding:0;background:none;border:none;border-radius:4px;cursor:pointer;transform:translate(-50%,-50%) rotate(var(--rot,0deg))}
+.pickBack svg{width:100%;height:100%;display:block;border-radius:4px;box-shadow:0 1px 3px var(--tileSombra)}
+.pickBack.queued{outline:3px solid gold;outline-offset:1px;border-radius:5px}
+.pickBack.swiping{outline:3px solid #fff;outline-offset:1px;filter:brightness(1.18)}
+.pickBack.taken{opacity:.3;filter:grayscale(.5);cursor:default;pointer-events:none}
+.pickWho{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:0 5px;line-height:1.4}
+.pickWho.mine{background:#b7950b;color:#fff}
+/* Resumen final del partido */
+#resultBox{text-align:left}
+#resultBox h4{margin:12px 0 6px}
+.resultTable{font-size:13px}
+.summaryList{margin:4px 0;padding-left:18px;line-height:1.5}
+.resultBtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.resultBtns button{flex:1 1 auto}
 #board{position:relative;background:radial-gradient(ellipse at center,var(--tapete2),var(--tapete) 75%);margin:8px;border-radius:14px;min-height:180px;padding:14px;display:flex;align-items:center;border:3px solid rgba(255,255,255,.25)}
 body[data-tapete="blanco"] #board{border-color:#002a8f}
 #chain .tile{box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07)}
 #turnInfo{color:var(--texto)}
 .opp{color:var(--texto)}
-:root{--tileL:64px;--tileT:34px}
+:root{--tileL:68px;--tileT:36px}
 #chain{position:relative;flex:1;min-height:74px}
 #chain .tile{position:absolute;margin:0}
 .tile.horiz.rev .face{transform:rotate(-90deg)}
-.endBtn{background:gold;color:#123;flex:0 0 auto}
+/* Botones de elección de lado («aquí»): grandes, dorados y siempre
+   dentro del tapete, por encima de la cadena, para tocarlos con el
+   dedo en el móvil en horizontal (Renier, 2026-12-22: no se veían). */
+.endBtn{background:gold;color:#123;flex:0 0 auto;position:absolute;z-index:30;min-width:84px;min-height:64px;padding:12px 16px;font-size:19px;font-weight:900;border:3px solid #fff;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;touch-action:manipulation;animation:endPulse .6s ease-in-out infinite alternate}
+#endL{left:8px;top:50%;transform:translateY(-50%)}
+#endR{right:8px;top:50%;transform:translateY(-50%)}
+@keyframes endPulse{from{filter:brightness(1)}to{filter:brightness(1.18)}}
 /* Fichas como las reales de Renier: blancas nacaradas, bordes suaves, sombra ligera */
-.tile{width:34px;height:64px;background:linear-gradient(150deg,#ffffff 0%,#f8f4ec 55%,#efe8da 100%);color:#123;border-radius:8px;border:1px solid #d8d0bf;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;flex:0 0 auto;box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07);position:relative;padding:2px 0}
+.tile{width:36px;height:68px;background:linear-gradient(150deg,#ffffff 0%,#f8f4ec 55%,#efe8da 100%);color:#123;border-radius:8px;border:1px solid #d8d0bf;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:0 0 auto;box-shadow:0 2px 5px var(--tileSombra),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.07);position:relative;padding:0}
 body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(--tileSombra),inset 0 1px 0 #fff,inset 0 -2px 3px rgba(0,0,0,.1)}
 /* Línea divisoria central negra con clavito metálico en el centro */
 .tile .sep{width:84%;height:2px;background:#1c1c1c;border-radius:2px;flex:0 0 auto;position:relative}
 .tile .rivet{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffff,#b9b9b9 55%,#6e6e6e);box-shadow:0 0 0 1px rgba(0,0,0,.3),inset 0 -1px 1px rgba(0,0,0,.35)}
-.tile.horiz{width:64px;height:34px;flex-direction:row;padding:0 2px}
+.tile.horiz{width:68px;height:36px;flex-direction:row;padding:0}
 .tile.horiz .sep{width:2px;height:84%}
 #myHand .tile{border-radius:10px}
 #myHand .rivet{width:7px;height:7px}
 .tile.double{flex:0 0 auto}
 /* En fichas acostadas los puntitos giran con la ficha, como en el dominó real */
 .tile.horiz .face{transform:rotate(90deg)}
-/* Puntitos del dominó: rejilla 3x3 por cara, sin números visibles */
-.face{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:30px;height:30px;flex:0 0 auto;padding:1px}
-/* Puntitos negros grandes y redondos, con brillo de ficha real */
-.pip{width:82%;height:82%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#555,#161616 55%,#000);justify-self:center;align-self:center;box-shadow:inset 0 -1px 2px rgba(255,255,255,.18),0 1px 1px rgba(0,0,0,.25)}
-.pip.empty{background:transparent;box-shadow:none}
+/* Puntitos del dominó: geometría calcada de la ficha real de Renier (foto
+   del 6-5): puntitos MUY grandes (28.5% de la cara), columnas pegadas a los
+   bordes (centros al 16% y 84%) con el centro libre en el 6, y filas bien
+   separadas (16% / 50% / 84%). Posiciones absolutas por índice 0-8 en
+   orden de filas, iguales para todos los valores 0-9. Sin números visibles. */
+.face{position:relative;width:32px;height:32px;flex:0 0 auto}
+.pip{position:absolute;width:28.5%;aspect-ratio:1/1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#555,#161616 55%,#000);transform:translate(-50%,-50%);box-shadow:inset 0 -1px 2px rgba(255,255,255,.18),0 1px 1px rgba(0,0,0,.25)}
+.pip.empty{display:none}
+.face .pip:nth-child(1){left:16%;top:16%}
+.face .pip:nth-child(2){left:50%;top:16%}
+.face .pip:nth-child(3){left:84%;top:16%}
+.face .pip:nth-child(4){left:16%;top:50%}
+.face .pip:nth-child(5){left:50%;top:50%}
+.face .pip:nth-child(6){left:84%;top:50%}
+.face .pip:nth-child(7){left:16%;top:84%}
+.face .pip:nth-child(8){left:50%;top:84%}
+.face .pip:nth-child(9){left:84%;top:84%}
 .flipBadge{position:absolute;right:1px;bottom:0;font-size:11px;color:#c0392b;font-weight:800;line-height:1}
 #myHandWrap{background:var(--barra);color:#fff;padding:8px}
-#myHand{display:flex;gap:4px;overflow-x:auto;padding:8px 2px;min-height:84px}
-#myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none}
-#myHand .face{width:34px;height:34px}
+/* Soporte de fichas (Renier, 2026-12-21): las fichas de la mano se
+   colocan de pie sobre su soporte, como en la mesa de verdad. La
+   base de madera con su carril sostiene las fichas por abajo. */
+#myHand{display:flex;gap:4px;overflow-x:auto;align-items:flex-end;padding:10px 8px 16px;min-height:96px;border-radius:10px;
+  box-shadow:inset 0 -3px 0 rgba(0,0,0,.35),inset 0 2px 0 rgba(255,255,255,.25),0 4px 10px rgba(0,0,0,.35)}
+/* Soportes por niveles (La Pulla): la base bajo las fichas cambia
+   según el material que luzca cada jugador. */
+#myHand.rack-madera,.rackPreview.rack-madera{background:
+  linear-gradient(to bottom, rgba(255,235,190,.28), rgba(255,235,190,0) 3px),
+  linear-gradient(to bottom, #8a5a2b, #6e451d 55%, #54330f);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-zinc,.rackPreview.rack-zinc{background:
+  linear-gradient(to bottom, rgba(255,255,255,.5), rgba(255,255,255,0) 3px),
+  linear-gradient(to bottom, #b9c4cc, #8fa0ab 55%, #6d7f8a);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-plata,.rackPreview.rack-plata{background:
+  linear-gradient(to bottom, rgba(255,255,255,.85), rgba(255,255,255,0) 3px),
+  linear-gradient(to bottom, #f4f7fa, #c9d4dd 45%, #93a7b8 75%, #dfe8ef);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-oro,.rackPreview.rack-oro{background:
+  linear-gradient(to bottom, rgba(255,246,200,.95), rgba(255,246,200,0) 3px),
+  linear-gradient(to bottom, #ffe98a, #f2c230 45%, #b8860b 78%, #ffd54d);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left}
+#myHand.rack-marmol,.rackPreview.rack-marmol{background:
+  linear-gradient(to bottom, rgba(255,255,255,.95), rgba(255,255,255,0) 3px),
+  linear-gradient(100deg, #fdfbf6 0%, #f3ead9 30%, #e9dcc3 48%, #fbf6ea 62%, #d9c8a3 100%);
+  background-size:100% 14px,100% 14px;background-repeat:no-repeat;background-position:bottom left,bottom left;
+  box-shadow:inset 0 -3px 0 rgba(160,120,40,.55),inset 0 2px 0 rgba(255,255,255,.9),0 4px 12px rgba(0,0,0,.4)}
+.oppRack{height:8px;border-radius:4px;margin-top:3px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.3)}
+.oppRack.rack-madera{background:linear-gradient(to bottom,#8a5a2b,#54330f)}
+.oppRack.rack-zinc{background:linear-gradient(to bottom,#b9c4cc,#6d7f8a)}
+.oppRack.rack-plata{background:linear-gradient(to bottom,#f4f7fa,#93a7b8)}
+.oppRack.rack-oro{background:linear-gradient(to bottom,#ffe98a,#b8860b)}
+.oppRack.rack-marmol{background:linear-gradient(100deg,#fdfbf6,#d9c8a3)}
+.oppRank{font-size:11px;opacity:.85}
+.rankTag{background:#002a8f;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}
+.rackTag{background:#b71c1c;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}
+#myHand .tile{box-shadow:0 3px 0 rgba(0,0,0,.35)}
+#abandonInfo{text-align:center;padding:6px 8px;font-weight:800;color:#7a1f1f;background:#ffe9a8;border:2px solid #d9a514;border-radius:10px;margin:4px 8px}
+#myHand .tile{width:44px;height:80px;cursor:pointer;touch-action:none;transition:transform .15s ease;user-select:none;-webkit-user-select:none}
+#myHand .face{width:38px;height:38px}
 #myHand .tile.selected{outline:3px solid gold}
+#myHand .tile.dragging{transition:none;z-index:5;position:relative;box-shadow:0 8px 18px rgba(0,0,0,.5);outline:3px solid gold}
 #turnInfo{text-align:center;padding:6px;font-weight:700;min-height:28px}
 .modal{background:#fff;color:#123;border-radius:12px;padding:14px;margin:10px}
 #chatLog{height:120px;overflow-y:auto;font-size:14px}
-#celebration{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:50;text-align:center;padding:20px}
+#celebration{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;z-index:50;text-align:center;padding:16px;overflow-y:auto}
 #celebration .bigText{font-size:clamp(28px,7vw,64px);font-weight:900;text-shadow:0 3px 0 #000}
-.hen{font-size:110px;animation:dance .5s infinite alternate}
-@keyframes dance{from{transform:rotate(-8deg) translateY(0)}to{transform:rotate(8deg) translateY(-12px)}}
+#celebration p{margin:8px 0}
+/* La gallina entera (Renier, 2026-12-22): en horizontal el alto del
+   móvil es bajo y la celebración completa (gallina + letrero +
+   marcador + botones) se salía por arriba y por abajo. La gallina
+   se limita por alto de pantalla y el hueco de arriba deja sitio
+   a su baile (giro y saltito) sin recortarla. */
+.hen{display:flex;justify-content:center;flex:0 1 auto;min-height:0;padding-top:16px}
+.gallinaGorda{height:min(36vh,240px);height:min(36dvh,240px);width:auto;max-width:60vw;object-fit:contain;animation:dance .5s infinite alternate ease-in-out;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45))}
+@keyframes dance{from{transform:rotate(-6deg) translateY(0)}to{transform:rotate(6deg) translateY(-14px)}}
+.henMini{width:34px;height:34px;vertical-align:-9px}
 .boot{font-size:110px;animation:stamp .6s ease-in}
 @keyframes stamp{0%{transform:scale(2.4) rotate(-20deg);opacity:0}60%{transform:scale(.9)}100%{transform:scale(1)}}
 .confetti{font-size:34px;letter-spacing:6px}
 table{width:100%;border-collapse:collapse}td,th{border:1px solid #ddd;padding:6px;text-align:center}
-@media (max-width:600px){:root{--tileL:52px;--tileT:28px}.tile{width:28px;height:52px}.tile.horiz{width:52px;height:28px}.face{width:24px;height:24px}#myHand .tile{width:40px;height:72px}#myHand .face{width:31px;height:31px}}
+@media (max-width:600px){:root{--tileL:56px;--tileT:30px}.tile{width:30px;height:56px}.tile.horiz{width:56px;height:30px}.face{width:26px;height:26px}#myHand .tile{width:40px;height:72px}#myHand .face{width:34px;height:34px}}
 /* Partida solo en horizontal (móvil): aviso amable y mesa girada por CSS si hace falta */
 #rotateNotice{position:fixed;inset:0;background:rgba(0,17,61,.94);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
 .rotateCard{background:#fff;color:#123;border-radius:16px;padding:22px;text-align:center;max-width:340px}
@@ -89,10 +252,549 @@ table{width:100%;border-collapse:collapse}td,th{border:1px solid #ddd;padding:6p
 }
 body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;overflow-y:auto;transform:translate(-50%,-50%) rotate(90deg);z-index:40;background:var(--fondo)}
 @media (orientation:landscape) and (max-height:520px){
+  /* Celebraciones en horizontal bajito: todo cabe entero en pantalla,
+     gallina incluida, sin recorte por arriba ni por abajo. */
+  #celebration{padding:8px 12px}
+  #celebration .bigText{font-size:clamp(22px,8.5vh,40px);line-height:1.1}
+  #celebration p{margin:4px 0;font-size:14px}
+  .hen{padding-top:12px}
+  .gallinaGorda{height:min(32vh,200px);height:min(32dvh,200px)}
+  .sacoTasajo{max-height:32vh;max-height:32dvh}
+  .boot{font-size:min(22vh,110px)}
+  .confetti{font-size:24px}
+  #celebration .resultBtns{margin-top:8px}
+  #celebration .resultBtns button.big{margin:4px 0;padding:10px;font-size:16px}
   header{padding:4px 10px}h1{font-size:16px}
   #board{min-height:120px;margin:4px;padding:8px}
-  #opponents{padding:2px}.backs .back{height:20px}
-  #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:27px;height:27px}
+  #pickGrid{height:clamp(150px,50vh,240px)}
+  #opponents{padding:2px}.backs .back{width:16px;height:30px}
+  .tile.mini{width:18px;height:32px}.tile.mini .face{width:15px;height:15px}
+  #countBox{margin:4px;padding:6px 8px;font-size:13px}.countRow b{min-width:56px}
+  #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
   #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}
   .card{margin:6px auto;padding:10px}
+}
+
+/* Chat seguro: reportar y bloquear */
+.chatLine { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.chatMini { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: inherit; cursor: pointer; }
+.chatMini:active { background: rgba(255,255,255,.22); }
+.normasCard { max-width: 560px; margin: 6vh auto; text-align: left; }
+.normasCard ul { margin: 8px 0 8px 18px; padding: 0; }
+#normasBox { position: fixed; inset: 0; background: rgba(0,10,40,.62); z-index: 80; overflow: auto; }
+#normasBox.hidden { display: none; }
+
+/* Carga Tasajo: dorsos robables del jugador de la derecha */
+.back.stealable { cursor: pointer; outline: 2px solid #ffd54d; outline-offset: 1px; border-radius: 4px; animation: jokeIn .35s both; }
+#drawBtn { background: #b71c1c; color: #fff; font-weight: 700; }
+
+/* Carga Tasajo libre: quien gana su puesto celebra y queda libre */
+#tasajoFreeBar { text-align: center; padding: 8px; font-weight: 700; background: rgba(255,213,77,.16); border-top: 2px solid #ffd54d; border-bottom: 2px solid #ffd54d; }
+#celebration .resultBtns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+
+/* Saco del Carga Tasajo: distingue la modalidad en la sala y en la mesa */
+#tasajoSack { height: 44px; vertical-align: middle; margin-left: 6px; }
+.sackIcon { height: 22px; vertical-align: -5px; }
+.sacoTasajo { max-height: 150px; }
+
+/* Discutir la salida del Carga Tasajo: dorsos tocables y virada a la vez */
+#salidaGrid { text-align: center; padding: 6px; }
+.salidaBacks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-height: 46vh; overflow-y: auto; }
+.salidaBacks .back { width: 30px; }
+.salidaBacks .back.pickable { cursor: pointer; }
+.salidaBacks .back.picked { outline: 3px solid #ffd54d; outline-offset: 1px; border-radius: 4px; }
+.salidaDraws { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.salidaDraw.win { outline: 3px solid #ffd54d; border-radius: 8px; padding: 2px 6px; }
+.salidaMsg { margin: 6px 0; font-weight: 600; }
+
+/* La Pulla: moneda de la casa (Renier, 2026-12-21) */
+.pullaChip{display:inline-flex;align-items:center;gap:5px;background:#fff;color:#123;border:2px solid #d9a514;border-radius:999px;padding:3px 12px 3px 4px;font-weight:900;cursor:pointer}
+.pullaChip.canClaim{box-shadow:0 0 0 3px rgba(255,213,77,.55)}
+.pullaChip img{border-radius:50%}
+.pullaDot{color:#b71c1c;font-size:12px}
+#pullaBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:80;overflow:auto}
+#pullaBox.hidden{display:none}
+.pullaCard{max-width:640px;margin:4vh auto;text-align:left}
+.pullaHead{display:flex;gap:12px;align-items:flex-start}
+.pullaCoinBig{border-radius:50%;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.pullaHead h3{margin:2px 0}
+.pullaSaldoLine{margin:2px 0;font-size:17px}
+.rankBarWrap{background:#e6ecf5;border-radius:999px;height:10px;overflow:hidden;margin:6px 0}
+#pullaRankBar{height:100%;background:linear-gradient(to right,#002a8f,#b71c1c);width:0%}
+.pullaCloseBtn{margin-left:auto}
+.pullaCal{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:10px 0}
+.calDay{border:2px solid #cfd8e3;border-radius:10px;padding:6px 2px;text-align:center;background:#fff}
+.calDay .calNum{display:block;font-size:11px;color:#567}
+.calDay .calReward{display:block;font-weight:900;font-size:15px}
+.calDay .calTag{display:block;font-size:10px;color:#b71c1c;font-weight:700}
+.calDay.claimed{background:#e8f5e9;border-color:#2e7d32;color:#1b5e20}
+.calDay.today{border-color:#d9a514;background:#fff8e1;box-shadow:0 0 0 3px rgba(255,213,77,.5)}
+.calDay.gordo{border-color:#d9a514;background:linear-gradient(to bottom,#fff8e1,#ffe082)}
+#pullaClaimBtn{margin:4px 0 10px}
+.pullaShop{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.rackCard{border:2px solid #cfd8e3;border-radius:12px;padding:10px;text-align:center;background:#fff}
+.rackCard.using{border-color:#d9a514;box-shadow:0 0 0 3px rgba(255,213,77,.45)}
+.rackPreview{height:34px;border-radius:8px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;margin-bottom:8px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.25)}
+.rackTiles{font-size:16px;letter-spacing:3px;color:#123;text-shadow:0 1px 0 #fff}
+.rackCard p{font-size:12px;color:#345;margin:4px 0 8px}
+.rackBtn{background:#002a8f;color:#fff;border:0;border-radius:999px;padding:7px 14px;font-weight:800;cursor:pointer}
+.rackBtn.buy{background:#b71c1c}
+.rackBtn:disabled{opacity:.45;cursor:not-allowed}
+.coinMini{width:16px;height:16px;vertical-align:-3px;border-radius:50%}
+.rackState{font-weight:900;color:#1b5e20}
+.pullaTable{margin:8px 0}
+.pullaTable .meRow{background:#fff8e1;font-weight:800}
+.pullaHow{margin:6px 0 6px 18px;padding:0;font-size:14px}
+#pullaToast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#123;color:#fff;border:2px solid #ffd54d;border-radius:999px;padding:8px 18px;font-weight:800;z-index:90;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+#pullaToast.hidden{display:none}
+
+/* Selectores de la sala con color propio (Renier, 2026-12-22):
+   Modalidad azul, Tantos rojo y Ritmo blanco con dorado, como su
+   bandera y su mesa. Nunca verde. */
+.selBox{border-radius:12px;padding:8px 10px;font-weight:800}
+.selBox select{margin-top:5px;font-weight:800}
+.selModalidad{background:#002a8f;color:#fff}
+.selModalidad select{background:#e8eefc;color:#002a8f;border:3px solid #7fb0ff}
+.selTantos{background:#cf142b;color:#fff}
+.selTantos select{background:#fdecec;color:#8f0d1d;border:3px solid #ff9aa5}
+.selRitmo{background:#f7f3e8;color:#17233b;border:2px solid #d9a514}
+.selRitmo select{background:#fffdf4;color:#6b5200;border:3px solid #d9a514}
+.selSerie{background:#0b6e3f;color:#fff}
+.selSerie select{background:#eaf7ef;color:#0b4d2c;border:3px solid #57b97e;font-size:15px}
+.selSerie select:disabled{opacity:.45}
+.sortAlwaysLabel{display:inline-flex;align-items:center;gap:4px;font-weight:700;cursor:pointer}
+.sortAlwaysLabel input{width:auto;margin:0}
+/* La Quincena: cruz de 4 brazos y botones de cabeza */
+#chain .qTile{width:var(--qT,34px);height:var(--qL,64px)}
+#chain .qTile.horiz{width:var(--qL,64px);height:var(--qT,34px)}
+#chain .qTile .face{width:calc(var(--qT,34px) - 4px);height:calc(var(--qT,34px) - 4px)}
+.endBtn.endN{left:50%;top:6px;transform:translateX(-50%)}
+.endBtn.endS{left:50%;bottom:6px;top:auto;transform:translateX(-50%)}
+/* Pullas en la celebración de victoria: monedas cayendo una sola vez */
+.pullaRain{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pullaRain img{position:absolute;top:-64px;width:52px;height:52px;border-radius:50%;animation:pullaFall 2.6s ease-in both}
+@keyframes pullaFall{
+  0%{transform:translateY(0) rotate(0deg);opacity:0}
+  12%{opacity:1}
+  100%{transform:translateY(105vh) rotate(340deg);opacity:0}
+}
+.pullaWin{display:flex;align-items:center;justify-content:center;gap:9px;font-size:clamp(19px,4vw,28px);font-weight:900;color:#ffd54d;text-shadow:0 2px 0 #000}
+.pullaWin img{width:44px;height:44px;border-radius:50%;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+#celebration{overflow:hidden}
+/* Frase final del ganador (Renier, 2026-12-23): línea destacada bajo
+   el titular, sin tapar pullas ni botones y cabiendo en horizontal. */
+#celebration .fraseFinalGanador{font-size:clamp(20px,4.5vw,34px);font-weight:900;color:#ffd54d;text-shadow:0 2px 0 #000;line-height:1.15;margin:6px 0 2px;max-width:92vw}
+@media (orientation:landscape) and (max-height:520px){
+  #celebration .fraseFinalGanador{font-size:clamp(17px,5vh,26px);margin:3px 0 1px}
+}
+/* Carga Tasajo: saco transparente y fichas restantes a la vista para
+   robar eligiendo (Renier, 2026-12-22). La entrada termina visible
+   (jokeIn con fill both): nada de reaparecer al acabar la animación. */
+#tasajoSackPanel{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;background:rgba(0,42,143,.88);border:3px solid #d9a514;border-radius:16px;padding:10px 14px;margin:8px auto;max-width:96vw;animation:jokeIn .35s both}
+#tasajoSackPanel>img{height:96px;width:auto;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45))}
+.tasajoSackText{color:#fff;font-weight:900;font-size:clamp(16px,3.4vw,22px);text-align:center;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.tasajoSackText span{color:#ffd54d;font-size:.78em}
+#tasajoBoneyard{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:520px}
+#tasajoBoneyard .back{width:30px;height:56px}
+#tasajoBoneyard .back.drawable{cursor:pointer;outline:2px solid #ffd54d;outline-offset:1px;border-radius:5px}
+#tasajoBoneyard .back.drawable:active{transform:scale(.94)}
+
+/* Ranking de la mesa en la sala general (Renier, 2026-12-23):
+   ganadas, perdidas, pollonas, zapatos y culillos, con la foto de
+   cada cual porque esto es la sala. */
+.rankingBox{margin-top:18px;border-top:2px solid #dbe4f5;padding-top:10px;text-align:left}
+.rankingBox h3{margin:0 0 4px}
+.rankingWrap{overflow-x:auto}
+.rankingTable{width:100%;border-collapse:collapse;font-size:15px}
+.rankingTable th,.rankingTable td{padding:6px 6px;text-align:center;border-bottom:1px solid #e3eaf6;white-space:nowrap}
+.rankingTable th{color:#002a8f}
+.rankingTable td.rankingName{text-align:left;font-weight:700}
+.rankingTable .meRow{background:#fff8e1;font-weight:800}
+
+/* Tu cara a cara bajo el ranking (Renier, 2026-12-24): misma tabla
+   sencilla, solo nombre y números, sin fotos. */
+.versusTitle{margin:16px 0 4px}
+
+/* Conectados y retos libres en la sala general (Renier, 2026-12-25):
+   listas desplazables, sin fotos, legibles en vertical y horizontal. */
+.publicChallengeLabel{display:flex;gap:8px;align-items:flex-start;text-align:left;font-size:14px;line-height:1.35}
+.publicChallengeLabel input{width:auto;margin-top:3px;flex:0 0 auto}
+.presenceBox{margin-top:16px;border-top:2px solid #dbe4f5;padding-top:10px;text-align:left}
+.presenceBox h3{margin:12px 0 6px}
+.presenceBox h3:first-child{margin-top:0}
+.presenceList{max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid #e3eaf6;border-radius:10px;padding:4px 8px;background:#f8fbff}
+.presenceList .hint{margin:8px 2px}
+.presenceRow{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid #e3eaf6}
+.presenceRow:last-child{border-bottom:0}
+.presenceName{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.presenceStatus{opacity:.72;font-size:13px;white-space:nowrap}
+.presenceBtn{flex:0 0 auto;padding:8px 12px;border-radius:999px;background:#2471a3;font-size:14px;white-space:nowrap}
+#challengeBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:90;overflow:auto}
+#challengeBox.hidden{display:none}
+.challengeCard{max-width:420px;margin:12vh auto;text-align:center}
+.challengeCard h3{margin-top:0}
+#challengeText{font-size:20px;font-weight:800}
+.versusTable{font-size:14px}
+.versusTable th,.versusTable td{padding:6px 4px}
+@media (max-width:480px){
+  .presenceList{max-height:180px}
+  .presenceStatus{white-space:normal}
+  .versusTable{font-size:13px}
+  .versusTable th,.versusTable td{padding:5px 3px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .presenceList{max-height:150px}
+  .challengeCard{margin:4vh auto}
+}
+
+/* Opciones con casilla de la sala (Renier, 2026-12-26: «Anima esta
+   en la App para que se destaque y note mejor»): cada opción es una
+   tarjeta tocable entera, casilla grande a la izquierda alineada con
+   el texto. Marcada se nota de lejos (dorado, negrita, ✓ grande y un
+   pulso corto que termina quieto); sin marcar, discreta pero visible.
+   El reto libre late suave hasta que se marca, para que se note. */
+.optCard{display:flex;align-items:center;gap:10px;margin:8px 0;padding:11px 12px;background:#f2f6fd;border:2px solid #c9d8f2;border-radius:14px;cursor:pointer;font-size:16px;line-height:1.3;color:#123;text-align:left;-webkit-tap-highlight-color:transparent;transition:background .2s,border-color .2s,box-shadow .2s}
+.optCard:active{transform:scale(.99)}
+.optCard input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:30px;height:30px;flex:0 0 30px;margin:0;padding:0;background:#fff;border:3px solid #8aa8d8;border-radius:9px;cursor:pointer;position:relative;transition:background .15s,border-color .15s}
+.optCard input[type="checkbox"]:checked{background:#1e9e4a;border-color:#14703a}
+.optCard input[type="checkbox"]:checked::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:900;line-height:1}
+.optCard input[type="checkbox"]:focus-visible{outline:3px solid #002a8f;outline-offset:2px}
+.optIcon{font-size:22px;flex:0 0 auto;line-height:1}
+.optText{flex:1 1 auto;min-width:0}
+.optCard:has(input:checked){background:linear-gradient(135deg,#fff6d8,#ffe9a8);border-color:#d9a514;box-shadow:0 2px 10px rgba(217,165,20,.45);font-weight:800;animation:optPulso .45s ease-out}
+@keyframes optPulso{0%{transform:scale(1)}35%{transform:scale(1.025);box-shadow:0 0 0 6px rgba(255,213,77,.55)}100%{transform:scale(1);box-shadow:0 2px 10px rgba(217,165,20,.45)}}
+.optCard.optReto:not(:has(input:checked)){border-color:#e0a100;animation:optLatido 1.8s ease-in-out infinite}
+.optCard.optReto:not(:has(input:checked)) .optIcon{animation:optEspadas 1.8s ease-in-out infinite}
+@keyframes optLatido{0%,100%{box-shadow:0 0 0 0 rgba(255,193,7,0)}50%{box-shadow:0 0 0 5px rgba(255,193,7,.45)}}
+@keyframes optEspadas{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.18) rotate(-6deg)}}
+.optCard:has(input:disabled){opacity:.45;cursor:not-allowed;animation:none}
+@media (prefers-reduced-motion:reduce){
+  .optCard,.optCard input[type="checkbox"]{transition:none}
+  .optCard:has(input:checked),.optCard.optReto:not(:has(input:checked)),.optCard.optReto:not(:has(input:checked)) .optIcon{animation:none}
+}
+
+/* Pantalla inicial como la referencia de Renier (2026-12-26): cabecera
+   azul marino con filo dorado, título con coronita y lema, píldoras de
+   tapete con bolita, fondo de La Habana (Morro, Capitolio, palmeras,
+   mar y mesa de madera con fichas abajo), logo grande en tarjeta
+   dorada, tarjeta blanca de nombre, Crear sala rojo y Entrar azul en
+   píldora con borde dorado. Solo presentación de inicio/header. */
+header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00308f,#001a5e 70%,#00113d);border-bottom:3px solid #d9a514;box-shadow:0 4px 14px rgba(0,17,61,.45);position:relative;z-index:5}
+.brandRow{display:flex;align-items:center;gap:8px}
+.brand{flex:1 1 auto;min-width:0;gap:10px}
+.brandLogo{width:46px;height:46px;border:3px solid #d9a514;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.brandText{display:flex;flex-direction:column;line-height:1.02;min-width:0}
+.brandCrown{font-size:17px;line-height:1;text-align:center;margin-bottom:-4px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.brandName{font-size:clamp(24px,6.8vw,36px);white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.55)}
+.brandName em{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-weight:700;color:#fff}
+.brandName strong{font-weight:900;font-style:italic;background:linear-gradient(180deg,#fff3b0,#ffd54d 55%,#ffb300);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
+.brandMotto{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:clamp(14px,4vw,19px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
+.musicBtn{flex:0 0 auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.15;padding:4px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+.musicBtn[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.45),0 3px 10px rgba(0,0,0,.5)}
+.headerRow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.tapetes{gap:8px;font-size:15px}
+.tapetes button{display:inline-flex;align-items:center;gap:6px;padding:5px 14px 5px 9px;border-radius:999px;font-size:16px;font-weight:800;color:#fff;background:linear-gradient(180deg,#003a9e,#001a5e);border:2px solid #d9a514;box-shadow:0 2px 7px rgba(0,0,0,.45)}
+.tapetes button::before{content:"";width:19px;height:19px;border-radius:50%;flex:0 0 auto;box-shadow:inset -2px -3px 5px rgba(0,0,0,.35),inset 2px 3px 4px rgba(255,255,255,.55)}
+.tapetes .tAzul::before{background:#1e7bff}.tapetes .tRojo::before{background:#ff2a2a}.tapetes .tBlanco::before{background:#fff8ec}
+.tapetes .tAzul,.tapetes .tRojo{background:linear-gradient(180deg,#003a9e,#001a5e)}
+.tapetes .tBlanco{background:linear-gradient(180deg,#003a9e,#001a5e);color:#fff}
+.tapetes button[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.75),0 0 14px rgba(255,193,7,.8);transform:scale(1.05)}
+.tapetes .tAzul[aria-pressed="true"]{background:linear-gradient(180deg,#1e7bff,#003a9e)}
+.tapetes .tRojo[aria-pressed="true"]{background:linear-gradient(180deg,#ff4040,#a4131f)}
+.tapetes .tBlanco[aria-pressed="true"]{background:linear-gradient(180deg,#fffdf4,#e9dcc3);color:#17233b}
+.conn{font-size:12px;opacity:1;background:rgba(255,255,255,.16);border:1px solid rgba(255,213,77,.55);border-radius:999px;padding:4px 10px;color:#fff;white-space:nowrap}
+#home.card{background:transparent;color:#123;margin:0 auto;max-width:640px;padding:14px 14px 26px;border-radius:0;position:relative}
+#home::before{content:"";position:fixed;inset:0;z-index:-1;background:url("assets/fondo-habana.jpg") center top/cover no-repeat #35a7e8}
+.heroLogo{margin:4px 0 6px}
+.heroLogo img{width:min(252px,68vw);border:4px solid #d9a514;border-radius:30px;box-shadow:0 10px 26px rgba(0,17,61,.5)}
+#home h2{text-align:center;margin:0 0 7px;font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:25px;color:#fff;text-shadow:0 2px 3px rgba(0,17,61,.75)}
+.nameRow{background:linear-gradient(180deg,#ffffff,#f2f6fd);border:3px solid #d9a514;border-radius:999px;padding:8px 16px 8px 8px;box-shadow:0 6px 18px rgba(0,17,61,.4);gap:14px;margin:0 0 8px}
+.nameRow .avatarBtn{width:62px!important;height:62px!important;min-width:62px!important;border:4px solid #d9a514!important;box-shadow:0 3px 10px rgba(0,0,0,.4)!important;font-size:34px}
+.nameLabel{display:flex;flex-direction:column;min-width:0}
+.nameCaption{font-size:16px;font-weight:700;color:#123a7a}
+.nameLabel input{border:0;background:transparent;padding:0;font-size:clamp(24px,7vw,32px);font-weight:900;color:#0b2a63;width:100%;min-width:0;outline:none}
+.nameLabel input::placeholder{color:#7d93b8}
+.namePencil{flex:0 0 auto;font-size:22px;background:#0b3d91;border-radius:10px;padding:7px 9px;line-height:1}
+.avatarHint{font-size:13px;color:#fff;opacity:1;text-shadow:0 1px 3px rgba(0,17,61,.85);background:rgba(0,26,94,.55);border-radius:999px;padding:6px 12px;text-align:center}
+#home .optCard{background:rgba(255,255,255,.94);border:3px solid #d9a514;border-radius:18px;color:#0b2a63;box-shadow:0 5px 14px rgba(0,17,61,.35);font-weight:700}
+#home .optCard input[type="checkbox"]:checked{background:#0b5ed7;border-color:#0b3d91}
+#home .optCard:has(input:checked){background:rgba(255,255,255,.97);border-color:#d9a514}
+#createBtn{background:linear-gradient(180deg,#ff4040,#cf142b 55%,#9e0f21);border:3px solid #d9a514;border-radius:999px;font-size:clamp(23px,6.6vw,30px);font-weight:900;padding:12px;box-shadow:0 7px 20px rgba(120,0,0,.5),inset 0 2px 3px rgba(255,255,255,.55);text-shadow:0 2px 2px rgba(0,0,0,.35)}
+#joinBtn{background:linear-gradient(180deg,#1e7bff,#0b3d91 60%,#001a5e);border:3px solid #d9a514;border-radius:999px;font-size:clamp(21px,6vw,28px);font-weight:900;padding:11px;box-shadow:0 7px 20px rgba(0,17,61,.55),inset 0 2px 3px rgba(255,255,255,.5);text-shadow:0 2px 2px rgba(0,0,0,.35)}
+#createBtn:active,#joinBtn:active{transform:scale(.985)}
+#home .row{gap:10px}
+#code{background:rgba(255,255,255,.96);border:3px solid #d9a514;border-radius:999px;text-align:center;font-weight:900;font-size:22px;letter-spacing:3px;color:#0b2a63;padding:12px 6px;box-shadow:0 5px 14px rgba(0,17,61,.35)}
+#home>.hint{color:#fff;opacity:1;text-shadow:0 1px 3px rgba(0,17,61,.85);background:rgba(0,26,94,.55);border-radius:14px;padding:9px 12px}
+#home .presenceBox,#home .rankingBox{background:rgba(255,255,255,.96);border:3px solid #d9a514;border-radius:18px;padding:14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin-top:14px}
+#home .presenceBox h3,#home .rankingBox h3{color:#0b2a63}
+#home .hint a{color:#fff;font-weight:800}
+@media (orientation:landscape) and (max-height:520px){
+  header{padding:4px 10px 6px}
+  .brandLogo{width:36px;height:36px;border-width:2px;border-radius:10px}
+  .brandCrown{display:none}
+  .brandName{font-size:23px}
+  .brandMotto{display:none}
+  .musicBtn{width:44px;height:44px;font-size:10px;border-width:2px}
+  .headerRow{margin-top:4px}
+  .tapetes button{padding:3px 12px 3px 7px;font-size:13px}
+  .tapetes button::before{width:14px;height:14px}
+  .heroLogo img{width:min(170px,38vh)}
+}
+
+#home .avatarBtn .avatar{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+#home .optCard{padding:8px 12px;margin:6px 0}
+button.big{margin:6px 0}
+
+/* Mi Dominó y accesos rápidos (Renier, 2026-12-26, propuesta de
+   estadísticas): tarjeta del jugador en la sala general, estilo
+   premium azul marino/dorado del inicio nuevo, casillas grandes
+   legibles en el móvil. La foto va solo en esta tarjeta y en la
+   sala; ranking e historial siguen sin fotos, con medallas. */
+.quickNav{display:flex;gap:8px;margin:8px 0 2px}
+.quickBtn{flex:1 1 0;padding:10px 4px;border-radius:999px;border:3px solid #d9a514;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-size:15px;font-weight:800;box-shadow:0 4px 12px rgba(0,17,61,.45);cursor:pointer;white-space:nowrap}
+.quickBtn:active{transform:scale(.97)}
+#nameRow,#miDominoBox,#rankingBox{scroll-margin-top:12px}
+#home .miDominoBox{background:rgba(255,255,255,.97);border:3px solid #d9a514;border-radius:18px;padding:14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin-top:14px;text-align:left}
+#home .miDominoBox h3{color:#0b2a63;margin:0 0 10px;font-size:21px}
+.miDominoHead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.miDominoAvatar{width:64px;height:64px;flex:0 0 64px;border-radius:50%;border:4px solid #d9a514;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-size:30px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.miDominoAvatar .avatar{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.miDominoAvatar img{width:100%;height:100%;object-fit:cover;display:block}
+.miDominoWho{display:flex;flex-direction:column;min-width:0}
+.miDominoWho b{font-size:24px;color:#0b2a63;line-height:1.15;overflow-wrap:anywhere}
+.miDominoActivo{color:#14703a;font-weight:800;font-size:14px}
+.miDominoSub{opacity:.72;font-size:13px}
+.miDominoGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.miStat{background:linear-gradient(180deg,#0b3d91,#001a5e);border:2px solid #d9a514;border-radius:16px;padding:12px;color:#fff;text-align:left}
+.miStat b{display:block;font-size:34px;line-height:1.05;color:#ffd54d}
+.miStat span{font-size:14px;opacity:.92}
+.miDominoOtros{list-style:none;margin:12px 0 4px;padding:0;font-size:16px;line-height:1.55;color:#123}
+#home .miDominoBox .hint{color:#345;opacity:.85}
+.rankingTable td.rankingPos{font-size:19px}
+@media (max-width:380px){
+  .quickBtn{font-size:13px;padding:9px 2px}
+  .miStat b{font-size:28px}
+  .miDominoWho b{font-size:21px}
+}
+.playerCodeBox{border-top:2px solid #dbe4f5;margin-top:10px;padding-top:10px}
+.playerCodeLine{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0;font-size:16px;color:#0b2a63}
+.playerCodeLine code{font-size:17px;font-weight:900;letter-spacing:.5px;background:#eef3fd;border:2px dashed #d9a514;border-radius:10px;padding:6px 10px;overflow-wrap:anywhere}
+.copyCodeBtn{padding:9px 14px;border-radius:999px;border:2px solid #d9a514;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+.playerCodeWarn{margin:6px 0;font-size:14px;line-height:1.4;color:#7a2d00;background:#fff6d8;border-radius:10px;padding:8px 10px}
+.recoverLabel{display:block;margin:12px 0 6px;font-weight:800;color:#0b2a63;font-size:16px}
+.recoverRow{gap:10px}
+#recoverCode{flex:1 1 auto;min-width:0;border:3px solid #d9a514;border-radius:999px;text-align:center;font-weight:800;font-size:16px;letter-spacing:1px;color:#0b2a63;padding:11px 8px;text-transform:uppercase;background:#fff}
+#recoverBtn{flex:0 0 auto;width:auto;padding-left:20px;padding-right:20px}
+.recoverMsg{min-height:20px;margin:8px 0 2px;font-size:15px;font-weight:700;color:#0b2a63}
+
+/* Ideas de otros puntos de vista (Renier, 2026-12-26): final
+   protagonista, resumen visual, chat rápido/minimizable, marcador
+   claro y últimos resultados. Estilo premium azul marino/dorado. */
+#scorebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+.scoreChip{background:rgba(255,255,255,.14);border:2px solid rgba(255,213,77,.55);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.scoreChip.leader{background:linear-gradient(180deg,#ffd54d,#d9a514);color:#001a5e;border-color:#fff3c4;box-shadow:0 2px 10px rgba(217,165,20,.55)}
+.scoreVs{font-weight:900;color:#ffd54d;font-size:12px}
+.scoreMeta{flex-basis:100%;font-size:13px;font-weight:800;color:#ffe9a8}
+.finalCard{width:min(560px,94vw);margin:0 auto 10px;background:linear-gradient(180deg,#0b3d91,#001a5e);border:3px solid #d9a514;border-radius:20px;padding:14px 14px 12px;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.5);text-align:center}
+.finalTitle{color:#ffd54d;font-weight:900;letter-spacing:1px;font-size:clamp(19px,5vw,27px);text-shadow:0 2px 0 #000}
+.finalHeadline{font-size:clamp(26px,7vw,42px);font-weight:900;line-height:1.12;margin:4px 0 2px;text-shadow:0 3px 0 #000;overflow-wrap:anywhere}
+.finalSub{font-size:18px;font-weight:800;color:#ffb3ab}
+.finalVsRow{display:flex;align-items:stretch;justify-content:center;gap:10px;margin:10px 0 6px}
+.finalVsRow.many{flex-wrap:wrap}
+.finalSide{flex:1 1 0;min-width:110px;background:rgba(255,255,255,.1);border:2px solid rgba(255,213,77,.5);border-radius:16px;padding:10px 8px;display:flex;flex-direction:column;gap:3px;align-items:center}
+.finalSide.winner{border-color:#ffd54d;background:rgba(255,213,77,.18);box-shadow:0 0 0 2px rgba(255,213,77,.35),0 6px 16px rgba(0,0,0,.35)}
+.finalScore{font-size:clamp(38px,11vw,58px);font-weight:900;line-height:1;color:#fff;text-shadow:0 3px 0 #000}
+.finalName{font-size:clamp(15px,4.4vw,20px);font-weight:800;overflow-wrap:anywhere;line-height:1.15}
+.finalTag{font-size:13px;font-weight:900;border-radius:999px;padding:2px 12px}
+.finalTag.victoria{background:rgba(20,160,80,.28);color:#7dffb0;border:1px solid #2ecc71}
+.finalTag.derrota{background:rgba(207,20,43,.3);color:#ffb3ab;border:1px solid #ff6b5e}
+.finalVs{align-self:center;color:#ffd54d;font-weight:900;font-size:20px;text-shadow:0 2px 0 #000}
+.finalMeta{font-weight:800;color:#ffe9a8;margin-top:4px}
+.finalStats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.finalStat{background:rgba(0,0,0,.28);border:2px solid rgba(255,213,77,.45);border-radius:14px;padding:8px;font-size:14px}
+.finalStat b{display:block;font-size:28px;line-height:1.05;color:#ffd54d}
+#resultBox .finalCard{width:auto;margin:0 0 12px}
+#celebration{overflow-y:auto}
+#celebration[data-final="1"] .gallinaGorda{height:min(24vh,170px);height:min(24dvh,170px)}
+#celebration[data-final="1"] .boot{font-size:min(18vh,84px)}
+#celebration[data-final="1"] .bigText{font-size:clamp(24px,6vw,44px)}
+.resultTableWrap{overflow-x:auto}
+.resultTable{width:100%;border-collapse:collapse;font-size:14px}
+.resultTable th{background:#0b2a63;color:#ffd54d;padding:8px 6px;border:1px solid #d9a514}
+.resultTable td{padding:8px 6px;border:1px solid #dbe4f5;color:#123;background:#fff}
+.resultTable tr.winRow td{background:#e8f7ee}
+.resultTable tr.tieRow td{background:#eef0f3;color:#555}
+.handNote{display:inline-block;background:#fff6d8;border:1px solid #d9a514;color:#7a2d00;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap}
+.handDetail{margin-top:5px;font-size:12px;color:#345}
+.handDetail summary{cursor:pointer;font-weight:800;color:#0b3d91}
+.chatBadge{background:#cf142b;color:#fff;border:2px solid #ffd54d;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:900;vertical-align:middle;animation:chatCentelleo .55s infinite alternate ease-in-out}
+@keyframes chatCentelleo{from{transform:scale(1);filter:brightness(.92);box-shadow:0 0 0 0 rgba(255,213,77,.15)}to{transform:scale(1.13);filter:brightness(1.45);box-shadow:0 0 18px 5px rgba(255,213,77,.95)}}
+#chatBox.hasUnread #chatToggle{animation:chatCentelleo .55s infinite alternate ease-in-out;border-color:#ffd54d}
+.chatQuick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chatQuickBtn{flex:1 1 auto;border:2px solid #d9a514;border-radius:999px;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-weight:800;padding:9px 10px;cursor:pointer;white-space:nowrap}
+.chatQuickBtn:active{transform:scale(.97)}
+#chatBox.collapsed #chatLog,#chatBox.collapsed .chatQuick,#chatBox.collapsed .row{display:none}
+.miRecentTitle{color:#0b2a63;margin:14px 0 6px;font-size:18px}
+.miRecentResults{list-style:none;margin:0;padding:0}
+.miRecentRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid #dbe4f5;color:#123;font-size:15px}
+.miRecentRival{min-width:0;overflow-wrap:anywhere}
+.miRecentBadge{flex:0 0 auto;font-size:12px;font-weight:900;border-radius:999px;padding:3px 10px}
+.miRecentBadge.ganada{background:#e8f7ee;color:#14703a;border:1px solid #2ecc71}
+.miRecentBadge.perdida{background:#fdecea;color:#a11;border:1px solid #ff6b5e}
+@media (orientation:landscape) and (max-height:520px){
+  .finalCard{padding:8px 10px;margin-bottom:6px}
+  .finalTitle{font-size:17px}.finalHeadline{font-size:24px}
+  .finalScore{font-size:34px}.finalName{font-size:14px}
+  .finalStats{margin-top:6px}.finalStat{padding:4px}.finalStat b{font-size:20px}
+  .finalVsRow{margin:5px 0 3px}
+  #celebration[data-final="1"] .gallinaGorda{height:min(20vh,120px);height:min(20dvh,120px)}
+  .chatQuickBtn{padding:6px 8px;font-size:13px}
+  .scoreMeta{font-size:12px}
+}
+@media (prefers-reduced-motion:reduce){.chatBadge,#chatBox.hasUnread #chatToggle{animation:none;box-shadow:0 0 0 3px rgba(255,213,77,.9)}}
+
+/* Sala de espera (Renier, 2026-12-26, ideas de otros puntos de
+   vista): asientos como tarjetas iguales con foto pequeña que no
+   se superpone, nombre debajo, punto verde de conectado, rango
+   discreto, silueta y «Sentarme» en el asiento libre, color de
+   pareja; cabecera compacta en la sala; compartir con un botón
+   principal, WhatsApp y copiar código; botón comenzar dinámico. */
+body.inLobby header{padding:5px 12px 7px}
+body.inLobby .brandLogo{width:36px;height:36px;border-width:2px;border-radius:10px}
+body.inLobby .brandCrown{display:none}
+body.inLobby .brandName{font-size:23px}
+body.inLobby .brandMotto{display:none}
+body.inLobby .musicBtn{width:42px;height:42px;font-size:10px;border-width:2px}
+body.inLobby .headerRow{margin-top:4px}
+body.inLobby .tapetes button{padding:3px 12px 3px 7px;font-size:13px}
+body.inLobby .tapetes button::before{width:14px;height:14px}
+#lobby h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#0b2a63}
+.lobbyCount{font-size:14px;font-weight:900;background:#0b3d91;color:#fff;border:2px solid #d9a514;border-radius:999px;padding:3px 12px}
+.lobbyToast{background:#fff6d8;border:2px solid #d9a514;color:#7a2d00;border-radius:12px;padding:8px 12px;font-weight:800;text-align:center;margin:8px 0}
+.shareBox{display:flex;flex-direction:column;gap:2px}
+.shareBox #shareLink{text-align:center;font-size:14px;color:#345;background:#f2f6fd;border:2px solid #c9d8f2;border-radius:12px}
+.shareMain{background:linear-gradient(180deg,#ff4040,#cf142b 55%,#9e0f21);border:3px solid #d9a514;border-radius:999px;font-weight:900;box-shadow:0 5px 16px rgba(120,0,0,.4)}
+.shareRow{gap:8px;margin-top:6px;align-items:stretch}
+.shareBtn{flex:1;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;border-radius:999px;border:3px solid #d9a514;padding:8px 6px;font-size:15px;min-height:54px;font-weight:900;color:#fff;cursor:pointer}
+.whatsappBtn{background:linear-gradient(180deg,#2ecc71,#128c4a)}
+#copyRoomCodeBtn{background:linear-gradient(180deg,#1e7bff,#0b3d91)}
+#seats{grid-template-columns:1fr 1fr;gap:10px}
+.seat{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;background:linear-gradient(180deg,#ffffff,#f2f6fd);border:3px solid #c9d8f2;border-radius:16px;padding:10px 8px;height:190px;overflow:hidden;box-shadow:0 3px 10px rgba(0,17,61,.14)}
+.seat.me{border-color:#d9a514;background:linear-gradient(180deg,#fff6d8,#ffeec2)}
+.seat.parejaA{border-top:8px solid #1e7bff}
+.seat.parejaB{border-top:8px solid #ff2a2a}
+.seat.empty{opacity:1;cursor:pointer;border-style:dashed}
+.seatTop{font-size:12px;font-weight:800;color:#345}
+.seatAvatarWrap{position:relative;display:inline-flex}
+.seat .avatar{width:46px;height:46px;font-size:22px;border-radius:14px;border:3px solid #d9a514}
+.seatSilueta{background:#dbe4f5!important;color:#5b729e}
+.connDot{position:absolute;right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;border:3px solid #fff}
+.connDot.on{background:#1e9e4a}
+.connDot.off{background:#cf142b}
+.seatName{font-size:17px;color:#0b2a63;overflow-wrap:anywhere;line-height:1.15}
+.seatMeta{display:block}
+.seatState{font-size:12px;font-weight:700;color:#345}
+.seatBtn{margin-top:auto;background:linear-gradient(180deg,#1e7bff,#0b3d91);border:2px solid #d9a514;border-radius:999px;padding:7px 18px;font-size:15px;font-weight:900;color:#fff;cursor:pointer}
+.optCard.optCampeones{background:linear-gradient(135deg,#fff3b0,#ffe9a8);border:3px solid #d9a514;box-shadow:0 3px 12px rgba(217,165,20,.5)}
+.retoVisibilidad{font-size:13px;font-weight:800;color:#0b3d91}
+#startBtn.ready{background:linear-gradient(180deg,#2ecc71,#128c4a);border:3px solid #d9a514;border-radius:999px;font-size:21px;font-weight:900;box-shadow:0 6px 18px rgba(18,140,74,.5)}
+#startBtn:disabled{background:#8a97ad;border:3px solid #c9d8f2;border-radius:999px}
+.miDominoActivo{color:#128c4a;font-weight:800}
+
+/* Perdedor: texto amable y revancha destacada (Renier, 2026-12-26) */
+.wahText{font-size:20px;font-weight:800;color:#ffd75e;margin:8px 0}
+.resultBtns .rematchBtn{background:linear-gradient(180deg,#e8b93c,#c98f12);color:#231a00;font-weight:900;border:2px solid #ffe9a8;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+
+/* Imagen de derrota de Renier (2026-12-26): solo perdedor ordinario,
+   entera sin recortar texto ni personaje, sin tapar el VS ni empujar
+   los botones reales fuera de pantalla en el móvil. */
+.derrotaImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .derrotaImg{width:min(420px,100%)}
+#celebration[data-kind="derrota"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="derrota"] .finalTitle{font-size:18px}
+#celebration[data-kind="derrota"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="derrota"] .finalSub{font-size:16px}
+#celebration[data-kind="derrota"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="derrota"] .finalSide{padding:6px}
+#celebration[data-kind="derrota"] .finalScore{font-size:38px}
+#celebration[data-kind="derrota"] .finalName{font-size:16px}
+#celebration[data-kind="derrota"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="derrota"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="derrota"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="derrota"] .finalStat b{font-size:21px}
+#celebration[data-kind="derrota"] p{margin:3px 0}
+#celebration[data-kind="derrota"] .wahText{font-size:18px;margin:2px 0}
+#celebration[data-kind="derrota"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .derrotaImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen del zapato de Renier (2026-12-26): bota grande entera sin
+   recortar texto, en vez de la bota emoji, sin tapar el VS ni
+   empujar los botones fuera de pantalla en el móvil. */
+.zapatoImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .zapatoImg{width:min(420px,100%)}
+#celebration[data-kind="zapato"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="zapato"] .finalTitle{font-size:18px}
+#celebration[data-kind="zapato"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="zapato"] .finalSub{font-size:16px}
+#celebration[data-kind="zapato"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="zapato"] .finalSide{padding:6px}
+#celebration[data-kind="zapato"] .finalScore{font-size:38px}
+#celebration[data-kind="zapato"] .finalName{font-size:16px}
+#celebration[data-kind="zapato"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="zapato"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="zapato"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="zapato"] .finalStat b{font-size:21px}
+#celebration[data-kind="zapato"] p{margin:3px 0}
+#celebration[data-kind="zapato"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="zapato"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .zapatoImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen de la pollona de Renier (2026-12-26): gallina gorda entera
+   sin recortar, solo frente a quien pierde a cero. */
+.pollonaImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .pollonaImg{width:min(420px,100%)}
+#celebration[data-kind="pollona"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="pollona"] .finalTitle{font-size:18px}
+#celebration[data-kind="pollona"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="pollona"] .finalSub{font-size:16px}
+#celebration[data-kind="pollona"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="pollona"] .finalSide{padding:6px}
+#celebration[data-kind="pollona"] .finalScore{font-size:38px}
+#celebration[data-kind="pollona"] .finalName{font-size:16px}
+#celebration[data-kind="pollona"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="pollona"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="pollona"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="pollona"] .finalStat b{font-size:21px}
+#celebration[data-kind="pollona"] p{margin:3px 0}
+#celebration[data-kind="pollona"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="pollona"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .pollonaImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen del Culillo de Renier (2026-12-26): ficha celebrando
+   entera sin recortar, en las dos pantallas del Culillo. */
+.culilloImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .culilloImg{width:min(420px,100%)}
+#celebration[data-kind="culillo"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="culillo"] .finalTitle{font-size:18px}
+#celebration[data-kind="culillo"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="culillo"] .finalSub{font-size:16px}
+#celebration[data-kind="culillo"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="culillo"] .finalSide{padding:6px}
+#celebration[data-kind="culillo"] .finalScore{font-size:38px}
+#celebration[data-kind="culillo"] .finalName{font-size:16px}
+#celebration[data-kind="culillo"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="culillo"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="culillo"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="culillo"] .finalStat b{font-size:21px}
+#celebration[data-kind="culillo"] p{margin:3px 0}
+#celebration[data-kind="culillo"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="culillo"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .culilloImg{width:min(300px,60vw);max-height:34dvh}
 }
