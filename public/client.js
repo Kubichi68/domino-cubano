@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-17';
+const CLIENT_BUILD = '2026-12-26-19';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -753,9 +753,42 @@ $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); uiSound('msgOut'); $('chatInput').value = ''; } }
 // Mensajes rápidos del chat de mesa: van por el chat de siempre,
 // con su filtro, administrador y reportar/bloquear intactos.
-document.querySelectorAll('.chatQuickBtn').forEach((b) => {
+document.querySelectorAll('.chatQuickBtn[data-quick]').forEach((b) => {
   b.onclick = () => { send({ type: 'chat', text: b.dataset.quick }); uiSound('msgOut'); };
 });
+// Stickers de Mrkubichi (Renier, 2026-12-26): panel tocable junto a los
+// mensajes rápidos; el servidor solo acepta esta lista blanca de ids.
+const STICKERS = [
+  ['dale-cana', 'Dale Caña'], ['jugada', '¡Jugada!'], ['vamos', '¡Vamos!'],
+  ['animo', '¡Ánimo!'], ['pensando', 'Pensando en mi jugada'],
+  ['buenos-dias', 'Buenos Días'], ['dios-siempre', 'Dios Siempre'],
+  ['tu-puedes', 'Tú Puedes'], ['buena-partida', 'Buena Partida'],
+  ['relajate', 'Relájate'], ['perfecto', '¡Perfecto!'],
+  ['ganador', 'Ganador'], ['perdedor', 'Perdedor'],
+  ['pollona', 'Pollona'], ['zapato', 'Zapato'], ['culillo', 'Culillo'],
+  ['victoria', 'Victoria'], ['derrota', 'Derrota'],
+];
+const STICKER_LABELS = Object.fromEntries(STICKERS);
+(function buildStickerPanel() {
+  const panel = $('stickerPanel'); if (!panel) return;
+  for (const [id, label] of STICKERS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'stickerPick'; b.title = label;
+    b.setAttribute('aria-label', 'Enviar sticker ' + label);
+    const img = document.createElement('img');
+    img.src = 'assets/stickers/' + id + '.webp'; img.alt = label; img.loading = 'lazy';
+    b.appendChild(img);
+    b.onclick = () => {
+      send({ type: 'sticker', sticker: id }); uiSound('msgOut');
+      panel.classList.add('hidden'); $('stickerBtn').setAttribute('aria-expanded', 'false');
+    };
+    panel.appendChild(b);
+  }
+  $('stickerBtn').onclick = () => {
+    const open = panel.classList.toggle('hidden') === false;
+    $('stickerBtn').setAttribute('aria-expanded', String(open));
+  };
+})();
 // Indicador de mensaje nuevo con el chat minimizado.
 let chatUnread = 0;
 function renderChatBadge() {
@@ -775,7 +808,15 @@ function blockedNames() { try { return JSON.parse(localStorage.getItem('dominoBl
 function addChatMsg(msg) {
   if (msg.fromId && msg.fromId !== myId && blockedNames().includes(msg.name)) return;
   const d = document.createElement('div'); d.className = 'chatLine';
-  const span = document.createElement('span'); span.textContent = msg.name + ': ' + msg.text; d.appendChild(span);
+  const span = document.createElement('span'); span.textContent = msg.name + ': '; d.appendChild(span);
+  if (msg.sticker && STICKER_LABELS[msg.sticker]) {
+    const img = document.createElement('img');
+    img.className = 'chatSticker'; img.src = 'assets/stickers/' + msg.sticker + '.webp';
+    img.alt = 'Sticker ' + STICKER_LABELS[msg.sticker];
+    d.appendChild(img);
+  } else {
+    span.textContent = msg.name + ': ' + msg.text;
+  }
   if (msg.fromId && msg.fromId !== myId) {
     const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'chatMini'; rep.textContent = '⚑ Reportar'; rep.title = 'Reportar este mensaje';
     rep.onclick = () => reportMsg(msg);
@@ -1301,6 +1342,12 @@ function derrotaImgHtml(marks, youWon) {
 // bailando y «¡POLLONA!». Solo frente a quien pierde a cero, con
 // su audio y kikirikí; quien la da ve «¡Ganaste! ¡Pollona!» sin
 // gallina ni esta imagen. Sustituye la gallina anterior.
+// Stickers especiales de Renier como sello automático en su
+// celebración (2026-12-26), además de poder mandarlos por el chat.
+// Tamaño moderado junto a la imagen grande, sin tapar VS ni botones.
+function celeStickerHtml(id, label) {
+  return '<img class="celeSticker" src="assets/stickers/' + id + '.webp" alt="Sticker ' + label + ' de Mrkubichi">';
+}
 function pollonaImgHtml(marks, youWon) {
   if (!marks || marks.tasajo || youWon !== false) return '';
   const mySide = mySideOf();
@@ -3578,7 +3625,7 @@ function celebrate(kind, marks, youWon, msg) {
     const zeroText = zeros.length
       ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
       : 'Tu rival quedó en cero: ';
-    html = finalCard + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' +
+    html = finalCard + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' +
       fraseFinalGanadorHtml(marks) +
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
@@ -3591,16 +3638,16 @@ function celebrate(kind, marks, youWon, msg) {
       if (typeof MUSIC !== 'undefined' && !MUSIC.enabled) return;
       const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.6; a.play().catch(() => {});
     }, 2500);
-    html = finalCard + pollonaImgHtml(marks, youWon) +
+    html = finalCard + pollonaImgHtml(marks, youWon) + celeStickerHtml('pollona', 'Pollona') +
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
-    html = finalCard + zapatoImgHtml(marks) + (youWon
+    html = finalCard + zapatoImgHtml(marks) + celeStickerHtml('zapato', 'Zapato') + (youWon
       ? fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     playCelebrationAudio('assets/zapato.mp3', 0.9, 500, 'taconeo');
   } else if (kind === 'culillo') {
     const needed = marks && marks.culillo ? marks.culillo.needed : '?';
-    html = finalCard + culilloImgHtml(marks) + (youWon ? '' : '<div class="bigText">¡Te dieron Culillo!</div>') +
+    html = finalCard + culilloImgHtml(marks) + celeStickerHtml('culillo', 'Culillo') + (youWon ? '' : '<div class="bigText">¡Te dieron Culillo!</div>') +
       (youWon
         ? fraseFinalGanadorHtml(marks) + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
@@ -3609,7 +3656,7 @@ function celebrate(kind, marks, youWon, msg) {
     // (quien remonta y quien lo recibe), en vez de la orquesta/tonos.
     playCelebrationAudio('assets/culillo.mp3', 0.9, 300, youWon ? 'victoria' : null);
   } else if (kind === 'victoria') {
-    html = finalCard + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>';
+    html = finalCard + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>';
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
@@ -3627,7 +3674,7 @@ function celebrate(kind, marks, youWon, msg) {
     tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
     tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
   } else if (kind === 'derrota') {
-    html = finalCard + derrotaImgHtml(marks, youWon) + winnerLine +
+    html = finalCard + derrotaImgHtml(marks, youWon) + celeStickerHtml('derrota', 'Derrota') + winnerLine +
       (marks.serie && marks.serie.done
         ? (marks.serie.mode === 'uno' ? '<p>⏱️ Partido único acordado: hasta aquí, campeón.</p>'
           : '<p>🏆 Serie cerrada: ' + sideName(marks.serie.champion) + ' es el campeón de la serie.</p>')
