@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-26-19">
+<link rel="stylesheet" href="style.css?v=2026-12-26-22">
 </head>
 <body>
 <header>
@@ -251,8 +251,10 @@
     <button type="button" class="chatQuickBtn lobbyQuick hidden" data-quick="¡Suerte!">¡Suerte!</button>
     <button type="button" class="chatQuickBtn lobbyQuick hidden" data-quick="¡Vamos a jugar!">¡Vamos a jugar!</button>
     <button type="button" id="stickerBtn" class="chatQuickBtn" aria-expanded="false">😀 Stickers</button>
+    <button type="button" id="reaccionMesaBtn" class="chatQuickBtn hidden" aria-expanded="false">😤 Reacciones</button>
   </div>
   <div id="stickerPanel" class="stickerPanel hidden" aria-label="Stickers de Mrkubichi"></div>
+  <div id="reaccionMesaPanel" class="reaccionMesaPanel hidden" aria-label="Reacciones y quejas en la mesa"></div>
   <div class="row"><input id="chatInput" maxlength="300" placeholder="Escribe…"><button id="chatSend">Enviar</button></div>
 </section>
 
@@ -300,7 +302,8 @@
 <div id="pullaToast" class="hidden" aria-live="polite"></div>
 
 <div id="celebration" class="hidden"></div>
+<div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-26-19"></script>
+<script src="client.js?v=2026-12-26-22"></script>
 </body>
 </html>

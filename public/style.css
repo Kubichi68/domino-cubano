@@ -633,7 +633,7 @@ button.big{margin:6px 0}
 .chatQuick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chatQuickBtn{flex:1 1 auto;border:2px solid #d9a514;border-radius:999px;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-weight:800;padding:9px 10px;cursor:pointer;white-space:nowrap}
 .chatQuickBtn:active{transform:scale(.97)}
-#chatBox.collapsed #chatLog,#chatBox.collapsed .chatQuick,#chatBox.collapsed .row,#chatBox.collapsed .stickerPanel{display:none}
+#chatBox.collapsed #chatLog,#chatBox.collapsed .chatQuick,#chatBox.collapsed .row,#chatBox.collapsed .stickerPanel,#chatBox.collapsed .reaccionMesaPanel{display:none}
 .stickerPanel{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0;max-height:300px;overflow-y:auto}
 .stickerPick{border:2px solid #d9a514;border-radius:14px;background:#fff;padding:4px;cursor:pointer}
 .stickerPick:active{transform:scale(.96)}
@@ -805,3 +805,30 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 }
 
 .celeSticker{display:block;width:104px;max-width:30vw;height:auto;max-height:13dvh;object-fit:contain;margin:0 auto 4px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}
+
+/* Reacciones/quejas del perdedor (Renier, 2026-12-26) */
+.reaccionesBox{margin-top:12px;text-align:center}
+.reaccionesBtn{border:2px solid #ffe9a8;border-radius:999px;background:linear-gradient(180deg,#b03a2e,#7b241c);color:#fff;font-weight:900;padding:10px 22px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.reaccionesBtn:active{transform:scale(.97)}
+.reaccionesPanel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px auto 0;width:min(440px,94vw)}
+.reaccionPick{border:2px solid #d9a514;border-radius:14px;background:rgba(0,26,94,.92);color:#fff;font-weight:800;font-size:15px;padding:10px 8px;cursor:pointer}
+.reaccionPick:active{transform:scale(.98)}
+#reaccionSign{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:60;background:rgba(123,36,28,.95);color:#fff;font-weight:900;font-size:clamp(17px,4.5vw,24px);padding:10px 20px;border:3px solid #ffd54d;border-radius:16px;max-width:92vw;text-align:center;line-height:1.25;box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none}
+#reaccionSign.reaccionIn{animation:signIn .35s ease-out both}
+@media (prefers-reduced-motion: reduce){#reaccionSign.reaccionIn{animation:none}}
+/* Con el panel abierto la celebración se compacta para que VS,
+   frases y botones quepan en 390x844 sin bajar. */
+#celebration.reaccionesAbiertas .derrotaImg,#celebration.reaccionesAbiertas .pollonaImg,#celebration.reaccionesAbiertas .zapatoImg,#celebration.reaccionesAbiertas .culilloImg{max-height:12dvh}
+#celebration.reaccionesAbiertas .celeSticker{width:60px;max-height:8dvh}
+#celebration.reaccionesAbiertas .wahText{margin:2px 0}
+#celebration.reaccionesAbiertas .derrotaImg,#celebration.reaccionesAbiertas .pollonaImg,#celebration.reaccionesAbiertas .zapatoImg,#celebration.reaccionesAbiertas .culilloImg{max-height:10dvh}
+#celebration.reaccionesAbiertas .resultBtns{margin-top:8px}
+#celebration.reaccionesAbiertas .reaccionesBox{margin-top:6px}
+#celebration.reaccionesAbiertas .derrotaImg,#celebration.reaccionesAbiertas .pollonaImg,#celebration.reaccionesAbiertas .zapatoImg,#celebration.reaccionesAbiertas .culilloImg{width:auto;max-width:92vw}
+
+/* Reacciones/quejas en la mesa (Renier, 2026-12-26): panel junto al
+   chat, sin tapar fichas ni cadena; secciones Quejas y Mano malísima. */
+.reaccionMesaPanel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.reaccionMesaPanel.hidden{display:none}
+.reaccionMesaSeccion{grid-column:1/-1;font-weight:900;color:#7b241c;text-align:left;margin-top:2px}
+#reaccionMesaBtn{background:linear-gradient(180deg,#b03a2e,#7b241c);color:#fff;border-color:#ffe9a8;font-weight:900}

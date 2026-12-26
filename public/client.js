@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-19';
+const CLIENT_BUILD = '2026-12-26-22';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -825,6 +825,7 @@ function addChatMsg(msg) {
     d.appendChild(rep); d.appendChild(blk);
   }
   $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6;
+  if (msg.reaccion) showReaccionSign(msg.name, msg.text);
   if (msg.fromId && msg.fromId !== myId) uiSound('msgIn');
   noteChatActivity(!!(msg.fromId && msg.fromId !== myId));
 }
@@ -851,7 +852,10 @@ $('rotateBtn').onclick = () => { rotateMode = !rotateMode; $('rotateBtn').textCo
 // Se puede ordenar en cualquier momento de la mano (Renier, 2026-12-22) y
 // con «Ordenar siempre» la mano se mantiene ordenada sola.
 let sortAlways = localStorage.getItem('dominoOrdenarSiempre') === '1';
-function sortHandOrder() {
+// forceOrientation solo cuando Renier toca «Ordenar» o activa «Ordenar
+// siempre»: el render automático conserva el giro manual de cada ficha
+// (antes lo deshacía al momento y «girar fichas no va», 2026-12-26).
+function sortHandOrder(forceOrientation) {
   const m = state && state.match; if (!m || !m.yourHand) return;
   const byId = {}; m.yourHand.forEach((t) => { byId[t[0] + '-' + t[1]] = t; });
   handOrder = handOrder.filter((id) => byId[id]);
@@ -862,14 +866,14 @@ function sortHandOrder() {
     if (bmax !== amax) return bmax - amax;
     return Math.min(b[0], b[1]) - Math.min(a[0], a[1]);
   });
-  handOrder.forEach((id) => { const t = byId[id]; flipped[id] = t[0] < t[1]; });
+  handOrder.forEach((id) => { const t = byId[id]; if (forceOrientation || flipped[id] === undefined) flipped[id] = t[0] < t[1]; });
 }
-$('sortBtn').onclick = () => { sortHandOrder(); renderHand(); };
+$('sortBtn').onclick = () => { sortHandOrder(true); renderHand(); };
 $('sortAlwaysChk').checked = sortAlways;
 $('sortAlwaysChk').onchange = () => {
   sortAlways = $('sortAlwaysChk').checked;
   localStorage.setItem('dominoOrdenarSiempre', sortAlways ? '1' : '0');
-  if (sortAlways) sortHandOrder();
+  if (sortAlways) sortHandOrder(true);
   renderHand();
 };
 $('endL').onclick = () => playSelected('L');
@@ -1162,6 +1166,7 @@ function render() {
   $('lobby').classList.toggle('hidden', !inLobby);
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
+  renderReaccionesMesa();
   // La Pulla: mi mano luce sobre mi soporte elegido.
   const mine = me();
   const handName = $('myHandName');
@@ -1320,6 +1325,128 @@ function mySideOf() {
   const mine = me();
   return mine && mine.seat !== null && mine.seat !== undefined
     ? String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat) : null;
+}
+// Reacciones/quejas del perdedor (Renier, 2026-12-26): pestaña
+// para desahogarse al terminar el partido. Solo la ve quien
+// perdió; «¡Nos dieron pollona, socio!» solo si la pollona fue a
+// su pareja en Dos Pa' Dos y «¡Fue por un pelito!» solo perdiendo
+// por 15 tantos o menos. El servidor valida lo mismo con su
+// lista blanca; al tocar una sale a toda la mesa como letrero y
+// queda en el chat.
+const REACCIONES_PERDEDOR = [
+  ['suerte', '¡Suerte de principiante!'],
+  ['pollona-pareja', '¡Nos dieron pollona, socio!'],
+  ['pelito', '¡Fue por un pelito!'],
+  ['revancha', '¡Revancha ahora mismo!'],
+  ['dale-agua', '¡Dale agua que esto sigue!'],
+];
+function reaccionesDisponibles(marks) {
+  if (!marks || marks.tasajo || !state) return [];
+  const mySide = mySideOf();
+  if (mySide === null || mySide === String(marks.winnerSide)) return [];
+  return REACCIONES_PERDEDOR.filter(([id]) => {
+    if (id === 'pollona-pareja') {
+      return state.settings.mode === 'parejas' &&
+        (marks.pollonaSides || []).map(String).includes(mySide);
+    }
+    if (id === 'pelito') {
+      const diff = (Number((marks.sideScores || {})[marks.winnerSide]) || 0) -
+        (Number((marks.sideScores || {})[mySide]) || 0);
+      return diff > 0 && diff <= 15;
+    }
+    return true;
+  });
+}
+let reaccionesOpen = false;
+function reaccionesHtml(marks) {
+  const lista = reaccionesDisponibles(marks);
+  if (!lista.length) return '';
+  return '<div class="reaccionesBox">' +
+    '<button type="button" class="reaccionesBtn" aria-expanded="' + (reaccionesOpen ? 'true' : 'false') + '">😤 Reacciones</button>' +
+    '<div class="reaccionesPanel' + (reaccionesOpen ? '' : ' hidden') + '" aria-label="Reacciones del perdedor">' +
+    lista.map(([id, txt]) => '<button type="button" class="reaccionPick" data-reaccion="' + id + '">' + txt + '</button>').join('') +
+    '</div></div>';
+}
+function wireReacciones(root) {
+  if (!root) return;
+  const btn = root.querySelector('.reaccionesBtn');
+  const panel = root.querySelector('.reaccionesPanel');
+  if (!btn || !panel) return;
+  btn.onclick = () => {
+    reaccionesOpen = panel.classList.toggle('hidden') === false;
+    btn.setAttribute('aria-expanded', String(reaccionesOpen));
+    const cele = root.closest ? root.closest('#celebration') : null;
+    if (cele) cele.classList.toggle('reaccionesAbiertas', reaccionesOpen);
+    // Con el panel abierto la pantalla final no se va sola:
+    // el perdedor se desahoga con calma.
+    if (reaccionesOpen) clearTimeout(celebrateTimer);
+  };
+  panel.querySelectorAll('.reaccionPick').forEach((b) => {
+    b.onclick = () => { send({ type: 'reaccion', reaccion: b.dataset.reaccion }); uiSound('msgOut'); };
+  });
+}
+// Reacciones/quejas en la mesa durante la data (Renier, 2026-12-26):
+// botón 😤 junto al chat con secciones «Quejas» y «Mano malísima». Qué
+// frases aplican lo decide el servidor (match.reaccionesMesa, solo las
+// mías): mano malísima con la cadena en sus primeras 4 fichas, la gorda
+// tras la data si me quedó el doble 9 o una ficha alta, matar la salida
+// solo en Dos Pa' Dos. Al tocar una sale a toda la mesa como letrero y
+// queda en el chat, igual que las del perdedor.
+const REACCIONES_MESA = [
+  ['quejas', 'Quejas', [
+    ['gorda', '¡Me quedé con la gorda!'],
+    ['agachao', "¡Me cogieron agacha'o!"],
+    ['embarque', '¡Qué embarque!'],
+    ['mata-salida', '¡Me mataron la salida!'],
+    ['tenia-juego', '¡Tenía juego y no me dejaron!'],
+  ]],
+  ['mano', 'Mano malísima', [
+    ['ni-pies', '¡Esto no tiene ni pies ni cabeza!'],
+    ['pura-letra', '¡Me dieron pura letra!'],
+    ['ni-doble', '¡Ni un doble para remedio!'],
+    ['data-sola', '¡Esta data viene sola!'],
+  ]],
+];
+let reaccionMesaSig = '';
+function renderReaccionesMesa() {
+  const btn = $('reaccionMesaBtn'); const panel = $('reaccionMesaPanel');
+  if (!btn || !panel) return;
+  const ids = (state && state.phase !== 'lobby' && state.match && state.match.reaccionesMesa) || [];
+  btn.classList.toggle('hidden', !ids.length);
+  if (!ids.length) { panel.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); reaccionMesaSig = ''; return; }
+  const sig = ids.join(',');
+  if (sig === reaccionMesaSig) return;
+  reaccionMesaSig = sig;
+  panel.innerHTML = REACCIONES_MESA.map(([, titulo, lista]) => {
+    const picks = lista.filter(([id]) => ids.includes(id));
+    if (!picks.length) return '';
+    return '<div class="reaccionMesaSeccion">' + titulo + '</div>' +
+      picks.map(([id, txt]) => '<button type="button" class="reaccionPick" data-reaccion-mesa="' + id + '">' + txt + '</button>').join('');
+  }).join('');
+  panel.querySelectorAll('[data-reaccion-mesa]').forEach((b) => {
+    b.onclick = () => {
+      send({ type: 'reaccion', reaccion: b.dataset.reaccionMesa }); uiSound('msgOut');
+      panel.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false');
+    };
+  });
+}
+(function wireReaccionesMesa() {
+  const btn = $('reaccionMesaBtn'); const panel = $('reaccionMesaPanel');
+  if (!btn || !panel) return;
+  btn.onclick = () => {
+    const open = panel.classList.toggle('hidden') === false;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) { const sp = $('stickerPanel'); if (sp) sp.classList.add('hidden'); }
+  };
+})();
+let reaccionSignTimer = null;
+function showReaccionSign(name, text) {
+  const el = $('reaccionSign'); if (!el) return;
+  el.textContent = '😤 ' + name + ': ' + text;
+  el.classList.remove('hidden');
+  el.classList.remove('reaccionIn'); void el.offsetWidth; el.classList.add('reaccionIn');
+  clearTimeout(reaccionSignTimer);
+  reaccionSignTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 // Imagen de derrota de Renier (2026-12-26): ficha triste con
 // sombrero cubano y «¡Esta vez no pudo ser!». Solo en la pantalla
@@ -2593,6 +2720,13 @@ function renderTable() {
     if (!serie || serie.canRematch !== false) btns.appendChild(rem);
     btns.append(copy, exit);
     rb.appendChild(btns);
+    const reacHtml = reaccionesHtml(m.result);
+    if (reacHtml) {
+      const reacWrap = document.createElement('div');
+      reacWrap.innerHTML = reacHtml;
+      rb.appendChild(reacWrap.firstChild);
+      wireReacciones(rb);
+    }
   } else rb.classList.add('hidden');
 }
 
@@ -2892,7 +3026,8 @@ function attachHandDrag(d, id, t) {
     const dx = girado ? (e.clientY - dr.startY) : (e.clientX - dr.startX);
     const dy = girado ? -(e.clientX - dr.startX) : (e.clientY - dr.startY);
     if (!dr.active) {
-      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
+      const umbral = rotateMode ? 28 : 10;
+      if (Math.abs(dx) < umbral || Math.abs(dx) < Math.abs(dy)) return;
       dr.active = true;
       playArrastrar();
       d.classList.add('dragging');
@@ -2964,7 +3099,7 @@ function renderHand() {
 }
 
 function onTileClick(id, t) {
-  if (rotateMode) { playArrastrar(); flipped[id] = !flipped[id]; renderHand(); return; }
+  if (rotateMode) { flipped[id] = !flipped[id]; renderHand(); return; }
   const m = state.match; const mine = me();
   if (!mine || m.turn !== mine.seat || state.phase !== 'playing') return;
   selectedTile = id;
@@ -3097,7 +3232,7 @@ function playSound(kind) {
     // normal, sin duplicar. Respeta el silencio 🎵 (playCelebrationAudio
     // no suena silenciado ni oculto); si el archivo no carga, reserva
     // sintetizada. El toc toc del pase y dar agua quedan como están.
-    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.85, 0, 'toc');
+    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.65, 0, 'toc');
     if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth');
     if (kind === 'toctoc') {
       // «Toc toc» original de Renier: sus dos toques en su mesa, grabados
@@ -3706,9 +3841,10 @@ function celebrate(kind, marks, youWon, msg) {
     $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); goSalaGeneral(); };
     $('quedarmeBtn').onclick = () => c.classList.add('hidden');
   } else {
-    c.innerHTML = html + '<div class="resultBtns">' +
+    c.innerHTML = html + (youWon === false ? reaccionesHtml(marks) : '') + '<div class="resultBtns">' +
       '<button id="celeSalaBtn" class="big">🏠 Sala general</button>' +
       '<button class="big alt" onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button></div>';
+    wireReacciones(c);
     $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
     celebrateTimer = setTimeout(() => c.classList.add('hidden'), 9000);
   }
