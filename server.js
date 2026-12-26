@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-6';
+const BUILD = '2026-12-26-8';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -450,7 +450,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -483,6 +483,36 @@ function ensureStreaks(w) {
   w.winStreak = st.winStreak; w.bestWinStreak = st.bestWinStreak; w.lastMatchAt = st.lastMatchAt;
   return st;
 }
+// Últimos resultados de Mi Dominó (Renier, 2026-12-26): últimos 10
+// partidos de tantos guardados automáticamente al terminar, sin
+// botón de guardar y sin duplicar al reconectar (cada partido lleva
+// su id). Empieza vacío en esta versión, sin inventar el pasado.
+// Viaja en la cartera y en la copia de respaldo del aparato,
+// saneado al restaurar como el resto de estadísticas.
+function sanitizeRecentResults(raw) {
+  const num = (v) => Math.min(1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const out = []; const seen = new Set();
+  if (!Array.isArray(raw)) return out;
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue;
+    const id = String(r.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+    if (!id || seen.has(id)) continue;
+    const t = Date.parse(r.at || '');
+    if (!Number.isFinite(t) || t <= 0 || t > pullaNow() + 86400000) continue;
+    seen.add(id);
+    out.push({
+      id, at: new Date(t).toISOString(),
+      rival: String(r.rival || 'Rival').trim().slice(0, 60) || 'Rival',
+      myScore: num(r.myScore), rivalScore: num(r.rivalScore),
+      won: !!r.won,
+      mode: ['parejas', '1v1', 'solo'].includes(r.mode) ? r.mode : '1v1',
+      target: [100, 150, 200].includes(Number(r.target)) ? Number(r.target) : 150,
+    });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+function ensureRecentResults(w) { w.recentResults = sanitizeRecentResults(w.recentResults); return w.recentResults; }
 // Código de jugador (Renier, 2026-12-26: «Con identificador para
 // que no pierdan sus datos»): código privado de recuperación,
 // aleatorio largo (16 símbolos, unos 80 bits, no secuencial ni
@@ -581,6 +611,7 @@ function adoptBackup(pid, name, backup) {
     lastMatchAt: backup.lastMatchAt !== undefined ? backup.lastMatchAt : (backup.stats && backup.stats.lastMatchAt),
   });
   w.winStreak = streaks.winStreak; w.bestWinStreak = streaks.bestWinStreak; w.lastMatchAt = streaks.lastMatchAt;
+  w.recentResults = sanitizeRecentResults(backup.recentResults);
   w.playerCode = normalizePlayerCode(backup.playerCode);
   w.avatar = validAvatar(backup.avatar);
   return w;
@@ -592,7 +623,7 @@ function attachWallet(player, msg) {
   if (!pid) return null;
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
-  ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w);
+  ensureStats(w); ensureVersus(w); ensureStreaks(w); ensureRecentResults(w); ensurePlayerCode(w);
   if (player.name) {
     w.name = player.name;
     // Si este jugador cambió de nombre, el cara a cara de los demás
@@ -664,8 +695,8 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    stats: { ...stats }, playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
+    stats: { ...stats }, recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -770,6 +801,35 @@ function recordMatchStats(room, marks) {
         else w.winStreak = 0;
       }
       w.lastMatchAt = new Date(pullaNow()).toISOString();
+      // Últimos resultados: automático, una sola vez por partido
+      // (id del partido; reconectar no duplica) y máximo 10.
+      {
+        const recent = ensureRecentResults(w);
+        const matchId = String(marks.matchId || ('m' + pullaNow() + '-' + crypto.randomBytes(6).toString('hex'))).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+        if (!recent.some((r) => r.id === matchId)) {
+          const rivalNames = [];
+          for (const [s2, seats2] of Object.entries(sides)) {
+            if (String(s2) === String(side)) continue;
+            if (wonSide || String(s2) === winnerSide) {
+              for (const seat2 of seats2) {
+                const rp = participantAtSeat(room, seat2);
+                const rn = (marks.names && marks.names[seat2]) || (rp && rp.name);
+                if (rn && !rivalNames.includes(rn)) rivalNames.push(rn);
+              }
+            }
+          }
+          const scores = marks.sideScores || {};
+          const otherScores = Object.entries(scores).filter(([s2]) => String(s2) !== String(side)).map(([, v]) => Number(v) || 0);
+          recent.unshift({
+            id: matchId, at: w.lastMatchAt,
+            rival: rivalNames.join(' + ') || 'Rival',
+            myScore: Number(scores[side]) || 0,
+            rivalScore: wonSide ? Math.max(0, ...otherScores) : (Number(scores[winnerSide]) || 0),
+            won: wonSide, mode, target: [100, 150, 200].includes(Number(room.settings.target)) ? Number(room.settings.target) : 150,
+          });
+          w.recentResults = recent.slice(0, 10);
+        }
+      }
       // Cara a cara: contra cada rival humano del bando contrario.
       // En Sólo pa' sólo el ganador suma a favor contra cada
       // perdedor y cada perdedor en contra solo contra el ganador
@@ -3756,6 +3816,12 @@ function endMatch(room, forced) {
   // Frase final elegida por el servidor (baraja sin reposición):
   // todos los ganadores de este partido ven la misma.
   marks.finalPhraseIndex = pickFinalPhraseIndex(marks.finalKind);
+  // Para la tarjeta final protagonista y Últimos resultados:
+  // nombres por asiento, meta del partido e id único (sin duplicar
+  // al reconectar).
+  marks.names = (m.seatNames || []).slice();
+  marks.target = room.settings.target;
+  if (!marks.matchId) marks.matchId = room.code + '-' + pullaNow() + '-' + crypto.randomBytes(6).toString('hex');
   // Resumen del partido para la pantalla final: datos curiosos verificables
   // contra el historial mano a mano.
   const hist = m.handHistory;
@@ -4202,4 +4268,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults };
