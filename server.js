@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-8';
+const BUILD = '2026-12-26-9';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -450,7 +450,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -612,6 +612,7 @@ function adoptBackup(pid, name, backup) {
   });
   w.winStreak = streaks.winStreak; w.bestWinStreak = streaks.bestWinStreak; w.lastMatchAt = streaks.lastMatchAt;
   w.recentResults = sanitizeRecentResults(backup.recentResults);
+  w.totalTantos = num(backup.totalTantos, 10000000);
   w.playerCode = normalizePlayerCode(backup.playerCode);
   w.avatar = validAvatar(backup.avatar);
   return w;
@@ -695,8 +696,8 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    stats: { ...stats }, recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
+    stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -799,6 +800,10 @@ function recordMatchStats(room, marks) {
       if (rivalHumans) {
         if (wonSide) { w.winStreak += 1; if (w.winStreak > w.bestWinStreak) w.bestWinStreak = w.winStreak; }
         else w.winStreak = 0;
+        // Tantos acumulados de Mi Dominó (desde esta versión, empieza
+        // en 0): suma de los tantos de tu bando al terminar partidos
+        // de tantos contra humanos. Contra máquinas no suma.
+        w.totalTantos = Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0)) + Math.max(0, Math.floor(Number((marks.sideScores || {})[side]) || 0)));
       }
       w.lastMatchAt = new Date(pullaNow()).toISOString();
       // Últimos resultados: automático, una sola vez por partido
