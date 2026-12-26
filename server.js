@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-19';
+const BUILD = '2026-12-26-22';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -36,6 +36,77 @@ const STICKERS = {
   pollona: 'Pollona', zapato: 'Zapato', culillo: 'Culillo',
   victoria: 'Victoria', derrota: 'Derrota',
 };
+// Reacciones/quejas del perdedor (Renier, 2026-12-26): pestaña
+// para desahogarse al terminar el partido. Lista blanca de ids
+// como los stickers; el servidor comprueba que quien manda perdió
+// de verdad y que la frase aplica a su caso (pollona solo a la
+// pareja que quedó a cero en Dos Pa' Dos; pelito solo perdiendo
+// por 15 tantos o menos).
+const REACCIONES_PERDEDOR = {
+  suerte: '¡Suerte de principiante!',
+  'pollona-pareja': '¡Nos dieron pollona, socio!',
+  pelito: '¡Fue por un pelito!',
+  revancha: '¡Revancha ahora mismo!',
+  'dale-agua': '¡Dale agua que esto sigue!',
+};
+const PELITO_MAX = 15;
+// Reacciones/quejas en la mesa durante la data (Renier, 2026-12-26):
+// «frases para cuando te trancan o se pegan en tu cara» y «al principio
+// cuando tu mano viene malisima». Misma lista blanca y antispam que la
+// pestaña del perdedor. Ventanas declaradas: mano malísima solo con la
+// cadena en sus primeras 4 fichas; «¡Me quedé con la gorda!» solo tras
+// terminar la data (handEnd/saleTu) si en la mano le quedó el doble 9
+// o una ficha alta (14 tantos o más en una sola ficha); «¡Me mataron
+// la salida!» solo en Dos Pa' Dos; las demás quejas durante la data y
+// en la ventana breve tras ella. En Carga Tasajo no salen (no hay
+// tranque ni data de tantos); en La Quincena sí.
+const REACCIONES_MESA = {
+  gorda: '¡Me quedé con la gorda!',
+  agachao: "¡Me cogieron agacha'o!",
+  embarque: '¡Qué embarque!',
+  'mata-salida': '¡Me mataron la salida!',
+  'tenia-juego': '¡Tenía juego y no me dejaron!',
+  'ni-pies': '¡Esto no tiene ni pies ni cabeza!',
+  'pura-letra': '¡Me dieron pura letra!',
+  'ni-doble': '¡Ni un doble para remedio!',
+  'data-sola': '¡Esta data viene sola!',
+};
+const MANO_MALISIMA_MAX_CADENA = 4;
+const GORDA_MIN_TANTOS = 14;
+function reaccionesMesa(room, seat) {
+  if (!room || !room.match || seat === null || seat === undefined) return [];
+  if (room.settings.mode === 'tasajo') return [];
+  const m = room.match;
+  const ids = [];
+  if (room.phase === 'playing') {
+    ids.push('agachao', 'embarque');
+    if (room.settings.mode === 'parejas') ids.push('mata-salida');
+    ids.push('tenia-juego');
+    if ((m.chain || []).length <= MANO_MALISIMA_MAX_CADENA) {
+      ids.push('ni-pies', 'pura-letra', 'ni-doble', 'data-sola');
+    }
+  } else if (room.phase === 'handEnd' || room.phase === 'saleTu') {
+    const mano = (m.hands && m.hands[seat]) || [];
+    if (mano.some((t) => (t[0] === 9 && t[1] === 9) || t[0] + t[1] >= GORDA_MIN_TANTOS)) ids.push('gorda');
+    ids.push('agachao', 'embarque');
+    if (room.settings.mode === 'parejas') ids.push('mata-salida');
+    ids.push('tenia-juego');
+  }
+  return ids;
+}
+function reaccionesPerdedor(room, seat) {
+  if (!room || room.phase !== 'matchEnd' || !room.match || !room.match.result) return [];
+  const marks = room.match.result;
+  if (marks.tasajo || seat === null || seat === undefined) return [];
+  const mySide = String(G.sideOf(seat, room.settings.mode));
+  if (mySide === String(marks.winnerSide)) return []; // el ganador no se queja
+  const ids = ['suerte'];
+  if (room.settings.mode === 'parejas' && (marks.pollonaSides || []).map(String).includes(mySide)) ids.push('pollona-pareja');
+  const diff = (Number((marks.sideScores || {})[marks.winnerSide]) || 0) - (Number((marks.sideScores || {})[mySide]) || 0);
+  if (diff > 0 && diff <= PELITO_MAX) ids.push('pelito');
+  ids.push('revancha', 'dale-agua');
+  return ids;
+}
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -1403,6 +1474,7 @@ function publicState(room, forPlayer) {
         boneyard: m.sleeping ? m.sleeping.length : 0,
         names: m.seatNames || [],
       } : null,
+      reaccionesMesa: reaccionesMesa(room, mySeat),
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.hands[forPlayer.seat] || null) : null,
       revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida' ? m.hands : null,
     };
@@ -4168,6 +4240,28 @@ wss.on('connection', (ws) => {
         }
         break;
       }
+      case 'reaccion': {
+        // Desahogo del perdedor: solo ids de la lista blanca y solo
+        // si aplican a su caso; sale a toda la mesa como letrero y
+        // queda en el chat (reportable/bloqueable como un mensaje).
+        const reaccion = String(msg.reaccion || '');
+        const esPerdedor = Object.prototype.hasOwnProperty.call(REACCIONES_PERDEDOR, reaccion);
+        const esMesa = Object.prototype.hasOwnProperty.call(REACCIONES_MESA, reaccion);
+        if (!esPerdedor && !esMesa) break;
+        if (esPerdedor && !reaccionesPerdedor(room, me.seat).includes(reaccion)) break;
+        if (esMesa && !reaccionesMesa(room, me.seat).includes(reaccion)) break;
+        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        const now = Date.now();
+        if (me.lastReaccionAt && now - me.lastReaccionAt < 3000) break; // antispam: 1 cada 3 s
+        me.lastReaccionAt = now;
+        const reaccionMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: esPerdedor ? REACCIONES_PERDEDOR[reaccion] : REACCIONES_MESA[reaccion], reaccion, seat: me.seat, at: now };
+        for (const p of room.players.values()) {
+          if (p.bot) continue;
+          if (p.blocked && p.blocked.has(me.id)) continue;
+          send(p, reaccionMsg);
+        }
+        break;
+      }
       case 'report': {
         // Reporte de un mensaje o de un jugador: se guarda en la sala y, si
         // dos personas distintas reportan al mismo jugador, su chat se
@@ -4302,4 +4396,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
