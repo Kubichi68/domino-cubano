@@ -14,28 +14,31 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-26-1">
+<link rel="stylesheet" href="style.css?v=2026-12-26-6">
 </head>
 <body>
 <header>
-  <h1 class="brand"><img class="brandLogo" src="assets/logo-256.png" alt="" width="42" height="42"> Dominó Cubano</h1>
-  <div class="tapetes" role="group" aria-label="Color del tapete">
-    <span>Tapete:</span>
-    <button type="button" class="tapeteBtn tAzul" data-tapete="azul" aria-pressed="true">Azul</button>
-    <button type="button" class="tapeteBtn tRojo" data-tapete="rojo" aria-pressed="false">Rojo</button>
-    <button type="button" class="tapeteBtn tBlanco" data-tapete="blanco" aria-pressed="false">Blanco</button>
+  <div class="brandRow">
+    <h1 class="brand"><img class="brandLogo" src="assets/logo-256.png" alt="" width="54" height="54"><span class="brandText"><span class="brandCrown" aria-hidden="true">👑</span><span class="brandName"><em>Dominó</em> <strong>Cubano</strong></span><span class="brandMotto">¡Que disfrutes el Dominó!</span></span></h1>
+    <button type="button" id="musicBtn" class="musicBtn" aria-pressed="true">🎵 Música</button>
   </div>
-  <button type="button" id="musicBtn" class="musicBtn" aria-pressed="true">🎵 Música</button>
-  <button type="button" id="pullaChip" class="pullaChip hidden" title="Tu Pulla: calendario, tienda y tabla de la casa"><img src="assets/pulla.png" alt="Pulla" width="26" height="26"> <span id="pullaBalance">0</span><span id="pullaDot" class="pullaDot hidden" title="Tienes pullas por reclamar">●</span></button>
-  <span id="conn" class="conn">conectando…</span>
+  <div class="headerRow">
+    <div class="tapetes" role="group" aria-label="Color del tapete">
+      <button type="button" class="tapeteBtn tAzul" data-tapete="azul" aria-pressed="true">Azul</button>
+      <button type="button" class="tapeteBtn tRojo" data-tapete="rojo" aria-pressed="false">Rojo</button>
+      <button type="button" class="tapeteBtn tBlanco" data-tapete="blanco" aria-pressed="false">Blanco</button>
+    </div>
+    <button type="button" id="pullaChip" class="pullaChip hidden" title="Tu Pulla: calendario, tienda y tabla de la casa"><img src="assets/pulla.png" alt="Pulla" width="26" height="26"> <span id="pullaBalance">0</span><span id="pullaDot" class="pullaDot hidden" title="Tienes pullas por reclamar">●</span></button>
+    <span id="conn" class="conn">conectando…</span>
+  </div>
 </header>
 
 <section id="home" class="card">
   <div class="heroLogo"><img src="assets/logo-512.png" alt="Logo de Dominó Cubano: la gorda de mármol brillante con laurel dorado" width="190" height="190"></div>
   <h2>Juega con tu gente</h2>
-  <div class="nameRow">
+  <div class="nameRow" id="nameRow">
     <button type="button" id="avatarBtn" class="avatarBtn" title="Tu foto de perfil: toca para ponerla" aria-label="Tu foto de perfil" style="width:58px;height:58px;min-width:58px;border-radius:50%;padding:0;flex:0 0 auto;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-size:26px;border:3px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.35);display:inline-flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer"><span class="avatar avatarInicial" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%">📸</span></button>
-    <label class="nameLabel">Tu nombre <input id="name" maxlength="20" placeholder="Renier"></label>
+    <label class="nameLabel"><span class="nameCaption">Tu nombre</span><input id="name" maxlength="20" placeholder="Renier"></label><span class="namePencil" aria-hidden="true">✏️</span>
   </div>
   <input type="file" id="avatarFile" accept="image/*" class="hidden">
   <div id="avatarMenu" class="avatarMenu hidden">
@@ -43,14 +46,51 @@
     <button type="button" id="avatarRemoveBtn">Quitar foto</button>
   </div>
   <p class="hint avatarHint">Toca el círculo para poner tu foto de perfil: cada cual pone la suya y se ve en la sala junto a tu nombre.</p>
-  <label class="publicChallengeLabel"><input type="checkbox" id="publicChallengeChk"> Publicar mi sala como reto libre: los conectados la verán esperando jugador</label>
-  <button id="createBtn" class="big">Crear sala</button>
+  <label class="optCard optReto"><input type="checkbox" id="publicChallengeChk"><span class="optIcon" aria-hidden="true">⚔️</span><span class="optText">Publicar mi sala como reto libre: los conectados la verán esperando jugador</span></label>
+  <button id="createBtn" class="big"><span aria-hidden="true">👥</span> Crear sala</button>
   <div class="row">
     <input id="code" maxlength="6" placeholder="CÓDIGO" style="text-transform:uppercase">
-    <button id="joinBtn" class="big alt">Entrar</button>
+    <button id="joinBtn" class="big alt"><span aria-hidden="true">➡️</span> Entrar</button>
   </div>
+  <nav class="quickNav" aria-label="Accesos rápidos">
+    <button type="button" class="quickBtn" data-goto="nameRow">👤 Mi perfil</button>
+    <button type="button" class="quickBtn" data-goto="miDominoBox">📊 Estadísticas</button>
+    <button type="button" class="quickBtn" data-goto="rankingBox">🏆 Ranking</button>
+  </nav>
   <p id="homeErr" class="err" aria-live="polite"></p>
   <p class="hint">Crea una sala, comparte el código o el enlace, y a jugar entre ustedes. Sin registro. Si no publicas el reto libre, tu sala solo entra por código o enlace.</p>
+  <div id="miDominoBox" class="miDominoBox" aria-live="polite">
+    <h3>🏆 Mi Dominó</h3>
+    <div class="miDominoHead">
+      <span id="miDominoAvatar" class="miDominoAvatar" aria-hidden="true">📸</span>
+      <span class="miDominoWho"><b id="miDominoName">Jugador</b><span class="miDominoActivo">🟢 Jugador activo</span><span class="miDominoSub">Perfil de jugador</span></span>
+    </div>
+    <div class="miDominoGrid">
+      <div class="miStat"><b id="miPlayed">0</b><span>Partidas jugadas</span></div>
+      <div class="miStat"><b id="miWon">0</b><span>Partidas ganadas</span></div>
+      <div class="miStat"><b id="miWinPct">0 %</b><span>Porcentaje de victorias</span></div>
+      <div class="miStat"><b id="miLost">0</b><span>Partidas perdidas</span></div>
+    </div>
+    <ul class="miDominoOtros">
+      <li>🐔 Pollonas: <b id="miPollonas">0</b> · 🥾 Zapatos: <b id="miZapatos">0</b> · 📈 Culillos: <b id="miCulillos">0</b></li>
+      <li>🔥 Mejor racha: <b id="miBestStreak">0 victorias</b> <span id="miWinStreak" class="miDominoSub"></span></li>
+      <li>🏆 Ranking: <b id="miRankingPos">sin puesto todavía</b></li>
+      <li id="miLastMatchRow" class="hidden">🕐 Última partida: <b id="miLastMatch"></b></li>
+    </ul>
+    <p class="hint">Solo partidos de tantos contra tu gente. La racha y la última partida cuentan desde esta versión.</p>
+    <div class="playerCodeBox">
+      <p class="playerCodeLine">Tu código: <code id="playerCode">DC-····-····-····-····</code>
+      <button type="button" id="copyCodeBtn" class="copyCodeBtn">📋 Copiar</button></p>
+      <p class="playerCodeWarn">🔒 Guárdalo y no lo compartas: quien lo tenga entra como tú. Con él recuperas tu historial, tus pullas y tu foto en otro móvil.</p>
+      <label class="recoverLabel" for="recoverCode">¿Ya tienes código? Recupera tu historial</label>
+      <div class="row recoverRow">
+        <input id="recoverCode" maxlength="24" placeholder="DC-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="button" id="recoverBtn" class="big alt">Recuperar</button>
+      </div>
+      <p id="recoverMsg" class="recoverMsg" aria-live="polite"></p>
+      <p class="hint">Sin cuentas: el código recupera tus datos mientras el servidor los conserve o un aparato con tu respaldo vuelva a entrar.</p>
+    </div>
+  </div>
   <div id="presenceBox" class="presenceBox" aria-live="polite">
     <h3>🟢 Conectados en la app: <span id="connectedCount">…</span></h3>
     <div id="connectedList" class="presenceList"><p class="hint">Buscando a tu gente…</p></div>
@@ -62,8 +102,8 @@
     <p class="hint">Partidos de tantos: G ganadas · P perdidas · 🐔 pollonas · 🥾 zapatos · 📈 culillos. Las máquinas no cuentan.</p>
     <div class="rankingWrap"><table class="rankingTable"><thead><tr><th>#</th><th>Jugador</th><th title="Ganadas">G</th><th title="Perdidas">P</th><th title="Pollonas">🐔</th><th title="Zapatos">🥾</th><th title="Culillos">📈</th></tr></thead><tbody id="rankingTable"></tbody></table></div>
     <p id="rankingHint" class="hint">El ranking se llena jugando partidos de tantos.</p>
-    <h3 class="versusTitle">⚔️ Tu cara a cara</h3>
-    <p class="hint">Tus partidos de tantos contra cada rival: jugados, ganados y perdidos, con 🐔 pollonas y 🥾 zapatos a favor (+) y en contra (−). Las máquinas no cuentan.</p>
+    <h3 class="versusTitle">⚔️ Historial de enfrentamientos</h3>
+    <p class="hint">Tu cara a cara: partidos de tantos contra cada rival, jugados, ganados y perdidos, con 🐔 pollonas y 🥾 zapatos a favor (+) y en contra (−). Las máquinas no cuentan.</p>
     <div class="rankingWrap"><table class="rankingTable versusTable"><thead><tr><th>Rival</th><th title="Partidos jugados contra él">Jugados</th><th title="Partidos ganados contra él">Ganados</th><th title="Partidos perdidos contra él">Perdidos</th><th title="Pollonas a favor (+) y en contra (−)">🐔 +/−</th><th title="Zapatos a favor (+) y en contra (−)">🥾 +/−</th></tr></thead><tbody id="versusTable"></tbody></table></div>
     <p id="versusHint" class="hint">Juega un partido de tantos contra tu gente y aquí sale tu cara a cara.</p>
   </div>
@@ -100,10 +140,17 @@
     <label id="jugadoresBox" class="selBox selModalidad hidden">Jugadores
       <select id="jugadoresSel"><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select>
     </label>
-    <label><input type="checkbox" id="campeonesChk"> Mesa de los Campeones (a 100 tantos, el que gana se queda)</label>
-    <label><input type="checkbox" id="sinMaquinasChk" checked> Sin máquinas: esperar jugadores</label>
-    <label><input type="checkbox" id="botsChk"> Rellenar con máquinas si faltan jugadores</label>
-    <label><input type="checkbox" id="publicChallengeLobbyChk"> Reto libre público: que los conectados vean esta sala esperando</label>
+    <label class="selBox selSerie">Serie
+      <select id="serieSel">
+        <option value="libre" selected>🔁 Revancha libre</option>
+        <option value="uno">⏱️ Solo 1 partido: sin revancha</option>
+        <option value="mejor3">🏆 Al mejor de 3: gana 2 · pollona = 1</option>
+      </select>
+    </label>
+    <label class="optCard"><input type="checkbox" id="campeonesChk"><span class="optIcon" aria-hidden="true">🏆</span><span class="optText">Mesa de los Campeones (a 100 tantos, el que gana se queda)</span></label>
+    <label class="optCard"><input type="checkbox" id="sinMaquinasChk" checked><span class="optIcon" aria-hidden="true">👥</span><span class="optText">Sin máquinas: esperar jugadores</span></label>
+    <label class="optCard"><input type="checkbox" id="botsChk"><span class="optIcon" aria-hidden="true">🤖</span><span class="optText">Rellenar con máquinas si faltan jugadores</span></label>
+    <label class="optCard optReto"><input type="checkbox" id="publicChallengeLobbyChk"><span class="optIcon" aria-hidden="true">⚔️</span><span class="optText">Reto libre público: que los conectados vean esta sala esperando</span></label>
     <button id="startBtn" class="big">¡A jugar!</button>
   </div>
   <p id="lobbyHint" class="hint"></p>
@@ -235,6 +282,6 @@
 
 <div id="celebration" class="hidden"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-26-1"></script>
+<script src="client.js?v=2026-12-26-6"></script>
 </body>
 </html>

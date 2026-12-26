@@ -359,6 +359,9 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 .selTantos select{background:#fdecec;color:#8f0d1d;border:3px solid #ff9aa5}
 .selRitmo{background:#f7f3e8;color:#17233b;border:2px solid #d9a514}
 .selRitmo select{background:#fffdf4;color:#6b5200;border:3px solid #d9a514}
+.selSerie{background:#0b6e3f;color:#fff}
+.selSerie select{background:#eaf7ef;color:#0b4d2c;border:3px solid #57b97e;font-size:15px}
+.selSerie select:disabled{opacity:.45}
 .sortAlwaysLabel{display:inline-flex;align-items:center;gap:4px;font-weight:700;cursor:pointer}
 .sortAlwaysLabel input{width:auto;margin:0}
 /* La Quincena: cruz de 4 brazos y botones de cabeza */
@@ -443,3 +446,143 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
   .presenceList{max-height:150px}
   .challengeCard{margin:4vh auto}
 }
+
+/* Opciones con casilla de la sala (Renier, 2026-12-26: «Anima esta
+   en la App para que se destaque y note mejor»): cada opción es una
+   tarjeta tocable entera, casilla grande a la izquierda alineada con
+   el texto. Marcada se nota de lejos (dorado, negrita, ✓ grande y un
+   pulso corto que termina quieto); sin marcar, discreta pero visible.
+   El reto libre late suave hasta que se marca, para que se note. */
+.optCard{display:flex;align-items:center;gap:10px;margin:8px 0;padding:11px 12px;background:#f2f6fd;border:2px solid #c9d8f2;border-radius:14px;cursor:pointer;font-size:16px;line-height:1.3;color:#123;text-align:left;-webkit-tap-highlight-color:transparent;transition:background .2s,border-color .2s,box-shadow .2s}
+.optCard:active{transform:scale(.99)}
+.optCard input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:30px;height:30px;flex:0 0 30px;margin:0;padding:0;background:#fff;border:3px solid #8aa8d8;border-radius:9px;cursor:pointer;position:relative;transition:background .15s,border-color .15s}
+.optCard input[type="checkbox"]:checked{background:#1e9e4a;border-color:#14703a}
+.optCard input[type="checkbox"]:checked::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:900;line-height:1}
+.optCard input[type="checkbox"]:focus-visible{outline:3px solid #002a8f;outline-offset:2px}
+.optIcon{font-size:22px;flex:0 0 auto;line-height:1}
+.optText{flex:1 1 auto;min-width:0}
+.optCard:has(input:checked){background:linear-gradient(135deg,#fff6d8,#ffe9a8);border-color:#d9a514;box-shadow:0 2px 10px rgba(217,165,20,.45);font-weight:800;animation:optPulso .45s ease-out}
+@keyframes optPulso{0%{transform:scale(1)}35%{transform:scale(1.025);box-shadow:0 0 0 6px rgba(255,213,77,.55)}100%{transform:scale(1);box-shadow:0 2px 10px rgba(217,165,20,.45)}}
+.optCard.optReto:not(:has(input:checked)){border-color:#e0a100;animation:optLatido 1.8s ease-in-out infinite}
+.optCard.optReto:not(:has(input:checked)) .optIcon{animation:optEspadas 1.8s ease-in-out infinite}
+@keyframes optLatido{0%,100%{box-shadow:0 0 0 0 rgba(255,193,7,0)}50%{box-shadow:0 0 0 5px rgba(255,193,7,.45)}}
+@keyframes optEspadas{0%,100%{transform:scale(1) rotate(0deg)}50%{transform:scale(1.18) rotate(-6deg)}}
+.optCard:has(input:disabled){opacity:.45;cursor:not-allowed;animation:none}
+@media (prefers-reduced-motion:reduce){
+  .optCard,.optCard input[type="checkbox"]{transition:none}
+  .optCard:has(input:checked),.optCard.optReto:not(:has(input:checked)),.optCard.optReto:not(:has(input:checked)) .optIcon{animation:none}
+}
+
+/* Pantalla inicial como la referencia de Renier (2026-12-26): cabecera
+   azul marino con filo dorado, título con coronita y lema, píldoras de
+   tapete con bolita, fondo de La Habana (Morro, Capitolio, palmeras,
+   mar y mesa de madera con fichas abajo), logo grande en tarjeta
+   dorada, tarjeta blanca de nombre, Crear sala rojo y Entrar azul en
+   píldora con borde dorado. Solo presentación de inicio/header. */
+header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00308f,#001a5e 70%,#00113d);border-bottom:3px solid #d9a514;box-shadow:0 4px 14px rgba(0,17,61,.45);position:relative;z-index:5}
+.brandRow{display:flex;align-items:center;gap:8px}
+.brand{flex:1 1 auto;min-width:0;gap:10px}
+.brandLogo{width:46px;height:46px;border:3px solid #d9a514;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.brandText{display:flex;flex-direction:column;line-height:1.02;min-width:0}
+.brandCrown{font-size:17px;line-height:1;text-align:center;margin-bottom:-4px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.brandName{font-size:clamp(24px,6.8vw,36px);white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.55)}
+.brandName em{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-weight:700;color:#fff}
+.brandName strong{font-weight:900;font-style:italic;background:linear-gradient(180deg,#fff3b0,#ffd54d 55%,#ffb300);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
+.brandMotto{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:clamp(14px,4vw,19px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
+.musicBtn{flex:0 0 auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.15;padding:4px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+.musicBtn[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.45),0 3px 10px rgba(0,0,0,.5)}
+.headerRow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.tapetes{gap:8px;font-size:15px}
+.tapetes button{display:inline-flex;align-items:center;gap:6px;padding:5px 14px 5px 9px;border-radius:999px;font-size:16px;font-weight:800;color:#fff;background:linear-gradient(180deg,#003a9e,#001a5e);border:2px solid #d9a514;box-shadow:0 2px 7px rgba(0,0,0,.45)}
+.tapetes button::before{content:"";width:19px;height:19px;border-radius:50%;flex:0 0 auto;box-shadow:inset -2px -3px 5px rgba(0,0,0,.35),inset 2px 3px 4px rgba(255,255,255,.55)}
+.tapetes .tAzul::before{background:#1e7bff}.tapetes .tRojo::before{background:#ff2a2a}.tapetes .tBlanco::before{background:#fff8ec}
+.tapetes .tAzul,.tapetes .tRojo{background:linear-gradient(180deg,#003a9e,#001a5e)}
+.tapetes .tBlanco{background:linear-gradient(180deg,#003a9e,#001a5e);color:#fff}
+.tapetes button[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.75),0 0 14px rgba(255,193,7,.8);transform:scale(1.05)}
+.tapetes .tAzul[aria-pressed="true"]{background:linear-gradient(180deg,#1e7bff,#003a9e)}
+.tapetes .tRojo[aria-pressed="true"]{background:linear-gradient(180deg,#ff4040,#a4131f)}
+.tapetes .tBlanco[aria-pressed="true"]{background:linear-gradient(180deg,#fffdf4,#e9dcc3);color:#17233b}
+.conn{font-size:12px;opacity:1;background:rgba(255,255,255,.16);border:1px solid rgba(255,213,77,.55);border-radius:999px;padding:4px 10px;color:#fff;white-space:nowrap}
+#home.card{background:transparent;color:#123;margin:0 auto;max-width:640px;padding:14px 14px 26px;border-radius:0;position:relative}
+#home::before{content:"";position:fixed;inset:0;z-index:-1;background:url("assets/fondo-habana.jpg") center top/cover no-repeat #35a7e8}
+.heroLogo{margin:4px 0 6px}
+.heroLogo img{width:min(186px,50vw);border:4px solid #d9a514;border-radius:30px;box-shadow:0 10px 26px rgba(0,17,61,.5)}
+#home h2{text-align:center;margin:0 0 7px;font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:25px;color:#fff;text-shadow:0 2px 3px rgba(0,17,61,.75)}
+.nameRow{background:linear-gradient(180deg,#ffffff,#f2f6fd);border:3px solid #d9a514;border-radius:999px;padding:8px 16px 8px 8px;box-shadow:0 6px 18px rgba(0,17,61,.4);gap:14px;margin:0 0 8px}
+.nameRow .avatarBtn{width:62px!important;height:62px!important;min-width:62px!important;border:4px solid #d9a514!important;box-shadow:0 3px 10px rgba(0,0,0,.4)!important;font-size:34px}
+.nameLabel{display:flex;flex-direction:column;min-width:0}
+.nameCaption{font-size:16px;font-weight:700;color:#123a7a}
+.nameLabel input{border:0;background:transparent;padding:0;font-size:clamp(24px,7vw,32px);font-weight:900;color:#0b2a63;width:100%;min-width:0;outline:none}
+.nameLabel input::placeholder{color:#7d93b8}
+.namePencil{flex:0 0 auto;font-size:22px;background:#0b3d91;border-radius:10px;padding:7px 9px;line-height:1}
+.avatarHint{font-size:13px;color:#fff;opacity:1;text-shadow:0 1px 3px rgba(0,17,61,.85);background:rgba(0,26,94,.55);border-radius:999px;padding:6px 12px;text-align:center}
+#home .optCard{background:rgba(255,255,255,.94);border:3px solid #d9a514;border-radius:18px;color:#0b2a63;box-shadow:0 5px 14px rgba(0,17,61,.35);font-weight:700}
+#home .optCard input[type="checkbox"]:checked{background:#0b5ed7;border-color:#0b3d91}
+#home .optCard:has(input:checked){background:rgba(255,255,255,.97);border-color:#d9a514}
+#createBtn{background:linear-gradient(180deg,#ff4040,#cf142b 55%,#9e0f21);border:3px solid #d9a514;border-radius:999px;font-size:clamp(23px,6.6vw,30px);font-weight:900;padding:12px;box-shadow:0 7px 20px rgba(120,0,0,.5),inset 0 2px 3px rgba(255,255,255,.55);text-shadow:0 2px 2px rgba(0,0,0,.35)}
+#joinBtn{background:linear-gradient(180deg,#1e7bff,#0b3d91 60%,#001a5e);border:3px solid #d9a514;border-radius:999px;font-size:clamp(21px,6vw,28px);font-weight:900;padding:11px;box-shadow:0 7px 20px rgba(0,17,61,.55),inset 0 2px 3px rgba(255,255,255,.5);text-shadow:0 2px 2px rgba(0,0,0,.35)}
+#createBtn:active,#joinBtn:active{transform:scale(.985)}
+#home .row{gap:10px}
+#code{background:rgba(255,255,255,.96);border:3px solid #d9a514;border-radius:999px;text-align:center;font-weight:900;font-size:22px;letter-spacing:3px;color:#0b2a63;padding:12px 6px;box-shadow:0 5px 14px rgba(0,17,61,.35)}
+#home>.hint{color:#fff;opacity:1;text-shadow:0 1px 3px rgba(0,17,61,.85);background:rgba(0,26,94,.55);border-radius:14px;padding:9px 12px}
+#home .presenceBox,#home .rankingBox{background:rgba(255,255,255,.96);border:3px solid #d9a514;border-radius:18px;padding:14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin-top:14px}
+#home .presenceBox h3,#home .rankingBox h3{color:#0b2a63}
+#home .hint a{color:#fff;font-weight:800}
+@media (orientation:landscape) and (max-height:520px){
+  header{padding:4px 10px 6px}
+  .brandLogo{width:36px;height:36px;border-width:2px;border-radius:10px}
+  .brandCrown{display:none}
+  .brandName{font-size:23px}
+  .brandMotto{display:none}
+  .musicBtn{width:44px;height:44px;font-size:10px;border-width:2px}
+  .headerRow{margin-top:4px}
+  .tapetes button{padding:3px 12px 3px 7px;font-size:13px}
+  .tapetes button::before{width:14px;height:14px}
+  .heroLogo img{width:min(150px,34vh)}
+}
+
+#home .avatarBtn .avatar{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+#home .optCard{padding:8px 12px;margin:6px 0}
+button.big{margin:6px 0}
+
+/* Mi Dominó y accesos rápidos (Renier, 2026-12-26, propuesta de
+   estadísticas): tarjeta del jugador en la sala general, estilo
+   premium azul marino/dorado del inicio nuevo, casillas grandes
+   legibles en el móvil. La foto va solo en esta tarjeta y en la
+   sala; ranking e historial siguen sin fotos, con medallas. */
+.quickNav{display:flex;gap:8px;margin:8px 0 2px}
+.quickBtn{flex:1 1 0;padding:10px 4px;border-radius:999px;border:3px solid #d9a514;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-size:15px;font-weight:800;box-shadow:0 4px 12px rgba(0,17,61,.45);cursor:pointer;white-space:nowrap}
+.quickBtn:active{transform:scale(.97)}
+#nameRow,#miDominoBox,#rankingBox{scroll-margin-top:12px}
+#home .miDominoBox{background:rgba(255,255,255,.97);border:3px solid #d9a514;border-radius:18px;padding:14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin-top:14px;text-align:left}
+#home .miDominoBox h3{color:#0b2a63;margin:0 0 10px;font-size:21px}
+.miDominoHead{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.miDominoAvatar{width:64px;height:64px;flex:0 0 64px;border-radius:50%;border:4px solid #d9a514;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-size:30px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.miDominoAvatar .avatar{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.miDominoAvatar img{width:100%;height:100%;object-fit:cover;display:block}
+.miDominoWho{display:flex;flex-direction:column;min-width:0}
+.miDominoWho b{font-size:24px;color:#0b2a63;line-height:1.15;overflow-wrap:anywhere}
+.miDominoActivo{color:#14703a;font-weight:800;font-size:14px}
+.miDominoSub{opacity:.72;font-size:13px}
+.miDominoGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.miStat{background:linear-gradient(180deg,#0b3d91,#001a5e);border:2px solid #d9a514;border-radius:16px;padding:12px;color:#fff;text-align:left}
+.miStat b{display:block;font-size:34px;line-height:1.05;color:#ffd54d}
+.miStat span{font-size:14px;opacity:.92}
+.miDominoOtros{list-style:none;margin:12px 0 4px;padding:0;font-size:16px;line-height:1.55;color:#123}
+#home .miDominoBox .hint{color:#345;opacity:.85}
+.rankingTable td.rankingPos{font-size:19px}
+@media (max-width:380px){
+  .quickBtn{font-size:13px;padding:9px 2px}
+  .miStat b{font-size:28px}
+  .miDominoWho b{font-size:21px}
+}
+.playerCodeBox{border-top:2px solid #dbe4f5;margin-top:10px;padding-top:10px}
+.playerCodeLine{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0;font-size:16px;color:#0b2a63}
+.playerCodeLine code{font-size:17px;font-weight:900;letter-spacing:.5px;background:#eef3fd;border:2px dashed #d9a514;border-radius:10px;padding:6px 10px;overflow-wrap:anywhere}
+.copyCodeBtn{padding:9px 14px;border-radius:999px;border:2px solid #d9a514;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+.playerCodeWarn{margin:6px 0;font-size:14px;line-height:1.4;color:#7a2d00;background:#fff6d8;border-radius:10px;padding:8px 10px}
+.recoverLabel{display:block;margin:12px 0 6px;font-weight:800;color:#0b2a63;font-size:16px}
+.recoverRow{gap:10px}
+#recoverCode{flex:1 1 auto;min-width:0;border:3px solid #d9a514;border-radius:999px;text-align:center;font-weight:800;font-size:16px;letter-spacing:1px;color:#0b2a63;padding:11px 8px;text-transform:uppercase;background:#fff}
+#recoverBtn{flex:0 0 auto;width:auto;padding-left:20px;padding-right:20px}
+.recoverMsg{min-height:20px;margin:8px 0 2px;font-size:15px;font-weight:700;color:#0b2a63}

@@ -16,7 +16,7 @@ localStorage.setItem('dominoToken', token);
 // monetario. Tu identificador estable guarda tu cartera en el
 // servidor; la copia de respaldo vive en este navegador por si el
 // servidor pierde su disco (Render Free).
-const pid = localStorage.getItem('dominoPid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
+let pid = localStorage.getItem('dominoPid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
 localStorage.setItem('dominoPid', pid);
 function pullaBackup() { try { return JSON.parse(localStorage.getItem('dominoPulla') || 'null'); } catch (e) { return null; } }
 // Sala general: pedir mi cartera y el ranking de la mesa sin entrar
@@ -71,10 +71,12 @@ const announcedJokes = new Set(); // claves únicas ya anunciadas: partido|mano|
 let announcedRoom = null;
 // Frases del tranque/cierre (Renier, 2026-12-22, 2026-12-23 y
 // siete nuevas el 2026-12-25): al cerrarse la data (también en
-// empate) sale una en rotación sin repetirse seguidas dentro del
-// partido; el servidor manda seq (conclusionesCount) y letrero y
-// nota del conteo usan esta misma función, así muestran la misma
-// frase en esa data.
+// empate) sale una de la baraja sin reposición del servidor
+// (Renier, 2026-12-26: todas las frases en baraja, que no se
+// repitan); el servidor manda el índice en ej.level y letrero y
+// nota del conteo usan esta misma función con el mismo ej, así
+// muestran la misma frase en esa data. El seq queda de respaldo
+// para datos viejos sin level.
 const FRASES_TRANQUE = [
   'Se trancó el dominó, saque usted sus propias conclusiones',
   '¡Eso es un tranque y a virarse!',
@@ -87,11 +89,14 @@ const FRASES_TRANQUE = [
   '¡Aquí no juega nadie más!',
   '¡Pongan las fichas boca arriba!',
 ];
-function fraseTranque(seq) {
-  const n = Number(seq) || 1;
+function fraseTranque(ej) {
+  if (ej && Number.isInteger(ej.level)) {
+    return FRASES_TRANQUE[((ej.level % FRASES_TRANQUE.length) + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
+  }
+  const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-1';
+const CLIENT_BUILD = '2026-12-26-6';
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
@@ -211,6 +216,7 @@ function connect() {
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
     if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
+    if (msg.type === 'recoverResult') applyRecovered(msg);
     if (msg.type === 'pullaReward') pullaToast('+' + msg.amount + ' pullas · ' + msg.reason);
     if (msg.type === 'presence') renderPresence(msg);
     if (msg.type === 'challengeInvite') showChallengeInvite(msg);
@@ -264,6 +270,7 @@ function renderAvatarBtn() {
   const btn = $('avatarBtn'); if (!btn) return;
   btn.innerHTML = avatarHTML({ name: $('name').value || localStorage.getItem('dominoName') || 'Jugador', avatar: myAvatar, bot: false });
   btn.classList.toggle('conFoto', !!myAvatar);
+  if (typeof renderMiDomino === 'function') renderMiDomino();
 }
 function guardarMiFoto(dataUrl) {
   myAvatar = dataUrl || null;
@@ -469,7 +476,8 @@ function renderRanking() {
   rows.forEach((row, i) => {
     const tr = document.createElement('tr');
     if (pulla.rankingPos === i + 1) tr.className = 'meRow';
-    tr.innerHTML = '<td>' + (i + 1) + '</td><td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
+    const medalla = ['🥇', '🥈', '🥉'][i] || (i + 1);
+    tr.innerHTML = '<td class="rankingPos">' + medalla + '</td><td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
       '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td><td>' + row.pollonas + '</td><td>' + row.zapatos + '</td><td>' + row.culillos + '</td>';
     tbl.appendChild(tr);
   });
@@ -498,10 +506,113 @@ function renderVersus() {
     ? 'Así vas contra tu gente, partido a partido.'
     : 'Juega un partido de tantos contra tu gente y aquí sale tu cara a cara.';
 }
+// Mi Dominó (Renier, 2026-12-26, propuesta de estadísticas): tarjeta
+// del jugador en la sala general con sus números reales de partidos
+// de tantos (jugadas, ganadas, perdidas, % de victorias, pollonas,
+// zapatos, culillos, puesto en el ranking, mejor racha y última
+// partida). Sin cifras ficticias: lo que aún no se ha registrado
+// sale a cero. La foto va solo aquí y en la sala, nunca en el
+// ranking ni en el historial.
+function fmtUltimaPartida(iso) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return '';
+  const dias = Math.floor((Date.now() - t) / 86400000);
+  const fecha = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(t));
+  if (dias <= 0) return 'hoy, ' + fecha;
+  if (dias === 1) return 'ayer, ' + fecha;
+  return 'hace ' + dias + ' días, ' + fecha;
+}
+function renderMiDomino() {
+  const box = $('miDominoBox'); if (!box) return;
+  const st = (pulla && pulla.stats) || {};
+  const won = st.won || 0; const lost = st.lost || 0; const played = won + lost;
+  const nombre = ($('name').value || localStorage.getItem('dominoName') || 'Jugador').trim() || 'Jugador';
+  $('miDominoAvatar').innerHTML = avatarHTML({ name: nombre, avatar: myAvatar, bot: false });
+  $('miDominoName').textContent = nombre;
+  $('miPlayed').textContent = played;
+  $('miWon').textContent = won;
+  $('miLost').textContent = lost;
+  const pct = played ? Math.round((won / played) * 1000) / 10 : 0;
+  $('miWinPct').textContent = String(pct).replace('.', ',') + ' %';
+  $('miPollonas').textContent = st.pollonas || 0;
+  $('miZapatos').textContent = st.zapatos || 0;
+  $('miCulillos').textContent = st.culillos || 0;
+  const best = (pulla && pulla.bestWinStreak) || 0;
+  const cur = (pulla && pulla.winStreak) || 0;
+  $('miBestStreak').textContent = best + (best === 1 ? ' victoria' : ' victorias');
+  $('miWinStreak').textContent = cur > 0 ? '(racha actual: ' + cur + ')' : '';
+  $('miRankingPos').textContent = pulla && pulla.rankingPos
+    ? 'puesto ' + pulla.rankingPos + ' de ' + pulla.rankingTotal
+    : 'sin puesto todavía';
+  $('playerCode').textContent = (pulla && pulla.playerCode) || 'DC-····-····-····-····';
+  const ultima = fmtUltimaPartida(pulla && pulla.lastMatchAt);
+  $('miLastMatchRow').classList.toggle('hidden', !ultima);
+  if (ultima) $('miLastMatch').textContent = ultima;
+}
+// Accesos rápidos del inicio (Mi perfil / Estadísticas / Ranking):
+// scroll suave a cada tarjeta, sin salir de la sala general.
+document.querySelectorAll('.quickBtn').forEach((b) => {
+  b.onclick = () => {
+    const dest = $(b.dataset.goto);
+    if (dest) dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+});
+// Código de jugador: copiar el mío y recuperar mi historial en
+// este aparato. Es privado como una contraseña: solo se pinta en
+// mi tarjeta, nunca en ranking, conectados ni cara a cara.
+$('copyCodeBtn').onclick = async () => {
+  const code = pulla && pulla.playerCode;
+  const btn = $('copyCodeBtn');
+  if (!code) { $('recoverMsg').textContent = 'Tu código se está generando: espera a que conecte la sala general.'; return; }
+  try { await navigator.clipboard.writeText(code); btn.textContent = '✓ Copiado'; }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = code; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); btn.textContent = '✓ Copiado'; } catch (e2) { btn.textContent = 'Cópialo a mano'; }
+    ta.remove();
+  }
+  setTimeout(() => { btn.textContent = '📋 Copiar'; }, 2000);
+};
+$('recoverBtn').onclick = () => {
+  const code = $('recoverCode').value.trim().toUpperCase();
+  const msgEl = $('recoverMsg');
+  if (!code) { msgEl.textContent = 'Pega tu código de jugador y toca Recuperar.'; return; }
+  if (pulla && pulla.playerCode && code.replace(/[^A-Z0-9]/g, '') === pulla.playerCode.replace(/[^A-Z0-9]/g, '')) {
+    msgEl.textContent = 'Ese ya es tu código: este aparato ya es tu jugador.'; return;
+  }
+  const st = (pulla && pulla.stats) || {};
+  const tengoHistorial = (st.won || 0) + (st.lost || 0) > 0 || (pulla && (pulla.lifetime || 0) > 0);
+  if (tengoHistorial && !confirm('Este aparato ya tiene un historial. Si recuperas otro código, este aparato pasará a ser ese jugador y dejará de usar el historial actual aquí. ¿Seguro?')) return;
+  msgEl.textContent = 'Buscando tu historial…';
+  send({ type: 'recoverCode', code });
+};
+function applyRecovered(msg) {
+  const msgEl = $('recoverMsg');
+  if (!msg || !msg.ok) {
+    // Código falso: error claro y no se toca nada de este aparato.
+    if (msgEl) msgEl.textContent = (msg && msg.message) || 'Ese código no existe. No se borró nada.';
+    return;
+  }
+  pid = msg.pid;
+  try {
+    localStorage.setItem('dominoPid', pid);
+    localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {}));
+    if (msg.name) localStorage.setItem('dominoName', msg.name);
+    if (msg.avatar) localStorage.setItem('dominoFotoPerfil', msg.avatar);
+    else localStorage.removeItem('dominoFotoPerfil');
+  } catch (e) { /* queda para esta visita */ }
+  if (msg.name) $('name').value = msg.name;
+  myAvatar = msg.avatar || null;
+  $('recoverCode').value = '';
+  if (msgEl) msgEl.textContent = msg.message || '¡Historial recuperado!';
+  renderAvatarBtn();
+  sendHello();
+}
 function renderPulla() {
   const chip = $('pullaChip');
   renderRanking();
   renderVersus();
+  renderMiDomino();
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
@@ -570,9 +681,10 @@ $('copyBtn').onclick = () => copyLink($('copyBtn'));
 $('copyBtn2').onclick = () => copyLink($('copyBtn2'));
 $('startBtn').onclick = () => send({ type: 'start' });
 function sendSettings() {
-  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked) });
+  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked), serie: $('serieSel') ? $('serieSel').value : 'libre' });
 }
-for (const id of ['targetSel', 'paceSel', 'campeonesChk', 'jugadoresSel', 'publicChallengeLobbyChk']) $(id).onchange = sendSettings;
+for (const id of ['targetSel', 'paceSel', 'jugadoresSel', 'publicChallengeLobbyChk', 'serieSel']) $(id).onchange = sendSettings;
+$('campeonesChk').onchange = () => { if ($('campeonesChk').checked && $('serieSel')) $('serieSel').value = 'libre'; sendSettings(); };
 $('modeSel').onchange = () => {
   // En 1 contra 1, por defecto se espera al rival humano, sin máquinas.
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
@@ -588,6 +700,8 @@ $('modeSel').onchange = () => {
   $('targetSel').disabled = esTasajo;
   $('campeonesChk').disabled = esTasajo || esQuincena;
   if (esTasajo || esQuincena) $('campeonesChk').checked = false;
+  // La serie es de los modos de tantos: en Tasajo/Quincena, libre.
+  if ($('serieSel')) { $('serieSel').disabled = esTasajo || esQuincena; if (esTasajo || esQuincena) $('serieSel').value = 'libre'; }
   // La Quincena: a 150 tantos por defecto, con opción de 200.
   if (esQuincena && $('targetSel').value === '100') $('targetSel').value = '150';
   // La Quincena (Renier, 2026-12-22): mesa de 2 por defecto y sin
@@ -984,6 +1098,10 @@ function renderLobby() {
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
   $('botsChk').checked = !!state.settings.fillBots;
   if ($('publicChallengeLobbyChk')) $('publicChallengeLobbyChk').checked = !!state.settings.publicChallenge;
+  if ($('serieSel')) {
+    $('serieSel').value = state.settings.serie || 'libre';
+    $('serieSel').disabled = state.settings.mode === 'tasajo' || state.settings.mode === 'quincena' || !!state.settings.campeones;
+  }
   const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
   const waiting = state.settings.mode === 'tasajo'
     ? (!state.settings.fillBots && seatedHumans < 2)
@@ -1010,6 +1128,8 @@ function renderLobby() {
   const specs = state.players.filter((p) => p.spectator && !p.bot);
   $('salaGeneralLobbyBtn').textContent = mine && mine.isHost ? '🚪 Cancelar sala y volver a la sala general' : '🏠 Salir de la sala';
   $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
+    (state.settings.serie === 'uno' ? '⏱️ Solo 1 partido, sin revancha: acuerdo de la mesa. '
+      : state.settings.serie === 'mejor3' ? '🏆 Serie al mejor de 3: gana 2 partidos (la pollona vale 1). ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
     (mine && mine.isHost ? ' Toca un asiento libre para elegir tu pareja.' : ' El anfitrión empieza la partida.');
 }
@@ -1351,7 +1471,10 @@ function renderTable() {
   } else $('scorebar').textContent = Object.keys(ss).map((sd) => {
     const names = state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd));
     return names + ' ' + ss[sd];
-  }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '');
+  }).join(' · ') + ' · a ' + m.target + ' tantos' + (m.dataDoble ? ' · ¡DATA DOBLE!' : '') +
+    (state.serie && state.serie.mode === 'mejor3'
+      ? ' · 🏆 Serie: ' + Object.keys(ss).map((sd) => (state.settings.mode === 'parejas' ? (sd === '0' ? 'Pareja A' : 'Pareja B') : seatName(Number(sd))) + ' ' + ((state.serie.wins || {})[sd] || 0)).join(' · ') + ' (gana 2)'
+      : state.serie && state.serie.mode === 'uno' ? ' · ⏱️ Partido único' : '');
   // Contrarios: dorsos «Cuba» y cantidad; «Pasa» junto a quien está pasando.
   // Al terminar la mano todos viran sus fichas para el conteo: se ven las
   // fichas de cada contrario boca arriba con los puntos que suma su mano.
@@ -1507,7 +1630,7 @@ function renderTable() {
     sign.textContent = ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + ejNames + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
-      ? '😂 ' + fraseTranque(ej.seq)
+      ? '😂 ' + fraseTranque(ej)
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + ejNames + ' 🔥'
       : ej.kind === 'bajito'
@@ -2168,8 +2291,12 @@ function renderTable() {
     rb.classList.remove('hidden');
     rb.innerHTML = resultHtml(m);
     const btns = document.createElement('div'); btns.className = 'resultBtns';
+    const serie = (m.result && m.result.serie) || state.serie || null;
     const rem = document.createElement('button');
-    rem.textContent = state.settings.campeones ? 'Seguir en la Mesa de los Campeones' : '🔁 Revancha';
+    rem.textContent = state.settings.campeones ? 'Seguir en la Mesa de los Campeones'
+      : serie && serie.mode === 'mejor3' && !serie.done
+        ? '▶️ Siguiente partido (Serie ' + Object.keys(m.result.sideScores || {}).map((sd) => (serie.wins || {})[sd] || 0).join('-') + ')'
+        : '🔁 Revancha';
     rem.onclick = () => send({ type: 'rematch' });
     const copy = document.createElement('button');
     copy.className = 'alt'; copy.textContent = '📋 Copiar resumen';
@@ -2178,7 +2305,8 @@ function renderTable() {
     exit.className = 'alt'; exit.textContent = '🏠 Sala general';
     exit.title = 'Volver a la sala general para jugar otra mesa sin salir de la app';
     exit.onclick = goSalaGeneral;
-    btns.append(rem, copy, exit);
+    if (!serie || serie.canRematch !== false) btns.appendChild(rem);
+    btns.append(copy, exit);
     rb.appendChild(btns);
   } else rb.classList.add('hidden');
 }
@@ -2262,7 +2390,7 @@ function renderCount(m, counting) {
     h += '<div class="countNote">' + (ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + namesE + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
-      ? '😂 ' + fraseTranque(ej.seq)
+      ? '😂 ' + fraseTranque(ej)
       : ej.kind === 'capicua'
       ? '🔥 ¡CAPICÚA! ' + namesE + ' — cuenta doble 🔥'
       : ej.kind === 'bajito'
@@ -2320,6 +2448,17 @@ function resultHtml(m) {
       ? '<h3>🏆 ¡Ganaste!</h3>'
       : '<h3>Perdiste</h3><p>Ganó ' + sideName(r.winnerSide) + '.</p>';
   h += '<p><b>Marcador final:</b> ' + finalScore + ' (a ' + m.target + ' tantos)</p>';
+  if (r.serie && r.serie.mode === 'uno') {
+    h += '<p>⏱️ <b>Partido único acordado: hasta aquí, campeón.</b> Sin revancha; salir no castiga nada.</p>';
+  } else if (r.serie && r.serie.mode === 'mejor3') {
+    const sw = r.serie.wins || {};
+    const serieTxt = Object.keys(r.sideScores || {}).map((sd) => sideName(sd) + ' ' + (sw[sd] || 0)).join(' · ');
+    h += r.serie.done
+      ? '<p>🏆 <b>¡Campeón de la serie ' + (sw[r.serie.champion] || 2) + '-' +
+        Math.max(0, ...Object.keys(sw).filter((sd) => String(sd) !== String(r.serie.champion)).map((sd) => sw[sd] || 0)) +
+        '!</b> ' + sideName(r.serie.champion) + ' ganó la serie (' + serieTxt + '). Sin más revancha; salir no castiga nada.</p>'
+      : '<p>🏆 <b>Serie al mejor de 3:</b> ' + serieTxt + ' — gana 2, sigue el siguiente partido.</p>';
+  }
   if (r.abandon) h += '<p>🚪 <b>Victoria por abandono:</b> ' + escapeHtml(r.abandon.name)
       + (r.abandon.reason === 'inactividad' ? ' se quedó sin jugar y abandonó la partida'
         : r.abandon.voluntary ? ' abandonó la partida'
@@ -2920,8 +3059,11 @@ let celebrateTimer = null;
 // anteriores quedan al final sin perderse. Categoría según cómo se
 // ganó el partido (marks.finalKind, del servidor): pollona primero,
 // después capicúa, después tranque/cierre y después la general. La
-// última usada de cada lista se guarda en el navegador para que la
-// revancha no repita la misma. En Carga Tasajo no sale y al
+// frase la elige el servidor con baraja sin reposición por
+// categoría (marks.finalPhraseIndex, 2026-12-26: antes rotaba en
+// el localStorage de cada aparato y se repetían las mismas); el
+// localStorage queda solo de respaldo si faltara el dato. En
+// Carga Tasajo no sale y al
 // perdedor nunca: quien pierde a cero ve solo su gallina.
 const FRASES_FINAL_GANADOR = [
   "¡Agua pa' los gallos! Partida ganada.",
@@ -2967,6 +3109,13 @@ function fraseFinalGanadorHtml(marks) {
   if (kind === 'pollona') { lista = FRASES_FINAL_POLLONA; clave = 'dominoFraseFinalPollona'; }
   else if (kind === 'capicua') { lista = FRASES_FINAL_CAPICUA; clave = 'dominoFraseFinalCapicua'; }
   else if (kind === 'tranque') { lista = FRASES_FINAL_TRANQUE; clave = 'dominoFraseFinalTranque'; }
+  // Índice del servidor: la misma frase para todos los ganadores
+  // del partido, sin repetir hasta agotar la lista de su categoría.
+  const srv = marks && marks.finalPhraseIndex;
+  if (Number.isInteger(srv) && srv >= 0 && srv < lista.length) {
+    return '<p class="fraseFinalGanador">' + lista[srv] + '</p>';
+  }
+  // Respaldo (servidor viejo o dato ausente): rotación local.
   let last = -1;
   try { last = parseInt(localStorage.getItem(clave) || '-1', 10); } catch (e) { last = -1; }
   if (!Number.isInteger(last) || last < -1 || last >= lista.length) last = -1;
@@ -3043,7 +3192,11 @@ function celebrate(kind, marks, youWon, msg) {
     tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
     tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
   } else if (kind === 'derrota') {
-    html = '<div class="bigText">Perdiste</div>' + winnerLine + scoreLine + '<p>La revancha te espera, campeón.</p>';
+    html = '<div class="bigText">Perdiste</div>' + winnerLine + scoreLine +
+      (marks.serie && marks.serie.done
+        ? (marks.serie.mode === 'uno' ? '<p>⏱️ Partido único acordado: hasta aquí, campeón.</p>'
+          : '<p>🏆 Serie cerrada: ' + sideName(marks.serie.champion) + ' es el campeón de la serie.</p>')
+        : '<p>La revancha te espera, campeón.</p>');
     tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);
   } else { // 'fin': espectador, pantalla neutra
     html = '<div class="bigText">Fin del partido</div>' + winnerLine + scoreLine;
