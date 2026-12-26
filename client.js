@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-15';
+const CLIENT_BUILD = '2026-12-26-18';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -753,9 +753,40 @@ $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); uiSound('msgOut'); $('chatInput').value = ''; } }
 // Mensajes rápidos del chat de mesa: van por el chat de siempre,
 // con su filtro, administrador y reportar/bloquear intactos.
-document.querySelectorAll('.chatQuickBtn').forEach((b) => {
+document.querySelectorAll('.chatQuickBtn[data-quick]').forEach((b) => {
   b.onclick = () => { send({ type: 'chat', text: b.dataset.quick }); uiSound('msgOut'); };
 });
+// Stickers de Mrkubichi (Renier, 2026-12-26): panel tocable junto a los
+// mensajes rápidos; el servidor solo acepta esta lista blanca de ids.
+const STICKERS = [
+  ['dale-cana', 'Dale Caña'], ['jugada', '¡Jugada!'], ['vamos', '¡Vamos!'],
+  ['animo', '¡Ánimo!'], ['pensando', 'Pensando en mi jugada'],
+  ['buenos-dias', 'Buenos Días'], ['dios-siempre', 'Dios Siempre'],
+  ['tu-puedes', 'Tú Puedes'], ['buena-partida', 'Buena Partida'],
+  ['relajate', 'Relájate'], ['perfecto', '¡Perfecto!'],
+  ['ganador', 'Ganador'], ['perdedor', 'Perdedor'],
+];
+const STICKER_LABELS = Object.fromEntries(STICKERS);
+(function buildStickerPanel() {
+  const panel = $('stickerPanel'); if (!panel) return;
+  for (const [id, label] of STICKERS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'stickerPick'; b.title = label;
+    b.setAttribute('aria-label', 'Enviar sticker ' + label);
+    const img = document.createElement('img');
+    img.src = 'assets/stickers/' + id + '.webp'; img.alt = label; img.loading = 'lazy';
+    b.appendChild(img);
+    b.onclick = () => {
+      send({ type: 'sticker', sticker: id }); uiSound('msgOut');
+      panel.classList.add('hidden'); $('stickerBtn').setAttribute('aria-expanded', 'false');
+    };
+    panel.appendChild(b);
+  }
+  $('stickerBtn').onclick = () => {
+    const open = panel.classList.toggle('hidden') === false;
+    $('stickerBtn').setAttribute('aria-expanded', String(open));
+  };
+})();
 // Indicador de mensaje nuevo con el chat minimizado.
 let chatUnread = 0;
 function renderChatBadge() {
@@ -775,7 +806,15 @@ function blockedNames() { try { return JSON.parse(localStorage.getItem('dominoBl
 function addChatMsg(msg) {
   if (msg.fromId && msg.fromId !== myId && blockedNames().includes(msg.name)) return;
   const d = document.createElement('div'); d.className = 'chatLine';
-  const span = document.createElement('span'); span.textContent = msg.name + ': ' + msg.text; d.appendChild(span);
+  const span = document.createElement('span'); span.textContent = msg.name + ': '; d.appendChild(span);
+  if (msg.sticker && STICKER_LABELS[msg.sticker]) {
+    const img = document.createElement('img');
+    img.className = 'chatSticker'; img.src = 'assets/stickers/' + msg.sticker + '.webp';
+    img.alt = 'Sticker ' + STICKER_LABELS[msg.sticker];
+    d.appendChild(img);
+  } else {
+    span.textContent = msg.name + ': ' + msg.text;
+  }
   if (msg.fromId && msg.fromId !== myId) {
     const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'chatMini'; rep.textContent = '⚑ Reportar'; rep.title = 'Reportar este mensaje';
     rep.onclick = () => reportMsg(msg);
@@ -2819,6 +2858,18 @@ $('cancelBtn').onclick = () => {
 // sigue jugando la ficha (o girándola en modo «Girar fichas»). Umbral de
 // 10 px en horizontal para no jugar por accidente. En modo «mesa girada»
 // (body.girado) el eje de la mano en pantalla es el vertical.
+// Sonido 3 de Renier (2026-12-26): arrastrar fichas para
+// seleccionarlas. Arrastre cortito y discreto, solo en su aparato al
+// organizar su mano o al seleccionar una ficha que queda esperando
+// elección de cabeza (si el toque juega al momento manda ficha.mp3,
+// sin duplicar). Respeta el silencio 🎵; si no carga, silencio.
+let lastArrastrarAt = 0;
+function playArrastrar() {
+  const now = Date.now();
+  if (now - lastArrastrarAt < 350) return;
+  lastArrastrarAt = now;
+  playCelebrationAudio('assets/arrastrar.mp3', 0.45, 0, null);
+}
 let handDrag = null;
 function attachHandDrag(d, id, t) {
   d.addEventListener('pointerdown', (e) => {
@@ -2835,6 +2886,7 @@ function attachHandDrag(d, id, t) {
     if (!dr.active) {
       if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
       dr.active = true;
+      playArrastrar();
       d.classList.add('dragging');
       const tiles = [...$('myHand').children];
       dr.centers = tiles.map((el) => { const r = el.getBoundingClientRect(); return girado ? r.top + r.height / 2 : r.left + r.width / 2; });
@@ -2904,7 +2956,7 @@ function renderHand() {
 }
 
 function onTileClick(id, t) {
-  if (rotateMode) { flipped[id] = !flipped[id]; renderHand(); return; }
+  if (rotateMode) { playArrastrar(); flipped[id] = !flipped[id]; renderHand(); return; }
   const m = state.match; const mine = me();
   if (!mine || m.turn !== mine.seat || state.phase !== 'playing') return;
   selectedTile = id;
@@ -2917,9 +2969,10 @@ function onTileClick(id, t) {
     else if (fits.length > 1) {
       // Casa por varias cabezas: elige en la mesa por dónde va.
       pendingSide = { tileId: id, ends: fits };
+      playArrastrar();
       showSideButtons();
       $('turnInfo').textContent = 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.';
-    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
+    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; playArrastrar(); selectedTile = null; pendingSide = null; renderHand(); }
     return;
   }
   if (!m.ends) { playSelected('L'); return; }
@@ -2929,11 +2982,12 @@ function onTileClick(id, t) {
     // La elección de lado se indica en las fichas de la mesa, con
     // botones grandes «aquí» a cada cabeza, siempre visibles.
     pendingSide = { tileId: id, ends: ['L', 'R'] };
+    playArrastrar();
     showSideButtons();
     $('turnInfo').textContent = 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
   } else if (fitsL) playSelected('L');
   else if (fitsR) playSelected('R');
-  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
+  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; playArrastrar(); selectedTile = null; pendingSide = null; renderHand(); }
 }
 function playSelected(end) {
   if (!selectedTile) return;
@@ -3030,6 +3084,13 @@ function playSound(kind) {
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
     if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.8); tone(185, t, 0.09, 'sine', 0.4); noiseHit(t, 0.03, 2600, 0.25); }
+    // Golpes reales de Renier (2026-12-26): ficha jugada normal y
+    // ficha que tranca/cierra, esta última más fuerte y en vez de la
+    // normal, sin duplicar. Respeta el silencio 🎵 (playCelebrationAudio
+    // no suena silenciado ni oculto); si el archivo no carga, reserva
+    // sintetizada. El toc toc del pase y dar agua quedan como están.
+    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.85, 0, 'toc');
+    if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth');
     if (kind === 'toctoc') {
       // «Toc toc» original de Renier: sus dos toques en su mesa, grabados
       // por él (2026-12-20). Si el archivo no carga, cae a los golpes
@@ -3053,7 +3114,6 @@ function playSound(kind) {
       vibrar(60);
     }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
-    if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
     if (kind === 'taconeo') {
       // Zapato de Renier: «tantarstantan tan tan» — cuatro golpes rápidos,
       // pausa, tan TAN final con redoble de cierre. Ritmo acelerado ×0,78
@@ -3096,6 +3156,9 @@ function playCelebrationAudio(src, volume, delayMs, fallbackKind) {
     if (!fallbackKind) return;
     // El trombón del perdedor vive en los sonidos de interfaz.
     if (fallbackKind === 'wahwah') uiSound('wahwah');
+    else if (fallbackKind === 'tranqueSynth') {
+      try { const ctx = ac(); const t = ctx.currentTime + 0.02; tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); } catch (e) {}
+    }
     else playSound(fallbackKind);
   };
   const start = () => {
