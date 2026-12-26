@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-24';
+const CLIENT_BUILD = '2026-12-26-25';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -2965,6 +2965,15 @@ function resultHtml(m) {
   // buscarlo entre los datos.
   let h = finalCardHtml(r, youWon) ||
     ('<h3>🏆 Ganó ' + escapeHtml(sidePlayersName(r.winnerSide, r)) + '</h3>');
+  // Frase final del ganador también en el resumen (Renier,
+  // 2026-12-26: en la celebración se iba a los 9 s y la que veía
+  // repetida era la broma bajito del conteo, «Únete como Voltus
+  // 5»). Justo tras la tarjeta final, solo si ganó, con el MISMO
+  // marks.finalPhraseIndex de la celebración (sin sacar otra de
+  // la baraja) y sin consumir la rotación local de respaldo al
+  // repintar el resumen: si falta el índice del servidor, aquí
+  // no sale frase. Al perdedor y al espectador, nunca.
+  if (youWon) h += fraseFinalGanadorHtml(r, true);
   h += derrotaImgHtml(r, youWon);
   h += zapatoImgHtml(r);
   h += pollonaImgHtml(r, youWon);
@@ -3816,7 +3825,7 @@ const FRASES_FINAL_TRANQUE = [
   '¡Cerró la mesa y se llevó los puntos!',
   "¡Ni pa' ti, ni pa' nadie! Pa' mi victoria por tranque.",
 ];
-function fraseFinalGanadorHtml(marks) {
+function fraseFinalGanadorHtml(marks, soloServidor) {
   // Prioridad: pollona > capicúa > tranque > general. La pollona se
   // mira también en marks por si la pantalla es Culillo con pollona.
   let lista = FRASES_FINAL_GANADOR;
@@ -3832,6 +3841,10 @@ function fraseFinalGanadorHtml(marks) {
   if (Number.isInteger(srv) && srv >= 0 && srv < lista.length) {
     return '<p class="fraseFinalGanador">' + lista[srv] + '</p>';
   }
+  // En el resumen (soloServidor) no se consume la rotación local:
+  // el resumen se repinta con cada estado y avanzaría la frase
+  // sin parar. Sin índice del servidor, ahí no sale frase.
+  if (soloServidor) return '';
   // Respaldo (servidor viejo o dato ausente): rotación local.
   let last = -1;
   try { last = parseInt(localStorage.getItem(clave) || '-1', 10); } catch (e) { last = -1; }
@@ -3871,8 +3884,7 @@ function celebrate(kind, marks, youWon, msg) {
     const zeroText = zeros.length
       ? zeros.join(', ') + (zeros.length > 1 ? ' quedaron' : ' quedó') + ' en cero: '
       : 'Tu rival quedó en cero: ';
-    html = finalCard + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' +
-      fraseFinalGanadorHtml(marks) +
+    html = finalCard + fraseFinalGanadorHtml(marks) + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' +
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'pollona') {
@@ -3887,22 +3899,22 @@ function celebrate(kind, marks, youWon, msg) {
     html = finalCard + pollonaImgHtml(marks, youWon) + celeStickerHtml('pollona', 'Pollona') +
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
-    html = finalCard + zapatoImgHtml(marks) + celeStickerHtml('zapato', 'Zapato') + (youWon
-      ? fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
+    html = finalCard + (youWon ? fraseFinalGanadorHtml(marks) : '') + zapatoImgHtml(marks) + celeStickerHtml('zapato', 'Zapato') + (youWon
+      ? '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
     playCelebrationAudio('assets/zapato.mp3', 0.9, 500, 'taconeo');
   } else if (kind === 'culillo') {
     const needed = marks && marks.culillo ? marks.culillo.needed : '?';
-    html = finalCard + culilloImgHtml(marks) + celeStickerHtml('culillo', 'Culillo') + (youWon ? '' : '<div class="bigText">¡Te dieron Culillo!</div>') +
+    html = finalCard + (youWon ? fraseFinalGanadorHtml(marks) : '') + culilloImgHtml(marks) + celeStickerHtml('culillo', 'Culillo') + (youWon ? '' : '<div class="bigText">¡Te dieron Culillo!</div>') +
       (youWon
-        ? fraseFinalGanadorHtml(marks) + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
+        ? '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
         : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
     // Audio «Culillo» de Renier en las dos pantallas del Culillo
     // (quien remonta y quien lo recibe), en vez de la orquesta/tonos.
     playCelebrationAudio('assets/culillo.mp3', 0.9, 300, youWon ? 'victoria' : null);
   } else if (kind === 'victoria') {
-    html = finalCard + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>';
+    html = finalCard + fraseFinalGanadorHtml(marks) + celeStickerHtml('victoria', 'Victoria') + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + '<p>¡Orquesta cubana para los ganadores!</p>';
     playSound('victoria');
   } else if (kind === 'tasajoWin') {
     html = '<div class="confetti">🎺🥁🪇🔵⚪🔴</div><div class="bigText">¡Ganaste!</div><p>¡Primer lugar! Te pegaste y saliste del Carga Tasajo.</p>' + libreText;
