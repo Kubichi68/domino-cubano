@@ -700,3 +700,101 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 #startBtn.ready{background:linear-gradient(180deg,#2ecc71,#128c4a);border:3px solid #d9a514;border-radius:999px;font-size:21px;font-weight:900;box-shadow:0 6px 18px rgba(18,140,74,.5)}
 #startBtn:disabled{background:#8a97ad;border:3px solid #c9d8f2;border-radius:999px}
 .miDominoActivo{color:#128c4a;font-weight:800}
+
+/* Perdedor: texto amable y revancha destacada (Renier, 2026-12-26) */
+.wahText{font-size:20px;font-weight:800;color:#ffd75e;margin:8px 0}
+.resultBtns .rematchBtn{background:linear-gradient(180deg,#e8b93c,#c98f12);color:#231a00;font-weight:900;border:2px solid #ffe9a8;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+
+/* Imagen de derrota de Renier (2026-12-26): solo perdedor ordinario,
+   entera sin recortar texto ni personaje, sin tapar el VS ni empujar
+   los botones reales fuera de pantalla en el móvil. */
+.derrotaImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .derrotaImg{width:min(420px,100%)}
+#celebration[data-kind="derrota"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="derrota"] .finalTitle{font-size:18px}
+#celebration[data-kind="derrota"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="derrota"] .finalSub{font-size:16px}
+#celebration[data-kind="derrota"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="derrota"] .finalSide{padding:6px}
+#celebration[data-kind="derrota"] .finalScore{font-size:38px}
+#celebration[data-kind="derrota"] .finalName{font-size:16px}
+#celebration[data-kind="derrota"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="derrota"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="derrota"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="derrota"] .finalStat b{font-size:21px}
+#celebration[data-kind="derrota"] p{margin:3px 0}
+#celebration[data-kind="derrota"] .wahText{font-size:18px;margin:2px 0}
+#celebration[data-kind="derrota"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .derrotaImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen del zapato de Renier (2026-12-26): bota grande entera sin
+   recortar texto, en vez de la bota emoji, sin tapar el VS ni
+   empujar los botones fuera de pantalla en el móvil. */
+.zapatoImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .zapatoImg{width:min(420px,100%)}
+#celebration[data-kind="zapato"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="zapato"] .finalTitle{font-size:18px}
+#celebration[data-kind="zapato"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="zapato"] .finalSub{font-size:16px}
+#celebration[data-kind="zapato"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="zapato"] .finalSide{padding:6px}
+#celebration[data-kind="zapato"] .finalScore{font-size:38px}
+#celebration[data-kind="zapato"] .finalName{font-size:16px}
+#celebration[data-kind="zapato"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="zapato"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="zapato"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="zapato"] .finalStat b{font-size:21px}
+#celebration[data-kind="zapato"] p{margin:3px 0}
+#celebration[data-kind="zapato"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="zapato"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .zapatoImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen de la pollona de Renier (2026-12-26): gallina gorda entera
+   sin recortar, solo frente a quien pierde a cero. */
+.pollonaImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .pollonaImg{width:min(420px,100%)}
+#celebration[data-kind="pollona"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="pollona"] .finalTitle{font-size:18px}
+#celebration[data-kind="pollona"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="pollona"] .finalSub{font-size:16px}
+#celebration[data-kind="pollona"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="pollona"] .finalSide{padding:6px}
+#celebration[data-kind="pollona"] .finalScore{font-size:38px}
+#celebration[data-kind="pollona"] .finalName{font-size:16px}
+#celebration[data-kind="pollona"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="pollona"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="pollona"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="pollona"] .finalStat b{font-size:21px}
+#celebration[data-kind="pollona"] p{margin:3px 0}
+#celebration[data-kind="pollona"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="pollona"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .pollonaImg{width:min(300px,60vw);max-height:34dvh}
+}
+
+/* Imagen del Culillo de Renier (2026-12-26): ficha celebrando
+   entera sin recortar, en las dos pantallas del Culillo. */
+.culilloImg{display:block;width:min(340px,92vw);height:auto;max-height:23dvh;object-fit:contain;margin:2px auto 6px;border:3px solid #d9a514;border-radius:18px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#resultBox .culilloImg{width:min(420px,100%)}
+#celebration[data-kind="culillo"] .finalCard{padding:8px 10px 7px;margin-bottom:6px}
+#celebration[data-kind="culillo"] .finalTitle{font-size:18px}
+#celebration[data-kind="culillo"] .finalHeadline{font-size:27px;margin:2px 0 0}
+#celebration[data-kind="culillo"] .finalSub{font-size:16px}
+#celebration[data-kind="culillo"] .finalVsRow{margin:6px 0 3px}
+#celebration[data-kind="culillo"] .finalSide{padding:6px}
+#celebration[data-kind="culillo"] .finalScore{font-size:38px}
+#celebration[data-kind="culillo"] .finalName{font-size:16px}
+#celebration[data-kind="culillo"] .finalMeta{font-size:14px;margin-top:2px}
+#celebration[data-kind="culillo"] .finalStats{margin-top:6px;gap:8px}
+#celebration[data-kind="culillo"] .finalStat{padding:4px;font-size:13px}
+#celebration[data-kind="culillo"] .finalStat b{font-size:21px}
+#celebration[data-kind="culillo"] p{margin:3px 0}
+#celebration[data-kind="culillo"] .bigText{font-size:clamp(22px,6vw,36px)}
+#celebration[data-kind="culillo"] .resultBtns{margin-top:6px}
+@media (orientation:landscape) and (max-height:520px){
+  .culilloImg{width:min(300px,60vw);max-height:34dvh}
+}

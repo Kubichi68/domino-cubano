@@ -96,13 +96,19 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-9';
+const CLIENT_BUILD = '2026-12-26-17';
+// Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
+// que el tono grave suene una sola vez por caída y las dos notas
+// positivas solo al recuperarse tras una caída real, no al entrar.
+let uiHadConnected = false;
+let uiConnectionDown = false;
+let uiLastJoinedCode = null;
 if (ES_APP) {
   try { const sb = capPlugin('StatusBar'); if (sb) sb.hide(); } catch (e) { /* sigue */ }
   try { const so = capPlugin('ScreenOrientation'); if (so) so.lock({ orientation: 'landscape' }); } catch (e) { /* el aviso CSS de giro queda de respaldo */ }
   window.addEventListener('load', () => { try { const sp = capPlugin('SplashScreen'); if (sp) setTimeout(() => sp.hide(), 400); } catch (e) { /* sigue */ } });
 }
-window.addEventListener('offline', () => { $('conn').textContent = 'sin conexión: la mesa necesita internet'; });
+window.addEventListener('offline', () => { $('conn').textContent = 'sin conexión: la mesa necesita internet'; noteConnectionDown(); });
 window.addEventListener('online', () => { if (!ws || ws.readyState !== 1) connect(); });
 // --- fin DOMINO-ANDROID-APP ---
 
@@ -150,6 +156,8 @@ function connect() {
     if (ws !== sock) return;
     lastMsgAt = Date.now();
     clearTimeout(despertar); $('conn').textContent = 'conectado';
+    if (uiHadConnected && uiConnectionDown) uiSound('reconnected');
+    uiHadConnected = true; uiConnectionDown = false;
     const sala = new URLSearchParams(location.search).get('sala');
     if (sala) $('code').value = sala.toUpperCase();
     // Reincorporación automática (Renier, 2026-12-21): si saliste sin
@@ -168,6 +176,7 @@ function connect() {
     ws = null;
     intentoJoin = null; clearTimeout(despertar);
     $('conn').textContent = navigator.onLine === false ? 'sin conexión: la mesa necesita internet' : 'reconectando…';
+    noteConnectionDown();
     scheduleReconnect(1500);
   };
   sock.onmessage = (ev) => {
@@ -185,7 +194,7 @@ function connect() {
     }
     // Latido del servidor: responder y dar la conexión por viva.
     if (msg.type === 'ping') { send({ type: 'pong' }); return; }
-    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); }
+    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } }
     if (msg.type === 'state') {
       state = msg; render(); updateMusic();
     }
@@ -578,7 +587,7 @@ document.querySelectorAll('.quickBtn').forEach((b) => {
 // Código de jugador: copiar el mío y recuperar mi historial en
 // este aparato. Es privado como una contraseña: solo se pinta en
 // mi tarjeta, nunca en ranking, conectados ni cara a cara.
-$('copyCodeBtn').onclick = async () => {
+$('copyCodeBtn').onclick = async () => { uiSound('copy');
   const code = pulla && pulla.playerCode;
   const btn = $('copyCodeBtn');
   if (!code) { $('recoverMsg').textContent = 'Tu código se está generando: espera a que conecte la sala general.'; return; }
@@ -692,11 +701,13 @@ function copyLink(btn) {
   const link = $('shareLink').value;
   const codigo = state && state.code ? state.code : '';
   const Share = capPlugin('Share');
-  if (Share) { Share.share({ title: 'Dominó Cubano Doble 9', text: 'Entra a mi sala de dominó cubano. Código: ' + codigo, url: link, dialogTitle: 'Compartir la sala' }).catch(() => {}); return; }
-  $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText(link); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = '📋 Copiar enlace de la sala'; }, 2000);
+  if (Share) { uiSound('share'); Share.share({ title: 'Dominó Cubano Doble 9', text: 'Entra a mi sala de dominó cubano. Código: ' + codigo, url: link, dialogTitle: 'Compartir la sala' }).catch(() => {}); return; }
+  uiSound('copy'); $('shareLink').select(); navigator.clipboard && navigator.clipboard.writeText(link); btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = '📋 Copiar enlace de la sala'; }, 2000);
 }
 $('copyBtn').onclick = () => copyLink($('copyBtn'));
+$('whatsappBtn').addEventListener('click', () => uiSound('whatsapp'));
 $('copyRoomCodeBtn').onclick = () => {
+  uiSound('copy');
   const btn = $('copyRoomCodeBtn');
   const codigo = state && state.code ? state.code : '';
   if (codigo && navigator.clipboard) navigator.clipboard.writeText(codigo);
@@ -739,11 +750,11 @@ $('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsC
 $('botsChk').onchange = () => { if ($('botsChk').checked) $('sinMaquinasChk').checked = false; sendSettings(); };
 $('chatSend').onclick = sendChat;
 $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
-function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); $('chatInput').value = ''; } }
+function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); uiSound('msgOut'); $('chatInput').value = ''; } }
 // Mensajes rápidos del chat de mesa: van por el chat de siempre,
 // con su filtro, administrador y reportar/bloquear intactos.
 document.querySelectorAll('.chatQuickBtn').forEach((b) => {
-  b.onclick = () => send({ type: 'chat', text: b.dataset.quick });
+  b.onclick = () => { send({ type: 'chat', text: b.dataset.quick }); uiSound('msgOut'); };
 });
 // Indicador de mensaje nuevo con el chat minimizado.
 let chatUnread = 0;
@@ -773,6 +784,7 @@ function addChatMsg(msg) {
     d.appendChild(rep); d.appendChild(blk);
   }
   $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6;
+  if (msg.fromId && msg.fromId !== myId) uiSound('msgIn');
   noteChatActivity(!!(msg.fromId && msg.fromId !== myId));
 }
 function reportMsg(msg) {
@@ -1186,7 +1198,11 @@ function renderLobby() {
     for (const [id, nombre] of prevLobbyPlayers) {
       if (id !== state.you && !humansNow.has(id)) avisos.push('🚪 ' + nombre + ' salió de la sala');
     }
-    if (avisos.length) lobbyToast(avisos.join(' · '));
+    if (avisos.length) {
+      lobbyToast(avisos.join(' · '));
+      if (avisos.some((a) => a.includes('entró a la sala'))) uiSound('playerIn');
+      if (avisos.some((a) => a.includes('salió de la sala'))) uiSound('playerOut');
+    }
   }
   prevLobbyPlayers = humansNow;
   prevLobbyCode = state.code;
@@ -1263,6 +1279,47 @@ function mySideOf() {
   const mine = me();
   return mine && mine.seat !== null && mine.seat !== undefined
     ? String(state.settings.mode === 'parejas' ? mine.seat % 2 : mine.seat) : null;
+}
+// Imagen de derrota de Renier (2026-12-26): ficha triste con
+// sombrero cubano y «¡Esta vez no pudo ser!». Solo en la pantalla
+// del perdedor ordinario de tantos: el ganador nunca la ve y con
+// pollona, zapato o Culillo manda su celebración. Los botones
+// dibujados en la imagen son decoración; los reales van debajo.
+function derrotaImgHtml(marks, youWon) {
+  if (!marks || marks.tasajo || youWon !== false) return '';
+  const mySide = mySideOf();
+  const victima = (arr) => (arr || []).map(String).includes(String(mySide));
+  if (victima(marks.pollonaSides) || victima(marks.zapatoSides)) return '';
+  if (marks.culillo && String(marks.culillo.victimSide) === String(mySide)) return '';
+  return '<img class="derrotaImg" src="assets/derrota.jpg" alt="Ficha triste con sombrero cubano: ¡Esta vez no pudo ser!">';
+}
+// Imagen del zapato de Renier (2026-12-26): bota grande y
+// «¡ZAPATO! ¡Bien Jugada!». Sustituye la bota emoji en la
+// celebración del zapato, en las dos pantallas como estaba
+// (quien lo da y quien lo recibe), con su audio zapato.mp3.
+// Imagen de la pollona de Renier (2026-12-26): gallina gorda
+// bailando y «¡POLLONA!». Solo frente a quien pierde a cero, con
+// su audio y kikirikí; quien la da ve «¡Ganaste! ¡Pollona!» sin
+// gallina ni esta imagen. Sustituye la gallina anterior.
+function pollonaImgHtml(marks, youWon) {
+  if (!marks || marks.tasajo || youWon !== false) return '';
+  const mySide = mySideOf();
+  if (!(marks.pollonaSides || []).map(String).includes(String(mySide))) return '';
+  return '<img class="pollonaImg" src="assets/pollona.jpg" alt="Gallina gorda bailando: ¡POLLONA!">';
+}
+function zapatoImgHtml(marks) {
+  if (!marks || marks.tasajo || !(marks.zapatoSides || []).length) return '';
+  return '<img class="zapatoImg" src="assets/zapato.jpg" alt="Bota grande: ¡ZAPATO! ¡Bien Jugada!">';
+}
+// Imagen del Culillo de Renier (2026-12-26): ficha celebrando con
+// congas y maracas y «¡CULILLO!». En las dos pantallas del Culillo
+// (quien remonta y quien lo recibe), con su audio culillo.mp3, sin
+// duplicar el letrero en grande. Solo con Culillo real; si además
+// hay pollona o zapato, manda su celebración y esta no sale.
+function culilloImgHtml(marks) {
+  if (!marks || marks.tasajo || !marks.culillo) return '';
+  if ((marks.pollonaSides || []).length || (marks.zapatoSides || []).length) return '';
+  return '<img class="culilloImg" src="assets/culillo.jpg" alt="Ficha celebrando con congas y maracas: ¡CULILLO!">';
 }
 // Marcador superior claro: quién va ganando (👑 y dorado) y cuánto
 // le falta para la meta del partido (100/150/200), en una línea que
@@ -2476,13 +2533,14 @@ function renderTable() {
     rem.textContent = state.settings.campeones ? 'Seguir en la Mesa de los Campeones'
       : serie && serie.mode === 'mejor3' && !serie.done
         ? '▶️ Siguiente partido (Serie ' + Object.keys(m.result.sideScores || {}).map((sd) => (serie.wins || {})[sd] || 0).join('-') + ')'
-        : '🔁 Revancha';
+        : '¡Pedir revancha!';
+    rem.className = 'rematchBtn';
     rem.onclick = () => send({ type: 'rematch' });
     const copy = document.createElement('button');
     copy.className = 'alt'; copy.textContent = '📋 Copiar resumen';
     copy.onclick = () => copySummary(m, copy);
     const exit = document.createElement('button');
-    exit.className = 'alt'; exit.textContent = '🏠 Sala general';
+    exit.className = 'alt resultExitBtn'; exit.textContent = '🏠 Sala general';
     exit.title = 'Volver a la sala general para jugar otra mesa sin salir de la app';
     exit.onclick = goSalaGeneral;
     if (!serie || serie.canRematch !== false) btns.appendChild(rem);
@@ -2624,6 +2682,10 @@ function resultHtml(m) {
   // buscarlo entre los datos.
   let h = finalCardHtml(r, youWon) ||
     ('<h3>🏆 Ganó ' + escapeHtml(sidePlayersName(r.winnerSide, r)) + '</h3>');
+  h += derrotaImgHtml(r, youWon);
+  h += zapatoImgHtml(r);
+  h += pollonaImgHtml(r, youWon);
+  h += culilloImgHtml(r);
   if (r.serie && r.serie.mode === 'uno') {
     h += '<p>⏱️ <b>Partido único acordado: hasta aquí, campeón.</b> Sin revancha; salir no castiga nada.</p>';
   } else if (r.serie && r.serie.mode === 'mejor3') {
@@ -2687,6 +2749,7 @@ function summaryText(m) {
 }
 
 function copySummary(m, btn) {
+  uiSound('copy');
   const text = summaryText(m);
   const done = () => { btn.textContent = '¡Copiado!'; setTimeout(() => { btn.textContent = '📋 Copiar resumen'; }, 2000); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
@@ -2700,7 +2763,7 @@ function fallbackCopy(text, done) {
   ta.remove(); done();
 }
 
-function exitToHome() {
+function exitToHome() { uiLastJoinedCode = null;
   // Salida a propósito: no volver solo a esta sala al reconectar.
   wantRejoin = false; localStorage.removeItem('dominoRoom');
   send({ type: 'leave' });
@@ -2756,6 +2819,18 @@ $('cancelBtn').onclick = () => {
 // sigue jugando la ficha (o girándola en modo «Girar fichas»). Umbral de
 // 10 px en horizontal para no jugar por accidente. En modo «mesa girada»
 // (body.girado) el eje de la mano en pantalla es el vertical.
+// Sonido 3 de Renier (2026-12-26): arrastrar fichas para
+// seleccionarlas. Arrastre cortito y discreto, solo en su aparato al
+// organizar su mano o al seleccionar una ficha que queda esperando
+// elección de cabeza (si el toque juega al momento manda ficha.mp3,
+// sin duplicar). Respeta el silencio 🎵; si no carga, silencio.
+let lastArrastrarAt = 0;
+function playArrastrar() {
+  const now = Date.now();
+  if (now - lastArrastrarAt < 350) return;
+  lastArrastrarAt = now;
+  playCelebrationAudio('assets/arrastrar.mp3', 0.45, 0, null);
+}
 let handDrag = null;
 function attachHandDrag(d, id, t) {
   d.addEventListener('pointerdown', (e) => {
@@ -2772,6 +2847,7 @@ function attachHandDrag(d, id, t) {
     if (!dr.active) {
       if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
       dr.active = true;
+      playArrastrar();
       d.classList.add('dragging');
       const tiles = [...$('myHand').children];
       dr.centers = tiles.map((el) => { const r = el.getBoundingClientRect(); return girado ? r.top + r.height / 2 : r.left + r.width / 2; });
@@ -2841,7 +2917,7 @@ function renderHand() {
 }
 
 function onTileClick(id, t) {
-  if (rotateMode) { flipped[id] = !flipped[id]; renderHand(); return; }
+  if (rotateMode) { playArrastrar(); flipped[id] = !flipped[id]; renderHand(); return; }
   const m = state.match; const mine = me();
   if (!mine || m.turn !== mine.seat || state.phase !== 'playing') return;
   selectedTile = id;
@@ -2854,9 +2930,10 @@ function onTileClick(id, t) {
     else if (fits.length > 1) {
       // Casa por varias cabezas: elige en la mesa por dónde va.
       pendingSide = { tileId: id, ends: fits };
+      playArrastrar();
       showSideButtons();
       $('turnInfo').textContent = 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.';
-    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
+    } else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; playArrastrar(); selectedTile = null; pendingSide = null; renderHand(); }
     return;
   }
   if (!m.ends) { playSelected('L'); return; }
@@ -2866,11 +2943,12 @@ function onTileClick(id, t) {
     // La elección de lado se indica en las fichas de la mesa, con
     // botones grandes «aquí» a cada cabeza, siempre visibles.
     pendingSide = { tileId: id, ends: ['L', 'R'] };
+    playArrastrar();
     showSideButtons();
     $('turnInfo').textContent = 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
   } else if (fitsL) playSelected('L');
   else if (fitsR) playSelected('R');
-  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; selectedTile = null; pendingSide = null; renderHand(); }
+  else { $('turnInfo').textContent = 'Esa ficha no casa. Piensa… o pasa si no tienes.'; playArrastrar(); selectedTile = null; pendingSide = null; renderHand(); }
 }
 function playSelected(end) {
   if (!selectedTile) return;
@@ -2967,6 +3045,13 @@ function playSound(kind) {
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
     if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.8); tone(185, t, 0.09, 'sine', 0.4); noiseHit(t, 0.03, 2600, 0.25); }
+    // Golpes reales de Renier (2026-12-26): ficha jugada normal y
+    // ficha que tranca/cierra, esta última más fuerte y en vez de la
+    // normal, sin duplicar. Respeta el silencio 🎵 (playCelebrationAudio
+    // no suena silenciado ni oculto); si el archivo no carga, reserva
+    // sintetizada. El toc toc del pase y dar agua quedan como están.
+    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.85, 0, 'toc');
+    if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth');
     if (kind === 'toctoc') {
       // «Toc toc» original de Renier: sus dos toques en su mesa, grabados
       // por él (2026-12-20). Si el archivo no carga, cae a los golpes
@@ -2990,7 +3075,6 @@ function playSound(kind) {
       vibrar(60);
     }
     if (kind === 'capicua') { [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.1, 0.25, 'triangle', 0.2)); }
-    if (kind === 'cierre' || kind === 'tranque') { tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); }
     if (kind === 'taconeo') {
       // Zapato de Renier: «tantarstantan tan tan» — cuatro golpes rápidos,
       // pausa, tan TAN final con redoble de cierre. Ritmo acelerado ×0,78
@@ -3014,6 +3098,159 @@ function playSound(kind) {
     }
   } catch (e) { /* sin audio */ }
 }
+
+
+
+// Audios de celebración que mandó Renier (2026-12-26): «Para zapato»
+// recortado a 7,5 s del principio (el original dura 70 s) con fundido
+// de salida, «Pollona» de 2,4 s, «Culillo» recortado a 7,9 s (el
+// original dura 10 s) y «Sonido derrota» de 4,8 s sin el silencio del
+// principio, con fundido de salida. Ligeros en assets/, volumen parejo
+// con las demás celebraciones. Respetan el silencio 🎵: si el jugador
+// silenció, no suenan. Candidatos a su oído.
+const celebrationAudioLog = [];
+function playCelebrationAudio(src, volume, delayMs, fallbackKind) {
+  const entry = { src, played: false, at: Date.now() };
+  celebrationAudioLog.push(entry);
+  if (celebrationAudioLog.length > 40) celebrationAudioLog.shift();
+  const fallback = () => {
+    if (!fallbackKind) return;
+    // El trombón del perdedor vive en los sonidos de interfaz.
+    if (fallbackKind === 'wahwah') uiSound('wahwah');
+    else if (fallbackKind === 'tranqueSynth') {
+      try { const ctx = ac(); const t = ctx.currentTime + 0.02; tone(392, t, 0.2, 'triangle', 0.2); tone(330, t + 0.15, 0.3, 'triangle', 0.2); } catch (e) {}
+    }
+    else playSound(fallbackKind);
+  };
+  const start = () => {
+    try {
+      if (typeof MUSIC !== 'undefined' && !MUSIC.enabled) return; // silencio manda
+      if (document.hidden) return;
+      const a = new Audio(src);
+      a.volume = volume;
+      const pr = a.play();
+      entry.played = true;
+      if (pr && pr.catch) pr.catch(() => { entry.played = false; fallback(); });
+    } catch (e) { fallback(); }
+  };
+  if (delayMs) setTimeout(start, delayMs); else start();
+  return entry;
+}
+window.__dominoCelebrationAudio = { log: celebrationAudioLog, play: playCelebrationAudio };
+
+// ---------- Sonidos de interfaz (Renier, 2026-12-26) ----------
+// Propuesta de sonidos cortos y discretos para compartir, copiar,
+// botones, sala, chat y conexión. Todo sintetizado con WebAudio en
+// el cliente: sin archivos externos ni enlaces de terceros. Volumen
+// bajo para no tapar toc toc, dar agua, kikirikí ni celebraciones,
+// y sin duplicar los sonidos de juego de playSound().
+// Respeta el botón 🎵 Música: si el jugador silenció, estos tampoco
+// suenan (salvo el clic de encender/apagar, que suena en el estado
+// con sonido). Nada suena antes de la primera interacción.
+let uiSoundUnlocked = false;
+const uiSoundLog = [];
+window.addEventListener('pointerdown', () => { uiSoundUnlocked = true; }, true);
+window.addEventListener('keydown', () => { uiSoundUnlocked = true; }, true);
+function noteConnectionDown() {
+  if (uiConnectionDown) return; // una sola vez por caída
+  uiConnectionDown = true;
+  if (uiHadConnected) uiSound('error');
+}
+function uiTone(ctx, freq, dt, dur, type, vol, freqEnd) {
+  const t0 = ctx.currentTime + 0.01 + dt;
+  const o = ctx.createOscillator(); const g = ctx.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(freq, t0);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+function uiClick(ctx, dt, freq, vol) {
+  noiseOn(ctx, ctx.destination, ctx.currentTime + 0.01 + dt, 0.03, freq || 2400, vol || 0.05);
+  uiTone(ctx, freq ? freq / 2 : 950, dt, 0.04, 'triangle', 0.035);
+}
+function uiTrombone(ctx, freq, dt, dur) {
+  const t0 = ctx.currentTime + 0.01 + dt;
+  const o = ctx.createOscillator(); const f = ctx.createBiquadFilter(); const g = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(freq, t0);
+  o.frequency.exponentialRampToValueAtTime(freq * 0.92, t0 + dur);
+  f.type = 'lowpass'; f.Q.value = 2.5;
+  f.frequency.setValueAtTime(500, t0);
+  f.frequency.exponentialRampToValueAtTime(1300, t0 + dur * 0.45);
+  f.frequency.exponentialRampToValueAtTime(450, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.075, t0 + 0.06);
+  g.gain.setValueAtTime(0.075, t0 + dur - 0.08);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(f).connect(g).connect(ctx.destination);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+function uiSoundSchedule(kind) {
+  const ctx = ac();
+  if (kind === 'share') { uiTone(ctx, 660, 0, 0.12, 'sine', 0.055); uiTone(ctx, 880, 0.09, 0.16, 'sine', 0.055); }
+  else if (kind === 'copy') { uiClick(ctx, 0, 2600, 0.06); uiClick(ctx, 0.09, 2600, 0.06); }
+  else if (kind === 'whatsapp') { uiTone(ctx, 740, 0, 0.12, 'sine', 0.045); uiTone(ctx, 988, 0.1, 0.18, 'sine', 0.045); }
+  else if (kind === 'button') { uiClick(ctx, 0, 2100, 0.045); }
+  else if (kind === 'openRoom') { [523, 659, 784].forEach((f, i) => uiTone(ctx, f, i * 0.08, 0.18, 'triangle', 0.05)); }
+  else if (kind === 'playerIn') { uiTone(ctx, 1318, 0, 0.28, 'sine', 0.05); uiTone(ctx, 1975, 0, 0.2, 'sine', 0.025); }
+  else if (kind === 'playerOut') { uiTone(ctx, 659, 0, 0.14, 'sine', 0.045); uiTone(ctx, 440, 0.11, 0.2, 'sine', 0.045); }
+  else if (kind === 'msgIn') { uiTone(ctx, 720, 0, 0.1, 'sine', 0.055, 430); }
+  else if (kind === 'msgOut') { uiClick(ctx, 0, 1800, 0.035); }
+  else if (kind === 'error') { uiTone(ctx, 165, 0, 0.26, 'sine', 0.07, 130); }
+  else if (kind === 'reconnected') { uiTone(ctx, 587, 0, 0.13, 'sine', 0.055); uiTone(ctx, 880, 0.1, 0.19, 'sine', 0.055); }
+  else if (kind === 'soundOn') { uiTone(ctx, 880, 0, 0.1, 'triangle', 0.05); uiTone(ctx, 1174, 0.08, 0.14, 'triangle', 0.05); }
+  else if (kind === 'wahwah') {
+    // Trombón cómico «Wah Wah Wah» descendente + fichas cayendo,
+    // solo pantalla del perdedor de tantos (Renier, 2026-12-26).
+    uiTrombone(ctx, 392, 0, 0.42);
+    uiTrombone(ctx, 370, 0.48, 0.42);
+    uiTrombone(ctx, 349, 0.96, 0.95);
+    [1.55, 1.72, 1.86, 2.02, 2.2].forEach((dt, i) => {
+      noiseOn(ctx, ctx.destination, ctx.currentTime + 0.01 + dt, 0.04, 2200 - i * 250, 0.07);
+      uiTone(ctx, 900 - i * 110, dt, 0.05, 'triangle', 0.04);
+    });
+  }
+  else if (kind === 'soundOff') { uiTone(ctx, 587, 0, 0.11, 'triangle', 0.05); uiTone(ctx, 392, 0.09, 0.16, 'triangle', 0.05); }
+  else return false;
+  return true;
+}
+function uiSound(kind) {
+  const entry = { kind, played: false, at: Date.now() };
+  uiSoundLog.push(entry);
+  if (uiSoundLog.length > 80) uiSoundLog.shift();
+  try {
+    if (!uiSoundUnlocked) return false; // autoplay: nada antes del primer gesto
+    if (typeof MUSIC !== 'undefined' && !MUSIC.enabled) return false; // silencio manda
+    if (document.hidden) return false;
+    const ctx = ac();
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => { entry.played = uiSoundSchedule(kind); }).catch(() => {});
+      return true;
+    }
+    entry.played = uiSoundSchedule(kind);
+    return entry.played;
+  } catch (e) { return false; }
+}
+// Botones principales: clic corto solo en interfaz (crear/entrar,
+// comenzar, accesos, tapetes, Pulla, chat minimizar, salir, sentarse
+// y botones grandes del resumen). Nunca en fichas ni en cada toque:
+// los que ya tienen sonido propio quedan fuera para no duplicar.
+document.addEventListener('click', (ev) => {
+  const el = ev.target && ev.target.closest
+    ? ev.target.closest('#createBtn, #joinBtn, #startBtn, .quickBtn, .tapeteBtn, #pullaChip, #pullaClose, #pullaClaimBtn, #recoverBtn, #normasAccept, #normasCancel, #chatToggle, #salaGeneralBtn, #salaGeneralLobbyBtn, .seatBtn, .rackBtn, #avatarBtn, #giradoBtn, .rematchBtn, .resultExitBtn, #seguirJugandoBtn, #quedarmeBtn, #celeSalaBtn')
+    : null;
+  if (el && !el.disabled) uiSound('button');
+});
+// Espía para las comprobaciones: qué sonido pidió cada disparador.
+window.__dominoUiSounds = {
+  play: uiSound,
+  log: uiSoundLog,
+  state: () => ({ unlocked: uiSoundUnlocked, muted: typeof MUSIC !== 'undefined' ? !MUSIC.enabled : null, hadConnected: uiHadConnected, connectionDown: uiConnectionDown }),
+};
 
 // ---------- Música de sala: salsa aprobada por Renier ----------
 // Principio de salsa libre de derechos que Renier trajo y aprobó de
@@ -3211,7 +3448,11 @@ function updateMusicBtn() {
   b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
 }
 $('musicBtn').onclick = () => {
+  // Clic distinto por estado: al apagar suena antes de silenciar y
+  // al encender, ya con el sonido activado.
+  if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOff');
   MUSIC.enabled = !MUSIC.enabled;
+  if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOn');
   try { localStorage.setItem('dominoMusica', MUSIC.enabled ? 'on' : 'off'); } catch (e) {}
   updateMusic();
 };
@@ -3327,6 +3568,7 @@ function celebrate(kind, marks, youWon, msg) {
     : kind === 'zapato' && youWon ? '¡Ganaste! ¡Zapato!' : null;
   const finalCard = finalCardHtml(marks, youWon, finalHeadline);
   c.dataset.final = finalCard ? '1' : '';
+  c.dataset.kind = kind;
   // Quien dio la pollona celebra VICTORIA (orquesta), nunca la gallina:
   // la gallina bailando es solo para quien quedó a cero.
   if (kind === 'pollona' && youWon) kind = 'victoriaPollona';
@@ -3341,23 +3583,31 @@ function celebrate(kind, marks, youWon, msg) {
       '<p>¡Orquesta cubana para los ganadores! ' + zeroText + 'la pollona cuenta como dos partidas ganadas.</p>' + scoreLine;
     playSound('victoria');
   } else if (kind === 'pollona') {
-    const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.85; a.play().catch(() => {});
-    html = finalCard + '<div class="hen"><img class="gallinaGorda" src="assets/gallina-gorda.svg" alt="Gallina gorda de la pollona bailando"></div>' +
+    // Audio «Pollona» de Renier solo frente a quien pierde a cero,
+    // con su gallina; después el kikirikí de siempre, más bajito.
+    // Quien da la pollona no lo oye: celebra victoria con orquesta.
+    playCelebrationAudio('assets/pollona.mp3', 0.9, 0, null);
+    setTimeout(() => {
+      if (typeof MUSIC !== 'undefined' && !MUSIC.enabled) return;
+      const a = $('kikiriki'); a.currentTime = 0; a.volume = 0.6; a.play().catch(() => {});
+    }, 2500);
+    html = finalCard + pollonaImgHtml(marks, youWon) +
       '<div class="bigText">¡Pollona! Te dieron pollo</div><p>Perdiste — quedaste en cero. ¡Kikirikí!</p>' + scoreLine;
   } else if (kind === 'zapato') {
-    html = finalCard + '<div class="boot">🥾</div>' + (youWon
+    html = finalCard + zapatoImgHtml(marks) + (youWon
       ? fraseFinalGanadorHtml(marks) + '<p>¡Y zapato para tu rival, que solo sumó en una mano!</p>'
       : '<div class="bigText">¡ZAPATO!</div><p>Perdiste — solo sumaste puntos en una mano… ¡y la bota se marca su taconeo!</p>') + scoreLine;
-    setTimeout(() => playSound('taconeo'), 500);
+    playCelebrationAudio('assets/zapato.mp3', 0.9, 500, 'taconeo');
   } else if (kind === 'culillo') {
     const needed = marks && marks.culillo ? marks.culillo.needed : '?';
-    html = finalCard + (youWon ? '' : '<div class="bigText" style="background:#c0392b;border:4px solid gold;border-radius:14px;padding:18px">¡Te dieron Culillo!</div>') +
+    html = finalCard + culilloImgHtml(marks) + (youWon ? '' : '<div class="bigText">¡Te dieron Culillo!</div>') +
       (youWon
         ? fraseFinalGanadorHtml(marks) + '<p>¡Ganaste! Estaban a ' + needed + ' tantos de ganar y les remontaste.' +
           (marks && marks.pollonaSides && marks.pollonaSides.length ? ' ¡Y pollona! Tu rival quedó en cero: cuenta como dos partidas ganadas.' : '') + '</p>'
         : '<p>Perdiste — estabas a ' + needed + ' tantos de ganar y te remontaron.</p>') + scoreLine;
-    if (youWon) playSound('victoria');
-    else { tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18); }
+    // Audio «Culillo» de Renier en las dos pantallas del Culillo
+    // (quien remonta y quien lo recibe), en vez de la orquesta/tonos.
+    playCelebrationAudio('assets/culillo.mp3', 0.9, 300, youWon ? 'victoria' : null);
   } else if (kind === 'victoria') {
     html = finalCard + '<div class="confetti">🎺🥁🪇🔵⚪🔴</div>' + fraseFinalGanadorHtml(marks) + '<p>¡Orquesta cubana para los ganadores!</p>';
     playSound('victoria');
@@ -3377,12 +3627,15 @@ function celebrate(kind, marks, youWon, msg) {
     tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
     tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
   } else if (kind === 'derrota') {
-    html = finalCard + winnerLine +
+    html = finalCard + derrotaImgHtml(marks, youWon) + winnerLine +
       (marks.serie && marks.serie.done
         ? (marks.serie.mode === 'uno' ? '<p>⏱️ Partido único acordado: hasta aquí, campeón.</p>'
           : '<p>🏆 Serie cerrada: ' + sideName(marks.serie.champion) + ' es el campeón de la serie.</p>')
-        : '<p>La revancha te espera, campeón.</p>');
-    tone(330, ac().currentTime + 0.05, 0.35, 'triangle', 0.18); tone(262, ac().currentTime + 0.4, 0.45, 'triangle', 0.18);
+        : '<p>La revancha te espera, campeón.</p>') +
+      '<p class="wahText">¡Esta vez no pudo ser!</p>';
+    // Audio «Sonido derrota» de Renier como sonido principal del
+    // perdedor; si no carga, reserva el trombón sintetizado wahwah.
+    playCelebrationAudio('assets/derrota.mp3', 0.9, 0, 'wahwah');
   } else { // 'fin': espectador, pantalla neutra
     html = finalCard || '<div class="bigText">Fin del partido</div>' + winnerLine;
   }
