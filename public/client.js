@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-23';
+const CLIENT_BUILD = '2026-12-26-24';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -3334,7 +3334,7 @@ function playSound(kind) {
     // normal, sin duplicar. Respeta el silencio 🎵 (playCelebrationAudio
     // no suena silenciado ni oculto); si el archivo no carga, reserva
     // sintetizada. El toc toc del pase y dar agua quedan como están.
-    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.65, 0, 'toc');
+    if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.4, 0, 'toc');
     if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth');
     if (kind === 'toctoc') {
       // «Toc toc» original de Renier: sus dos toques en su mesa, grabados
