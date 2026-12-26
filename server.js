@@ -24,7 +24,16 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-26-17';
+const BUILD = '2026-12-26-18';
+// Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
+// URLs ni imágenes libres de jugadores.
+const STICKERS = {
+  'dale-cana': 'Dale Caña', jugada: '¡Jugada!', vamos: '¡Vamos!', animo: '¡Ánimo!',
+  pensando: 'Pensando en mi jugada', 'buenos-dias': 'Buenos Días',
+  'dios-siempre': 'Dios Siempre', 'tu-puedes': 'Tú Puedes',
+  'buena-partida': 'Buena Partida', relajate: 'Relájate', perfecto: '¡Perfecto!',
+  ganador: 'Ganador', perdedor: 'Perdedor',
+};
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -4139,6 +4148,21 @@ wss.on('connection', (ws) => {
           if (p.bot) continue;
           if (p.blocked && p.blocked.has(me.id)) continue;
           send(p, chatMsg);
+        }
+        break;
+      }
+      case 'sticker': {
+        const sticker = String(msg.sticker || '');
+        if (!Object.prototype.hasOwnProperty.call(STICKERS, sticker)) break;
+        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        const now = Date.now();
+        if (me.lastStickerAt && now - me.lastStickerAt < 2000) break; // antispam: 1 cada 2 s
+        me.lastStickerAt = now;
+        const stickerMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: '[Sticker] ' + STICKERS[sticker], sticker, seat: me.seat, at: now };
+        for (const p of room.players.values()) {
+          if (p.bot) continue;
+          if (p.blocked && p.blocked.has(me.id)) continue;
+          send(p, stickerMsg);
         }
         break;
       }
