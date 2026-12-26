@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-25-6';
+const BUILD = '2026-12-26-1';
 // Duración visible de los letreros de la mesa (Renier, 2026-12-25:
 // «un pelín menos de tiempo»). Un solo sitio para ajustar: broma/frase
 // normal, letrero largo (capicúa, gallina dientes, aviso de pollona),
@@ -3495,6 +3495,22 @@ function resolveSaleTu(room, leaderSeat) {
   startPicking(room, leaderSeat);
 }
 
+// Categoría de la frase final del ganador (Renier, noche del
+// 2026-12-25/26): pollona primero; si no, cómo terminó la última
+// data ganada por el vencedor del partido (capicúa, o tranque/
+// cierre); si no, la general. Por abandono o en La Quincena, la
+// general. Solo elige frase: no toca la cuenta de tantos.
+function finalKindFor(marks, handHistory, opts) {
+  if (marks.pollonaSides && marks.pollonaSides.length) return 'pollona';
+  if (opts && (opts.quincena || opts.forced || opts.abandoned)) return 'general';
+  const lh = handHistory && handHistory[handHistory.length - 1];
+  if (lh && String(lh.winSide) === String(marks.winnerSide)) {
+    if (lh.capicua) return 'capicua';
+    if (lh.kind === 'blocked') return 'tranque';
+  }
+  return 'general';
+}
+
 function endMatch(room, forced) {
   const m = room.match;
   const mode = room.settings.mode;
@@ -3534,6 +3550,9 @@ function endMatch(room, forced) {
     const ap = playerAtSeat(room, forced.abandonSeat);
     marks.abandon = { seat: forced.abandonSeat, name: (m.seatNames && m.seatNames[forced.abandonSeat]) || (ap ? ap.name : 'Un jugador'), voluntary: !!forced.voluntary, reason: forced.reason || null };
   }
+  marks.finalKind = finalKindFor(marks, m.handHistory, {
+    quincena: isQuincena(room), forced: !!forced, abandoned: abandonedSeats(room).length > 0,
+  });
   // Resumen del partido para la pantalla final: datos curiosos verificables
   // contra el historial mano a mano.
   const hist = m.handHistory;
@@ -3940,4 +3959,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, RESP_A, RESP_B, RESP_C, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, RESP_A, RESP_B, RESP_C, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor };
