@@ -133,7 +133,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-13';
+const CLIENT_BUILD = '2026-12-27-14';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -853,7 +853,7 @@ function renderMiDomino() {
 }
 // Accesos rápidos del inicio (Mi perfil / Estadísticas / Ranking):
 // scroll suave a cada tarjeta, sin salir de la sala general.
-document.querySelectorAll('.quickBtn').forEach((b) => {
+document.querySelectorAll('.quickBtn[data-goto]').forEach((b) => {
   b.onclick = () => {
     const dest = $(b.dataset.goto);
     if (dest) dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1042,9 +1042,15 @@ function renderShop(shop) {
   shop.querySelectorAll('.useRack').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack, ...identityPayload() }); });
 }
 function openTienda() {
-  renderPulla();
-  $('tiendaBox').classList.remove('hidden');
+  // Renier en vivo (2026-12-27): «toco en tienda y no sale nada».
+  // La tienda se abre y se ve al momento; pintar el saldo y
+  // pedir refresco va después, nunca antes de mostrarla.
+  const box = $('tiendaBox');
+  box.classList.remove('hidden');
+  box.scrollTop = 0;
+  try { renderPulla(); } catch (e) {}
   send({ type: 'pullaRefresh', ...identityPayload() });
+  const close = $('tiendaClose'); if (close) close.focus({ preventScroll: true });
 }
 function closeTienda() { $('tiendaBox').classList.add('hidden'); }
 
