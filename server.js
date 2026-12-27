@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-18';
+const BUILD = '2026-12-27-19';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -509,7 +509,7 @@ function broadcastPresence(force) {
   const connected = connectedSnapshot();
   const challenges = openChallengesSnapshot();
   const signature = JSON.stringify([
-    connected.map((x) => [x.id, x.name, x.status, x.busy]),
+    connected.map((x) => [x.id, x.name, x.status, x.busy, esSocioFundador(x.name)]),
     challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
   ]);
   if (!force && signature === lastPresenceSignature) return;
@@ -524,6 +524,8 @@ function broadcastPresence(force) {
         const otherWallet = x.pid ? wallets.get(x.pid) || null : null;
         return {
           id: x.id, name: x.name, status: x.status, busy: !!x.busy,
+          // Insignia Socio Fundador en conectados de la sala general.
+          socioFundador: esSocioFundador(x.name),
           me: x.key === entry.key,
           canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
           // Amistades: solo el id público opaco y mi estado con esa
@@ -717,6 +719,90 @@ function marcoEquipado(w) {
   if (!w || !w.frame) return null;
   return marcosEfectivos(w).includes(w.frame) ? w.frame : null;
 }
+// Socios Fundadores (Renier, 2026-12-27: «A mis tester, los puedo
+// incluir como socios», «Gracias a ellos estamos en prueba», «De
+// momento arranca con estos»: Samil, Mirna, Fati, Bea; comprobará
+// si alguien más sigue). LISTA ÚNICA fácil de ampliar: añadir un
+// nombre aquí (con sus variantes) y ya es socio en insignia,
+// regalo y aviso. Insignia «⭐ Socio Fundador» solo en la sala de
+// espera y en conectados de la sala general (como la foto, nunca
+// en la mesa ni en el ranking). Regalo UNA sola vez por cartera:
+// tapete premium Cuba Tropical desbloqueado pa' siempre (queda en
+// tapetesOwned, viaja en respaldo/código/unificar) y 500 Pullas.
+// Identidad por nombre de jugador, sin cuentas, igual que el pack
+// Fundador: con/sin tilde, mayúsculas y nombre completo si lo usan
+// (Samil Prado). Límite honesto: quien se ponga ese nombre también
+// lo vería; el código de jugador es secreto y no sirve de llave
+// sin pedírselo en cada entrada.
+const SOCIOS_FUNDADORES = [
+  { nombre: 'Samil', variantes: ['samil', 'samil prado'] },
+  { nombre: 'Mirna', variantes: ['mirna'] },
+  { nombre: 'Fati', variantes: ['fati'] },
+  { nombre: 'Bea', variantes: ['bea'] },
+];
+const SOCIO_TAPETE_REGALO = 'cuba-tropical';
+const SOCIO_PULLAS_REGALO = 500;
+function normalizarNombreSocio(name) {
+  return String(name || '').trim().toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function socioFundadorDe(name) {
+  const n = normalizarNombreSocio(name);
+  if (!n) return null;
+  const compact = n.replace(/ /g, '');
+  for (const socio of SOCIOS_FUNDADORES) {
+    for (const v of socio.variantes) {
+      const nv = normalizarNombreSocio(v);
+      if (n === nv || compact === nv.replace(/ /g, '')) return socio;
+    }
+  }
+  return null;
+}
+function esSocioFundador(wOrName) {
+  const name = typeof wOrName === 'string' ? wOrName : (wOrName && wOrName.name);
+  return !!socioFundadorDe(name);
+}
+function sanitizeSocioGift(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const at = Number(raw.at);
+  return {
+    tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO,
+    at: Number.isFinite(at) && at > 0 ? Math.floor(at) : null,
+    nombre: String(raw.nombre || '').trim().slice(0, 20) || null,
+  };
+}
+function ensureSocio(w) {
+  if (!w) return null;
+  w.socioFundadorGift = sanitizeSocioGift(w.socioFundadorGift);
+  w.socioAvisoVisto = !!w.socioAvisoVisto;
+  return w.socioFundadorGift;
+}
+// Entrega el regalo si falta (sin duplicar las 500 Pullas: la
+// marca socioFundadorGift viaja en cartera, respaldo del aparato,
+// código de jugador y unificar cuentas). El tapete se repone si
+// la marca existe pero el tapete se perdió en una copia vieja.
+function grantSocioGift(w, socio) {
+  ensureSocio(w);
+  let changed = false;
+  if (!tapetesOwned(w).includes(SOCIO_TAPETE_REGALO)) { w.tapetesOwned.push(SOCIO_TAPETE_REGALO); changed = true; }
+  if (!w.socioFundadorGift) {
+    w.socioFundadorGift = { tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO, at: pullaNow(), nombre: socio ? socio.nombre : w.name };
+    w.balance = Math.min(1000000, Math.max(0, Math.floor(Number(w.balance) || 0)) + SOCIO_PULLAS_REGALO);
+    w.lifetime = Math.max(w.balance, Math.min(10000000, Math.max(0, Math.floor(Number(w.lifetime) || 0)) + SOCIO_PULLAS_REGALO));
+    w.socioAvisoVisto = false;
+    changed = true;
+  }
+  if (changed) { w.updatedAt = pullaNow(); saveWalletsSoon(); }
+  return changed;
+}
+function ensureSocioFundador(w) {
+  if (!w) return false;
+  ensureSocio(w);
+  const socio = socioFundadorDe(w.name);
+  if (!socio) return false;
+  return grantSocioGift(w, socio);
+}
+
 const wallets = new Map();
 function pullaNow() { return Number(process.env.DOMINO_PULLA_NOW) > 0 ? Number(process.env.DOMINO_PULLA_NOW) : Date.now(); }
 function canaryDateStr(ms) {
@@ -752,7 +838,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], framesOwned: [], frame: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], framesOwned: [], frame: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -1270,6 +1356,7 @@ function emptyMergedSource(source, target) {
   source.phrasesOwned = []; source.tapetesOwned = []; source.framesOwned = []; source.frame = null;
   source.streak = 0; source.lastClaim = null;
   source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
+  source.socioFundadorGift = null; source.socioAvisoVisto = true;
   source.mergedIntoPid = target.pid; source.mergedIntoName = target.name;
   source.mergedAt = Date.now();
   ensureMerged(source);
@@ -1303,6 +1390,21 @@ function mergeWallets(target, source, newName) {
   if (!target.owned.includes(target.rack)) target.rack = target.owned.includes(source.rack) ? source.rack : 'madera';
   target.phrasesOwned = [...new Set([...frasesPremiumOwned(target), ...frasesPremiumOwned(source)])];
   target.tapetesOwned = [...new Set([...tapetesOwned(target), ...tapetesOwned(source)])];
+  // Socio Fundador al unificar: el regalo no se duplica ni se
+  // pierde. Si las dos cuentas ya lo cobraron, se resta una vez
+  // el duplicado; si solo una, la unida hereda la marca y el
+  // tapete; si ninguna y alguna era socia, se entrega una vez.
+  ensureSocio(target); ensureSocio(source);
+  const socioTarget = socioFundadorDe(target.name);
+  const socioSource = socioFundadorDe(source.name);
+  if (target.socioFundadorGift && source.socioFundadorGift) {
+    target.balance = Math.max(0, target.balance - SOCIO_PULLAS_REGALO);
+    target.lifetime = Math.max(target.balance, target.lifetime - SOCIO_PULLAS_REGALO);
+  }
+  target.socioFundadorGift = target.socioFundadorGift || source.socioFundadorGift || null;
+  target.socioAvisoVisto = !!(target.socioAvisoVisto || source.socioAvisoVisto);
+  if (target.socioFundadorGift && !target.tapetesOwned.includes(SOCIO_TAPETE_REGALO)) target.tapetesOwned.push(SOCIO_TAPETE_REGALO);
+  if (!target.socioFundadorGift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
   target.framesOwned = [...new Set([...marcosOwned(target), ...marcosOwned(source)])];
   if (!marcoEquipado(target) && marcoEquipado(source)) target.frame = source.frame;
   if (!target.avatar && source.avatar) target.avatar = source.avatar;
@@ -1432,6 +1534,8 @@ function adoptBackup(pid, name, backup) {
   w.mergedFromPids = backup.mergedFromPids;
   w.mergedCodes = backup.mergedCodes;
   w.mergedPublicIds = backup.mergedPublicIds;
+  w.socioFundadorGift = sanitizeSocioGift(backup.socioFundadorGift);
+  w.socioAvisoVisto = !!backup.socioAvisoVisto;
   ensureFriends(w);
   ensureMerged(w);
   return w;
@@ -1466,6 +1570,12 @@ function attachWallet(player, msg) {
       if (otra === w) continue;
       ensureMerged(otra);
       if (w.mergedFromPids.includes(otra.pid) && otra.mergedIntoPid !== w.pid) {
+        ensureSocio(w); ensureSocio(otra);
+        if (otra.socioFundadorGift && !w.socioFundadorGift) {
+          w.socioFundadorGift = otra.socioFundadorGift;
+          w.socioAvisoVisto = !!(w.socioAvisoVisto || otra.socioAvisoVisto);
+          if (!tapetesOwned(w).includes(SOCIO_TAPETE_REGALO)) w.tapetesOwned.push(SOCIO_TAPETE_REGALO);
+        }
         emptyMergedSource(otra, w);
         saveWalletsSoon();
       }
@@ -1496,6 +1606,9 @@ function attachWallet(player, msg) {
   // la restaurada del respaldo del aparato.
   if (!aliased && msg && msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar);
   else if (!aliased && player.avatar) w.avatar = validAvatar(player.avatar);
+  // Socio Fundador: al entrar con su nombre se le entrega su
+  // regalo una sola vez (insignia y aviso van en los payloads).
+  ensureSocioFundador(w);
   return w;
 }
 function walletOf(player) { return player && player.pid ? wallets.get(player.pid) || null : null; }
@@ -1550,13 +1663,15 @@ function pullaPayload(w) {
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     founder: esFundador(w),
+    socioFundador: esSocioFundador(w),
+    socioRegalo: ensureSocio(w) ? { tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO, avisoPendiente: !w.socioAvisoVisto } : null,
     phrases: { premium: FRASES_PREMIUM, owned: frasesPremiumEfectivas(w) },
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
     friends: friendsPayload(w),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice() },
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
   };
 }
 function sendPulla(player) {
@@ -1618,7 +1733,9 @@ function buyTapete(player, tapeteId) {
   const w = walletOf(player);
   if (!w) return;
   const tap = TAPETES_PREMIUM.find((t) => t.id === tapeteId);
-  if (!tap || tapetesOwned(w).includes(tap.id)) { sendPulla(player); return; }
+  if (!tap) { sendPulla(player); return; }
+  if (tap.id === SOCIO_TAPETE_REGALO && esSocioFundador(w)) { ensureSocioFundador(w); sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' es tu regalo de agradecimiento, ya es tuyo sin gastar Pullas. Elígelo arriba.' }); return; }
+  if (tapetesOwned(w).includes(tap.id)) { sendPulla(player); return; }
   if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: el ' + tap.name + ' ya es tuyo, sin gastar Pullas. Elígelo arriba.' }); return; }
   if (w.balance < tap.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + tap.name + ': cuesta ' + tap.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
   w.balance -= tap.price; w.tapetesOwned.push(tap.id); w.updatedAt = pullaNow();
@@ -2139,6 +2256,9 @@ function publicState(room, forPlayer) {
       // Marco de avatar equipado: se pinta solo en la sala de espera
       // y Mi Dominó; en la mesa y el ranking no sale foto ni marco.
       frame: p.bot ? null : marcoEquipado(w),
+      // Insignia Socio Fundador: solo en la sala de espera, como
+      // la foto; en la mesa ni viaja.
+      socioFundador: room.phase === 'lobby' && !p.bot && esSocioFundador(p.name),
     };
   });
   // Tapete premium del anfitrión visible para toda la sala
@@ -4849,7 +4969,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto'].includes(msg.type)) return;
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
@@ -4867,7 +4987,7 @@ wss.on('connection', (ws) => {
         ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: w ? 'Esa cuenta ya se unificó con ' + (w.mergedIntoName || 'otra cuenta') + ': entra con la cuenta unida. No se borró nada de este aparato.' : 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se borró nada de este aparato.' }));
         return;
       }
-      ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w);
+      ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w); ensureSocioFundador(w);
       ws.send(JSON.stringify({
         type: 'recoverResult', ok: true, pid: w.pid, name: w.name,
         playerCode: w.playerCode, avatar: validAvatar(w.avatar),
@@ -4971,6 +5091,16 @@ wss.on('connection', (ws) => {
       }));
       sendPulla(visita);
       broadcastPresence(true);
+      return;
+    }
+    if (msg.type === 'socioAvisoVisto') {
+      // Aviso de agradecimiento Socio Fundador visto: se marca en
+      // la cartera (y su respaldo) pa' que no salga otra vez, ni
+      // en otro aparato con su código de jugador.
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const myWallet = attachWallet(visita, msg);
+      if (myWallet) { ensureSocio(myWallet); myWallet.socioAvisoVisto = true; myWallet.updatedAt = pullaNow(); saveWalletsSoon(); }
+      sendPulla(visita);
       return;
     }
     if (['friendRequest', 'friendReply', 'friendRemove', 'friendUnblock'].includes(msg.type)) {
@@ -5374,4 +5504,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETE_REGALO, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, pullaPayload };
