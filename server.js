@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-1';
+const BUILD = '2026-12-27-6';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -169,17 +169,17 @@ function loadPhraseDecks() {
     }
   } catch (e) { /* sin archivo todavía: se empieza de cero */ }
 }
-let frasesSaveTimer = null;
+// Guardado INMEDIATO y síncrono al sacar frase (2026-12-27: con la
+// espera de 400 ms, si Render dormía/moría justo tras el cierre la
+// baraja volvía atrás y la frase se repetía). Es un archivo
+// pequeño; el coste es despreciable frente a una data.
 function savePhraseDecksSoon() {
-  clearTimeout(frasesSaveTimer);
-  frasesSaveTimer = setTimeout(() => {
-    try {
-      fs.mkdirSync(path.dirname(FRASES_FILE), { recursive: true });
-      const tmp = FRASES_FILE + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(phraseDecks));
-      fs.renameSync(tmp, FRASES_FILE);
-    } catch (e) { /* disco no disponible: la baraja sigue en memoria */ }
-  }, 400);
+  try {
+    fs.mkdirSync(path.dirname(FRASES_FILE), { recursive: true });
+    const tmp = FRASES_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(phraseDecks));
+    fs.renameSync(tmp, FRASES_FILE);
+  } catch (e) { /* disco no disponible: la baraja sigue en memoria */ }
 }
 loadPhraseDecks();
 function drawPhraseIndex(key, n) {
@@ -208,6 +208,23 @@ function drawPhraseIndex(key, n) {
 }
 function drawPhrase(key, levels) {
   return levels[drawPhraseIndex(key, levels.length)];
+}
+// Baraja ÚNICA de cierre/tranque (Renier, 2026-12-27: «se siguen
+// repitiendo las frases de cierre»). Causa reproducida: cada
+// superficie tenía su lista corta (conclusiones 10, bajito 3 con
+// Voltus, final de tranque 3) y cada data de cierre consume dos,
+// así que Voltus volvía cada 2-3 datas (en la reproducción salió
+// en las datas 3, 5 y 7). Ahora las tres superficies (anuncio de
+// cierre, broma bajito del ganador y frase final si el partido se
+// gana por tranque) sacan de UNA sola baraja de 16: las 10 de
+// tranque/cierre + las 3 bajito + las 3 finales de tranque, todas
+// dictadas por Renier, sin inventar ninguna. Ninguna frase de
+// cierre se repite hasta agotar las 16 (8 datas de cierre), y al
+// rebarajar la primera no es la última. La lista vive en el
+// cliente como FRASES_CIERRE; este tamaño debe coincidir.
+const CIERRE_PHRASE_COUNT = 16;
+function drawCierrePhraseIndex() {
+  return drawPhraseIndex('cierre', CIERRE_PHRASE_COUNT);
 }
 function resetPhraseDecks() {
   for (const k of Object.keys(phraseDecks)) delete phraseDecks[k];
@@ -3738,7 +3755,7 @@ function endHand(room, outcome) {
     // dominó, «Se trancó el dominó, saque usted sus propias
     // conclusiones» (también en el empate por cierre/tranque).
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes = [{ kind: 'conclusiones', seats: [], level: drawPhraseIndex('tranque', 10), seq: m.conclusionesCount, dur: END_SIGN_MS }];
+    scored.endJokes = [{ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS }];
     queueEndJokes(room, scored.endJokes);
     m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [], endJokes: scored.endJokes };
     room.phase = 'handEnd';
@@ -3788,7 +3805,7 @@ function endHand(room, outcome) {
     // Cierre o tranque: primero el anuncio de Renier, después las
     // demás bromas de fin de data en la misma cola.
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
-    scored.endJokes.push({ kind: 'conclusiones', seats: [], level: drawPhraseIndex('tranque', 10), seq: m.conclusionesCount, dur: END_SIGN_MS });
+    scored.endJokes.push({ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS });
   }
   if (outcome.dominoSeat !== undefined && outcome.capicua) {
     m.capicuaCount = (m.capicuaCount || 0) + 1;
@@ -3798,8 +3815,7 @@ function endHand(room, outcome) {
     // Cierre o tranque (no empate: ese sale antes): gana la mano más
     // bajita, y el ganador lo anuncia en rotación sin repetirse seguida.
     m.bajitoCount = (m.bajitoCount || 0) + 1;
-    const bajitoLevels = ['acomer', 'crucen', 'voltus'];
-    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: drawPhrase('bajito', bajitoLevels), seq: m.bajitoCount, dur: END_SIGN_MS });
+    scored.endJokes.push({ kind: 'bajito', seats: [scored.winnerSeat], level: drawCierrePhraseIndex(), seq: m.bajitoCount, dur: END_SIGN_MS });
   }
   if (scored.tranque && m.lastPlayInfo) {
     const tranqueSeat = m.lastPlayInfo.seat;
@@ -3899,8 +3915,12 @@ function finalKindFor(marks, handHistory, opts) {
 // ninguna frase se repite hasta que salgan todas, juegue quien
 // juegue y desde el aparato que sea. Los tamaños deben coincidir
 // con las listas FRASES_FINAL_* de public/client.js.
-const FINAL_PHRASE_COUNTS = { general: 16, pollona: 4, capicua: 3, tranque: 3 };
+const FINAL_PHRASE_COUNTS = { general: 16, pollona: 4, capicua: 3, tranque: CIERRE_PHRASE_COUNT };
 function pickFinalPhraseIndex(kind) {
+  // Tranque/cierre: misma baraja única de cierre que el anuncio y
+  // la broma bajito, para que ninguna frase se repita entre
+  // superficies hasta agotar las 16.
+  if (kind === 'tranque') return drawCierrePhraseIndex();
   const n = FINAL_PHRASE_COUNTS[kind] || FINAL_PHRASE_COUNTS.general;
   return drawPhraseIndex('final:' + kind, n);
 }
@@ -4460,4 +4480,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
