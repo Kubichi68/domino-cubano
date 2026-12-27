@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-8';
+const BUILD = '2026-12-27-12';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -50,6 +50,81 @@ const REACCIONES_PERDEDOR = {
   'dale-agua': '¡Dale agua que esto sigue!',
 };
 const PELITO_MAX = 15;
+// Reacciones al terminar la partida (Renier, 2026-12-27, capturas):
+// ganador/perdedor según asiento; picar/deportividad/cubano para ambos
+// al final. Rápidas de la captura: «¡Soy el duro!» (ganador) y
+// «¡Quiero revancha!» (perdedor); las demás rápidas ya estaban en
+// deportividad/cubano/perdedor y no se duplican. Desbloqueables con
+// Pullas: 6 premium a 150 (FRASES_PREMIUM abajo).
+const REACCIONES_FINAL = {
+  'fin-ganador-1': { cat: 'ganador', text: '¡Aquí hay calidad!' },
+  'fin-ganador-2': { cat: 'ganador', text: '¡A recoger los bates!' },
+  'fin-ganador-3': { cat: 'ganador', text: '¡Se hizo justicia!' },
+  'fin-ganador-4': { cat: 'ganador', text: '¡Hoy vine inspirado!' },
+  'fin-ganador-5': { cat: 'ganador', text: '¡No hay quien me pare!' },
+  'fin-ganador-6': { cat: 'ganador', text: '¡Clase magistral!' },
+  'fin-ganador-7': { cat: 'ganador', text: '¡A llorar pa\' maternidad!' },
+  'fin-ganador-8': { cat: 'ganador', text: '¡Punto y se acabó!' },
+  'fin-ganador-9': { cat: 'ganador', text: '¡Qué manera de jugar!' },
+  'fin-ganador-10': { cat: 'ganador', text: '¡La mesa tiene dueño!' },
+  'fin-ganador-11': { cat: 'ganador', text: '😎 ¡Soy el duro!' },
+  'fin-perdedor2-1': { cat: 'perdedor2', text: '¡Me dejaron sin palabras!' },
+  'fin-perdedor2-2': { cat: 'perdedor2', text: '¡Hoy no era mi día!' },
+  'fin-perdedor2-3': { cat: 'perdedor2', text: '¡Me pasaron por arriba!' },
+  'fin-perdedor2-4': { cat: 'perdedor2', text: '¡Pido la revancha!' },
+  'fin-perdedor2-5': { cat: 'perdedor2', text: '¡Esto no se queda así!' },
+  'fin-perdedor2-6': { cat: 'perdedor2', text: '¡Me cogieron dormido!' },
+  'fin-perdedor2-7': { cat: 'perdedor2', text: '¡Qué clase de abuso!' },
+  'fin-perdedor2-8': { cat: 'perdedor2', text: '¡La próxima es mía!' },
+  'fin-perdedor2-9': { cat: 'perdedor2', text: '¡Me voy a entrenar!' },
+  'fin-perdedor2-10': { cat: 'perdedor2', text: '¡Hasta el mejor pierde!' },
+  'fin-perdedor2-11': { cat: 'perdedor2', text: '🔥 ¡Quiero revancha!' },
+  'fin-picar-1': { cat: 'picar', text: '¡Mucho ruido y pocas fichas!' },
+  'fin-picar-2': { cat: 'picar', text: '¡Habla ahora!' },
+  'fin-picar-3': { cat: 'picar', text: '¡Te estaba esperando!' },
+  'fin-picar-4': { cat: 'picar', text: '¡No te emociones tanto!' },
+  'fin-picar-5': { cat: 'picar', text: '¡Baja esos humos!' },
+  'fin-picar-6': { cat: 'picar', text: '¡A ver si repites!' },
+  'fin-picar-7': { cat: 'picar', text: '¡La suerte también juega!' },
+  'fin-picar-8': { cat: 'picar', text: '¡No cantes victoria antes de tiempo!' },
+  'fin-deportividad-1': { cat: 'deportividad', text: '¡Buena partida!' },
+  'fin-deportividad-2': { cat: 'deportividad', text: '¡Bien jugado!' },
+  'fin-deportividad-3': { cat: 'deportividad', text: '¡Un placer jugar!' },
+  'fin-deportividad-4': { cat: 'deportividad', text: '¡Nos vemos en la próxima!' },
+  'fin-deportividad-5': { cat: 'deportividad', text: '¡La revancha está pendiente!' },
+  'fin-deportividad-6': { cat: 'deportividad', text: '¡Saludos a todos!' },
+  'fin-deportividad-7': { cat: 'deportividad', text: '¡Que gane el mejor!' },
+  'fin-cubano-1': { cat: 'cubano', text: '¡Asere, qué partida!' },
+  'fin-cubano-2': { cat: 'cubano', text: '¡Candela!' },
+  'fin-cubano-3': { cat: 'cubano', text: '¡Se formó el relajo!' },
+  'fin-cubano-4': { cat: 'cubano', text: '¡Qué bolá, mi gente!' },
+  'fin-cubano-5': { cat: 'cubano', text: '¡Tremenda descarga!' },
+  'fin-cubano-6': { cat: 'cubano', text: '¡Eso estuvo sabroso!' },
+  'fin-cubano-7': { cat: 'cubano', text: '¡Ñooo, qué clase de juego!' },
+  'fin-cubano-8': { cat: 'cubano', text: '¡Apretaste, campeón!' },
+};
+// Frases premium por Pullas (Renier, 2026-12-27: «Y algunas frases
+// por pullas»): 6 de las nuevas, 150 pullas cada una, compra una vez
+// y quedan en la cartera (y en el respaldo del aparato/código).
+const FRASES_PREMIUM = { 'fin-ganador-7': 150, 'fin-ganador-10': 150, 'fin-ganador-11': 150, 'fin-picar-1': 150, 'fin-cubano-3': 150, 'fin-cubano-7': 150 };
+function frasesPremiumOwned(w) {
+  if (!w) return [];
+  if (!Array.isArray(w.phrasesOwned)) w.phrasesOwned = [];
+  w.phrasesOwned = [...new Set(w.phrasesOwned.filter((id) => id in FRASES_PREMIUM))];
+  return w.phrasesOwned;
+}
+function reaccionesFinal(room, seat) {
+  if (!room || room.phase !== 'matchEnd' || !room.match || !room.match.result) return [];
+  if (seat === null || seat === undefined) return [];
+  const mySide = String(G.sideOf(seat, room.settings.mode));
+  const gane = mySide === String(room.match.result.winnerSide);
+  return Object.keys(REACCIONES_FINAL).filter((id) => {
+    const cat = REACCIONES_FINAL[id].cat;
+    if (cat === 'ganador') return gane;
+    if (cat === 'perdedor2') return !gane;
+    return true;
+  });
+}
 // Reacciones/quejas en la mesa durante la data (Renier, 2026-12-26):
 // «frases para cuando te trancan o se pegan en tu cara» y «al principio
 // cuando tu mano viene malisima». Misma lista blanca y antispam que la
@@ -78,6 +153,7 @@ function reaccionesMesa(room, seat) {
   if (room.settings.mode === 'tasajo') return [];
   const m = room.match;
   const ids = [];
+  if (room.phase === 'matchEnd') return reaccionesFinal(room, seat);
   if (room.phase === 'playing') {
     ids.push('agachao', 'embarque');
     if (room.settings.mode === 'parejas') ids.push('mata-salida');
@@ -570,6 +646,40 @@ const PULLA_RACKS = [
   { id: 'oro', name: 'Soporte de oro', price: 2000, desc: 'El del campeón: se ve desde la grada.' },
   { id: 'marmol', name: 'Mármol nacarado con laurel', price: 5000, desc: 'Como la gorda de tu logo: la joya de la mesa.' },
 ];
+// Tapetes premium por Pullas (Renier, 2026-12-27: «tapetes para
+// las mesas por pullas»): primera colección suya (100/150/200/250 P),
+// además de azul/rojo/blanco gratis. La Habana trae verde en su
+// diseño: se respeta, oscurecido para que la cadena se lea.
+const TAPETES_PREMIUM = [
+  { id: 'cuba-tropical', name: 'Cuba Tropical', price: 100, desc: 'Bandera cubana y paisaje caribeño.' },
+  { id: 'la-habana', name: 'La Habana', price: 150, desc: 'Almendrón rojo, Capitolio y palmeras.' },
+  { id: 'leyenda', name: 'Leyenda del Dominó', price: 200, desc: 'Elegante, negro y dorado con laurel.' },
+  { id: 'rincon-cubano', name: 'Rincón Cubano', price: 250, desc: 'Palmeras, guitarra, sombrero y bandera.' },
+];
+function tapetesOwned(w) {
+  if (!w) return [];
+  if (!Array.isArray(w.tapetesOwned)) w.tapetesOwned = [];
+  const valid = new Set(TAPETES_PREMIUM.map((t) => t.id));
+  w.tapetesOwned = [...new Set(w.tapetesOwned.filter((id) => valid.has(id)))];
+  return w.tapetesOwned;
+}
+// Pack Fundador (sorpresa pa' Renier, 2026-12-27: «¿Y no hay una
+// rebaja pa mí Bro» / «Sorprendeme»): su jugador «Máster» y en sala
+// general «Mrkubichi» ven tapetes y frases premium desbloqueados
+// gratis, con sello «👑 Fundador · precio de socio», sin gastar
+// Pullas. Riesgo honesto: sin cuentas, quien se ponga ese nombre
+// también lo vería; el código de jugador es secreto y no se puede
+// usar como llave sin pedírselo en cada entrada, así que la llave
+// es el nombre. Lo desbloqueado NO se guarda como comprado en la
+// cartera/respaldo: si cambia de nombre, vuelve el candado.
+const FUNDADOR_NOMBRES = ['master', 'mrkubichi'];
+function esFundador(w) {
+  if (!w || !w.name) return false;
+  const n = String(w.name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return FUNDADOR_NOMBRES.includes(n);
+}
+function frasesPremiumEfectivas(w) { return esFundador(w) ? Object.keys(FRASES_PREMIUM) : frasesPremiumOwned(w).slice(); }
+function tapetesEfectivos(w) { return esFundador(w) ? TAPETES_PREMIUM.map((t) => t.id) : tapetesOwned(w).slice(); }
 const wallets = new Map();
 function pullaNow() { return Number(process.env.DOMINO_PULLA_NOW) > 0 ? Number(process.env.DOMINO_PULLA_NOW) : Date.now(); }
 function canaryDateStr(ms) {
@@ -605,7 +715,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -757,6 +867,8 @@ function adoptBackup(pid, name, backup) {
   const valid = new Set(PULLA_RACKS.map((r) => r.id));
   w.owned = [...new Set(['madera', ...(Array.isArray(backup.owned) ? backup.owned.filter((x) => valid.has(x)) : [])])];
   w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
+  w.phrasesOwned = Array.isArray(backup.phrasesOwned) ? backup.phrasesOwned.filter((id) => id in FRASES_PREMIUM) : [];
+  w.tapetesOwned = Array.isArray(backup.tapetesOwned) ? backup.tapetesOwned.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
   w.wins = num(backup.wins, 1000000);
   w.stats = sanitizeStats(backup.stats);
   w.versus = sanitizeVersus(backup.versus);
@@ -850,9 +962,12 @@ function pullaPayload(w) {
     todayReward: cal.todayReward, calendar: PULLA_CALENDAR,
     rank: rankOf(w.lifetime),
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
+    founder: esFundador(w),
+    phrases: { premium: FRASES_PREMIUM, owned: frasesPremiumEfectivas(w) },
+    tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
   };
 }
 function sendPulla(player) {
@@ -898,6 +1013,28 @@ function buyRack(player, rackId) {
   saveWalletsSoon();
   sendPulla(player);
   send(player, { type: 'chatNotice', text: '¡' + rack.name + ' tuyo! Ya luce bajo tus fichas.' });
+}
+function buyPhrase(player, phraseId) {
+  const w = walletOf(player);
+  if (!w) return;
+  const price = FRASES_PREMIUM[phraseId];
+  if (!price || frasesPremiumOwned(w).includes(phraseId)) { sendPulla(player); return; }
+  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: esa frase ya es tuya, sin gastar Pullas.' }); return; }
+  if (w.balance < price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para esa frase: cuesta ' + price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  w.balance -= price; w.phrasesOwned.push(phraseId); w.updatedAt = pullaNow();
+  saveWalletsSoon(); sendPulla(player);
+  send(player, { type: 'chatNotice', text: 'Frase desbloqueada: ' + REACCIONES_FINAL[phraseId].text });
+}
+function buyTapete(player, tapeteId) {
+  const w = walletOf(player);
+  if (!w) return;
+  const tap = TAPETES_PREMIUM.find((t) => t.id === tapeteId);
+  if (!tap || tapetesOwned(w).includes(tap.id)) { sendPulla(player); return; }
+  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: el ' + tap.name + ' ya es tuyo, sin gastar Pullas. Elígelo arriba.' }); return; }
+  if (w.balance < tap.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + tap.name + ': cuesta ' + tap.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  w.balance -= tap.price; w.tapetesOwned.push(tap.id); w.updatedAt = pullaNow();
+  saveWalletsSoon(); sendPulla(player);
+  send(player, { type: 'chatNotice', text: '¡' + tap.name + ' tuyo! Elígelo arriba, junto a Azul/Rojo/Blanco.' });
 }
 function selectRack(player, rackId) {
   const w = walletOf(player);
@@ -1390,8 +1527,17 @@ function publicState(room, forPlayer) {
       avatar: p.bot ? null : (p.avatar || null),
     };
   });
+  // Tapete premium del anfitrión visible para toda la sala
+  // (Renier, 2026-12-27: «que los demás puedan verlas en uso, para
+  // que se antojen»): manda el del creador de la sala si lo tiene
+  // desbloqueado y equipado; si no, cada quien ve el suyo.
+  const hostP = room.players.get(room.hostId);
+  const hostW = hostP ? walletOf(hostP) : null;
+  const hostTapete = hostP && hostP.tapete && tapetesEfectivos(hostW).includes(hostP.tapete)
+    ? { id: hostP.tapete, name: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).name || hostP.tapete, price: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).price || 0, hostName: hostP.name }
+    : null;
   const state = {
-    type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null,
+    type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null, hostTapete,
     players, wins: room.wins, serie: serieInfo(room), you: forPlayer ? forPlayer.id : null,
   };
   if (m) {
@@ -4331,14 +4477,17 @@ wss.on('connection', (ws) => {
         const reaccion = String(msg.reaccion || '');
         const esPerdedor = Object.prototype.hasOwnProperty.call(REACCIONES_PERDEDOR, reaccion);
         const esMesa = Object.prototype.hasOwnProperty.call(REACCIONES_MESA, reaccion);
-        if (!esPerdedor && !esMesa) break;
+        const esFinal = Object.prototype.hasOwnProperty.call(REACCIONES_FINAL, reaccion);
+        if (!esPerdedor && !esMesa && !esFinal) break;
         if (esPerdedor && !reaccionesPerdedor(room, me.seat).includes(reaccion)) break;
         if (esMesa && !reaccionesMesa(room, me.seat).includes(reaccion)) break;
+        if (esFinal && !reaccionesFinal(room, me.seat).includes(reaccion)) break;
+        if (esFinal && reaccion in FRASES_PREMIUM && !frasesPremiumEfectivas(walletOf(me)).includes(reaccion)) { send(me, { type: 'chatNotice', text: 'Esa frase es premium: desbloquéala con ' + FRASES_PREMIUM[reaccion] + ' pullas en Tu Pulla.' }); break; }
         if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
         const now = Date.now();
         if (me.lastReaccionAt && now - me.lastReaccionAt < 3000) break; // antispam: 1 cada 3 s
         me.lastReaccionAt = now;
-        const reaccionMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: esPerdedor ? REACCIONES_PERDEDOR[reaccion] : REACCIONES_MESA[reaccion], reaccion, seat: me.seat, at: now };
+        const reaccionMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: esFinal ? REACCIONES_FINAL[reaccion].text : esPerdedor ? REACCIONES_PERDEDOR[reaccion] : REACCIONES_MESA[reaccion], reaccion, seat: me.seat, at: now };
         for (const p of room.players.values()) {
           if (p.bot) continue;
           if (p.blocked && p.blocked.has(me.id)) continue;
@@ -4384,6 +4533,13 @@ wss.on('connection', (ws) => {
       }
       case 'claimDaily': claimDaily(me); break;
       case 'buyRack': buyRack(me, String(msg.rack || '')); pushState(room); break;
+      case 'buyPhrase': buyPhrase(me, String(msg.phrase || '')); pushState(room); break;
+      case 'buyTapete': buyTapete(me, String(msg.tapete || '')); pushState(room); break;
+      case 'setTapete': {
+        const tp = String(msg.tapete || '');
+        me.tapete = tapetesEfectivos(walletOf(me)).includes(tp) ? tp : null;
+        pushState(room); break;
+      }
       case 'selectRack': selectRack(me, String(msg.rack || '')); pushState(room); break;
       case 'pullaRefresh': sendPulla(me); break;
       case 'abandon': {
@@ -4480,4 +4636,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, esFundador, frasesPremiumEfectivas, tapetesEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
