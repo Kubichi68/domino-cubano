@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-20';
+const BUILD = '2026-12-27-21';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -732,8 +732,8 @@ function marcoEquipado(w) {
 }
 // Socios Fundadores (Renier, 2026-12-27: «A mis tester, los puedo
 // incluir como socios», «Gracias a ellos estamos en prueba», «De
-// momento arranca con estos»: Samil, Mirna, Fati, Bea; comprobará
-// si alguien más sigue). LISTA ÚNICA fácil de ampliar: añadir un
+// momento arranca con estos»: Samil, Mirna, Fati, Bea; después
+// añadió «otro nombre : canaro») . LISTA ÚNICA fácil de ampliar: añadir un
 // nombre aquí (con sus variantes) y ya es socio en insignia,
 // regalo y aviso. Insignia «⭐ Socio Fundador» solo en la sala de
 // espera y en conectados de la sala general (como la foto, nunca
@@ -759,6 +759,7 @@ const SOCIOS_FUNDADORES = [
   { nombre: 'Mirna', variantes: ['mirna'] },
   { nombre: 'Fati', variantes: ['fati'] },
   { nombre: 'Bea', variantes: ['bea'] },
+  { nombre: 'Canaro', variantes: ['canaro'] },
 ];
 const SOCIO_TAPETES_REGALO = TAPETES_PREMIUM.map((t) => t.id);
 // Tapete que el BUILD -19 entregaba sin elección: provisional
