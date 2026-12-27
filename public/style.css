@@ -1149,3 +1149,18 @@ body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40
   .tapetes button{font-size:13px;padding:6px 5px}
   .tapetes button::before{width:12px;height:12px}
 }
+
+/* Marcos de avatar por Pullas (Renier, 2026-12-27): anillo y
+   distintivo sobre la foto de la sala y Mi Dominó. */
+.avatar.marco{position:relative;overflow:hidden}
+.marcoBadge{position:absolute;right:0;bottom:0;font-size:11px;line-height:1;background:rgba(0,17,61,.65);border-radius:999px;padding:1px 2px}
+.seat .marcoBadge{font-size:13px}
+.avatar.marco-dorado{border:3px solid #f2c230;box-shadow:0 0 0 2px #8a5f00,0 0 10px rgba(242,194,48,.85)}
+.avatar.marco-laurel{border:3px solid #2e8b3a;box-shadow:0 0 0 2px #d9a514,0 0 8px rgba(46,139,58,.7)}
+.avatar.marco-bandera{border:3px solid #cf142b;box-shadow:0 0 0 2px #fff,0 0 0 5px #002a8f}
+.avatar.marco-fuego{border:3px solid #ff7a00;box-shadow:0 0 0 2px #cf142b,0 0 12px rgba(255,122,0,.95);animation:marcoFuego 1.1s ease-in-out infinite alternate}
+.avatar.marco-corona{border:3px solid #ffd75e;box-shadow:0 0 0 2px #7a4d00,0 0 0 4px #fff3b0,0 0 14px rgba(255,215,94,.95)}
+@keyframes marcoFuego{from{box-shadow:0 0 0 2px #cf142b,0 0 7px rgba(255,122,0,.7)}to{box-shadow:0 0 0 2px #ff7a00,0 0 16px rgba(255,60,0,1)}}
+@media (prefers-reduced-motion:reduce){.avatar.marco-fuego{animation:none}}
+.marcoPreview{display:flex;align-items:center;justify-content:center;height:64px;margin-bottom:8px}
+.marcoPreview .avatar{width:56px;height:56px;font-size:26px}

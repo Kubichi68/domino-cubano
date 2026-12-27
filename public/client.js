@@ -68,14 +68,22 @@ try {
 } catch (e) { /* sin foto */ }
 // Círculo de perfil: su foto si la tiene; si no, su inicial sobre los
 // colores de la bandera. Las máquinas van siempre con su inicial.
+// Marcos de avatar por Pullas (Renier, 2026-12-27): se equipan en
+// la Tienda y se ven en la sala de espera y Mi Dominó, nunca en la
+// mesa ni en el ranking.
+const MARCO_BADGES = { dorado: '✨', laurel: '🌿', bandera: '🇨🇺', fuego: '🔥', corona: '👑' };
+function myMarco() { return (typeof pulla !== 'undefined' && pulla && pulla.marcos && pulla.marcos.selected) || null; }
 function avatarHTML(p) {
   const nombre = (p && p.name) || 'Jugador';
   const foto = p && !p.bot && typeof p.avatar === 'string' &&
     /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p.avatar) && p.avatar.length <= 60000
     ? p.avatar : null;
-  if (foto) return '<span class="avatar"><img src="' + foto + '" alt=""></span>';
+  const marco = p && !p.bot && MARCO_BADGES[p.frame] ? p.frame : null;
+  const cls = marco ? ' marco marco-' + marco : '';
+  const badge = marco ? '<span class="marcoBadge" aria-hidden="true">' + MARCO_BADGES[marco] + '</span>' : '';
+  if (foto) return '<span class="avatar' + cls + '"><img src="' + foto + '" alt="">' + badge + '</span>';
   const inicial = (nombre.trim().charAt(0) || 'J').toUpperCase();
-  return '<span class="avatar avatarInicial" aria-hidden="true">' + escapeHtml(inicial) + '</span>';
+  return '<span class="avatar avatarInicial' + cls + '" aria-hidden="true">' + escapeHtml(inicial) + badge + '</span>';
 }
 let pulla = null; // cartera que manda el servidor
 let pullaAutoShown = false;
@@ -133,7 +141,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-14';
+const CLIENT_BUILD = '2026-12-27-15';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -331,7 +339,7 @@ $('joinBtn').onclick = () => { const n = myName(); if (n) withNormas(() => { con
 // puesta ofrece cambiarla o quitarla.
 function renderAvatarBtn() {
   const btn = $('avatarBtn'); if (!btn) return;
-  btn.innerHTML = avatarHTML({ name: $('name').value || localStorage.getItem('dominoName') || 'Jugador', avatar: myAvatar, bot: false });
+  btn.innerHTML = avatarHTML({ name: $('name').value || localStorage.getItem('dominoName') || 'Jugador', avatar: myAvatar, bot: false, frame: myMarco() });
   btn.classList.toggle('conFoto', !!myAvatar);
   if (typeof renderMiDomino === 'function') renderMiDomino();
 }
@@ -811,7 +819,7 @@ function renderMiDomino() {
   const st = (pulla && pulla.stats) || {};
   const won = st.won || 0; const lost = st.lost || 0; const played = won + lost;
   const nombre = ($('name').value || localStorage.getItem('dominoName') || 'Jugador').trim() || 'Jugador';
-  $('miDominoAvatar').innerHTML = avatarHTML({ name: nombre, avatar: myAvatar, bot: false });
+  $('miDominoAvatar').innerHTML = avatarHTML({ name: nombre, avatar: myAvatar, bot: false, frame: myMarco() });
   $('miDominoName').textContent = nombre;
   $('miPlayed').textContent = played;
   $('miWon').textContent = won;
@@ -1007,6 +1015,27 @@ function renderShop(shop) {
         : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price));
     tapGrid.appendChild(d);
   });
+  // Marcos de avatar por Pullas: compra una vez, se equipa uno y
+  // los demás lo ven en tu foto de la sala de espera.
+  const marcoGrid = section('🖼️ Marcos de avatar', 'Tu marco se ve en tu foto de la sala y en Mi Dominó, pa\' que tu gente se antoje.');
+  const marcosOwned = (pulla.marcos && pulla.marcos.owned) || [];
+  const marcoSel = (pulla.marcos && pulla.marcos.selected) || null;
+  const miNombre = ($('name').value || localStorage.getItem('dominoName') || 'Jugador').trim() || 'Jugador';
+  ((pulla.marcos && pulla.marcos.catalog) || []).forEach((mk) => {
+    const d = document.createElement('div');
+    d.className = 'rackCard marcoCard' + (marcoSel === mk.id ? ' using' : '');
+    const has = marcosOwned.includes(mk.id);
+    d.innerHTML = '<div class="marcoPreview">' + avatarHTML({ name: miNombre, avatar: myAvatar, bot: false, frame: mk.id }) + '</div>' +
+      '<b>' + escapeHtml(mk.name) + '</b><p>' + escapeHtml(mk.desc) + '</p>' +
+      (has
+        ? (marcoSel === mk.id
+          ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio · ' : '') + 'Puesto en tu foto ✓</span><button class="rackBtn useMarco" data-marco="ninguno">Quitar marco</button>'
+          : '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Comprado ✓') + '</span><button class="rackBtn useMarco" data-marco="' + mk.id + '">Ponerme este marco</button>')
+        : (mk.founderOnly
+          ? '<span class="rackState">🔒 Solo pa\' el Fundador</span>'
+          : priceBtn('buyMarco', 'data-marco', mk.id, mk.price)));
+    marcoGrid.appendChild(d);
+  });
   // Frases premium por Pullas: compra una vez.
   const fraseGrid = section('💬 Frases premium', 'Pa\' picar al rival al terminar el partido. Se compran una vez y quedan tuyas.');
   const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
@@ -1036,6 +1065,8 @@ function renderShop(shop) {
     rackGrid.appendChild(d);
   });
   shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete, ...identityPayload() }); });
+  shop.querySelectorAll('.buyMarco').forEach((b) => { b.onclick = () => send({ type: 'buyMarco', marco: b.dataset.marco, ...identityPayload() }); });
+  shop.querySelectorAll('.useMarco').forEach((b) => { b.onclick = () => send({ type: 'selectMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
   shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase, ...identityPayload() }); });
   shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack, ...identityPayload() }); });
@@ -1090,6 +1121,7 @@ function renderPulla() {
     cal.appendChild(d);
   });
   refreshTapeteLocks();
+  renderAvatarBtn();
   renderShop($('pullaShop'));
   renderShop($('tiendaShop'));
   const ts = $('tiendaSaldo'); if (ts) ts.textContent = pulla.balance;
