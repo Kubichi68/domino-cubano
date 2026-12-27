@@ -885,7 +885,10 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 .reaccionMesaPanel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
 .reaccionMesaPanel.hidden{display:none}
 .reaccionMesaSeccion{grid-column:1/-1;font-weight:900;color:#7b241c;text-align:left;margin-top:2px}
-#reaccionMesaBtn{background:linear-gradient(180deg,#b03a2e,#7b241c);color:#fff;border-color:#ffe9a8;font-weight:900}
+#reaccionMesaBtn,#reaccionChatBtn{background:linear-gradient(180deg,#b03a2e,#7b241c);color:#fff;border-color:#ffe9a8;font-weight:900}
+#reaccionChatBtn{flex:0 0 auto;padding:6px 14px}
+#chatBox h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#reaccionChatBtn.hidden{display:none}
 
 /* Celebraciones que caben enteras (Renier, 2026-12-27: jugando con
    amigos se oyó el cacareo pero no salió la celebración de la
@@ -949,19 +952,20 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 }
 
 /* Decoración de la mesa (Renier, 2026-12-27): vasitos de chupito
-   en los bordes del tapete y botella de ron en una esquina, SVG
-   propio sin marcas. Detrás de la cadena (z-index 0 frente a
+   en los bordes del tapete y botella de ron realista en una
+   esquina, recortados de la referencia de Renier, sin marcas
+   de terceros y etiqueta DOMINÓ CUBANO con nuestra gorda. Detrás de la cadena (z-index 0 frente a
    cadena/letrero/botones) y sin capturar toques. */
 .mesaDecor{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit}
-.mesaDecor svg{position:absolute;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
-.decorBotella{left:7px;top:6px;width:40px;height:87px;opacity:.96;transition:left 1.4s ease-in-out,top 1.4s ease-in-out}
+.mesaDecor img{position:absolute;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.decorBotella{left:6px;top:5px;width:48px;height:131px;opacity:.96;transition:left 1.4s ease-in-out,top 1.4s ease-in-out}
 /* La botella cambia de esquina durante el partido (Renier): se
    desliza detrás de la cadena y aparca junto a los chupitos. */
-.decorBotella.esquina1{left:calc(100% - 47px);top:40px}
-.decorBotella.esquina2{left:calc(100% - 47px);top:calc(100% - 137px)}
-.decorBotella.esquina3{left:7px;top:calc(100% - 137px)}
+.decorBotella.esquina1{left:calc(100% - 54px);top:38px}
+.decorBotella.esquina2{left:calc(100% - 54px);top:calc(100% - 136px)}
+.decorBotella.esquina3{left:6px;top:calc(100% - 136px)}
 @media (prefers-reduced-motion:reduce){.decorBotella{transition:none}}
-.decorChupito{width:30px;height:33px;opacity:.96}
+.decorChupito{width:30px;height:39px;opacity:.96}
 .dc1{right:10px;top:7px}
 .dc2{right:9px;bottom:7px}
 .dc3{left:11px;bottom:7px}
@@ -969,11 +973,11 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 #chain{z-index:2}
 #pickGrid,#salidaGrid{position:relative;z-index:2}
 @media (orientation:landscape) and (max-height:520px){
-  .decorBotella{left:5px;top:4px;width:30px;height:65px}
-  .decorBotella.esquina1{left:calc(100% - 35px);top:28px}
-  .decorBotella.esquina2{left:calc(100% - 35px);top:calc(100% - 102px)}
-  .decorBotella.esquina3{left:5px;top:calc(100% - 102px)}
-  .decorChupito{width:22px;height:24px}
+  .decorBotella{left:5px;top:3px;width:38px;height:104px}
+  .decorBotella.esquina1{left:calc(100% - 43px);top:24px}
+  .decorBotella.esquina2{left:calc(100% - 43px);top:calc(100% - 107px)}
+  .decorBotella.esquina3{left:5px;top:calc(100% - 107px)}
+  .decorChupito{width:26px;height:34px}
   .dc1{right:7px;top:5px}.dc2{right:6px;bottom:5px}
   .dc3{left:8px;bottom:5px}.dc4{right:37px;top:5px}
 }
@@ -984,7 +988,7 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
    volviendo a su sitio (la animación termina sin desplazamiento,
    sin fill, así nada queda movido ni desordenado). No tapa el
    texto: la decoración sigue detrás. */
-#board.tranqueGolpe .mesaDecor svg{animation:tranqueTemblor 1.6s ease-in-out 1}
+#board.tranqueGolpe .mesaDecor img{animation:tranqueTemblor 1.6s ease-in-out 1}
 #board.tranqueGolpe .decorBotella{animation-name:tranqueTemblorBotella;transform-origin:50% 100%}
 #board.tranqueGolpe .dc4{animation-name:tranqueTemblorDc4}
 /* La oscilación nace de la última ficha del tranque (Renier,
@@ -1055,5 +1059,30 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
   100%{transform:translate(var(--descX,0px),var(--descY,0px)) rotate(var(--descGiro,0deg))}
 }
 @media (prefers-reduced-motion:reduce){
-  #board.tranqueGolpe .mesaDecor svg,#board.tranqueGolpe #chain .tile.ondaTranque{animation:none}
+  #board.tranqueGolpe .mesaDecor img,#board.tranqueGolpe #chain .tile.ondaTranque{animation:none}
 }
+
+.reaccionPick.bloqueada{opacity:.75;border-style:dashed}
+
+/* Tapetes premium por Pullas: primera colección de Renier
+   (2026-12-27), assets recortados de su imagen, velo oscuro suave
+   para que la cadena blanca se lea. La Habana trae verde en su
+   diseño: respetado y oscurecido. */
+body[data-tapete="cuba-tropical"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="cuba-tropical"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-cuba-tropical.jpg') center/cover}
+.tapetePreview-cuba-tropical{background:url('assets/tapete-cuba-tropical.jpg') center/cover}
+body[data-tapete="la-habana"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="la-habana"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-la-habana.jpg') center/cover}
+.tapetePreview-la-habana{background:url('assets/tapete-la-habana.jpg') center/cover}
+body[data-tapete="leyenda"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="leyenda"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-leyenda.jpg') center/cover}
+.tapetePreview-leyenda{background:url('assets/tapete-leyenda.jpg') center/cover}
+body[data-tapete="rincon-cubano"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-rincon-cubano.jpg') center/cover}
+.tapetePreview-rincon-cubano{background:url('assets/tapete-rincon-cubano.jpg') center/cover}
+.tapeteBtn.bloqueado{opacity:.85}
+
+.tapeteAviso{font-size:12px;font-weight:700;color:#ffd54d;background:rgba(0,0,0,.35);border:1px solid #d9a514;border-radius:999px;padding:3px 10px}
+
+/* Pack Fundador (sorpresa pa' Renier, 2026-12-27) */
+.fundadorAviso{background:linear-gradient(135deg,#3a2a00,#6d5200);border:2px solid #ffd54d;color:#fff3c4;border-radius:14px;padding:12px 14px;font-size:16px;line-height:1.35;box-shadow:0 0 18px rgba(255,193,7,.45)}

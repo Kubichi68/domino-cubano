@@ -2,14 +2,44 @@
 const $ = (id) => document.getElementById(id);
 
 // Tapete de la bandera cubana: azul por defecto, se recuerda la elección.
-function applyTapete(name) {
-  const t = ['azul', 'rojo', 'blanco'].includes(name) ? name : 'azul';
+const TAPETES_PREMIUM = { 'cuba-tropical': 100, 'la-habana': 150, leyenda: 200, 'rincon-cubano': 250 };
+const TAPETE_NOMBRES = { 'cuba-tropical': 'Cuba Tropical', 'la-habana': 'La Habana', leyenda: 'Leyenda', 'rincon-cubano': 'Rincón Cubano' };
+function tapeteOwned(id) {
+  return !(id in TAPETES_PREMIUM) || ((typeof pulla !== 'undefined' && pulla && pulla.tapetes && pulla.tapetes.owned) || []).includes(id);
+}
+function refreshTapeteLocks() {
+  document.querySelectorAll('.tapeteBtn.premium').forEach((b) => {
+    const id = b.dataset.tapete; const has = tapeteOwned(id);
+    const fundador = typeof pulla !== 'undefined' && pulla && pulla.founder;
+    b.textContent = (has ? (fundador ? '👑 ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id]);
+    b.classList.toggle('bloqueado', !has);
+  });
+  if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
+}
+let myTapete = 'azul'; let roomTapete = null;
+function paintTapete() {
+  const t = roomTapete || myTapete;
   document.body.dataset.tapete = t;
+  document.querySelectorAll('.tapeteBtn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tapete === myTapete)));
+  const aviso = document.getElementById('tapeteAviso');
+  if (aviso) {
+    if (roomTapete && roomTapete !== myTapete) { aviso.textContent = 'Tapete ' + (TAPETE_NOMBRES[roomTapete] || roomTapete) + ' del anfitrión · en Tu Pulla'; aviso.classList.remove('hidden'); }
+    else aviso.classList.add('hidden');
+  }
+}
+function applyTapete(name) {
+  const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano'].includes(name) ? name : 'azul';
+  myTapete = t;
   localStorage.setItem('dominoTapete', t);
-  document.querySelectorAll('.tapeteBtn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tapete === t)));
+  paintTapete();
+  try { send({ type: 'setTapete', tapete: t }); } catch (e) { /* aún sin conexión: se manda al entrar */ }
 }
 applyTapete(localStorage.getItem('dominoTapete') || 'azul');
-document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
+document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => {
+  const id = b.dataset.tapete;
+  if (!tapeteOwned(id)) { send({ type: 'buyTapete', tapete: id }); return; }
+  applyTapete(id);
+}; });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
 localStorage.setItem('dominoToken', token);
 // La Pulla (Renier, 2026-12-21): moneda de la casa sin valor
@@ -103,7 +133,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-8';
+const CLIENT_BUILD = '2026-12-27-12';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -201,9 +231,12 @@ function connect() {
     }
     // Latido del servidor: responder y dar la conexión por viva.
     if (msg.type === 'ping') { send({ type: 'pong' }); return; }
-    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } }
+    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } send({ type: 'setTapete', tapete: myTapete }); }
     if (msg.type === 'state') {
-      state = msg; render(); updateMusic(); flushPullaTiempo();
+      state = msg;
+      roomTapete = msg.hostTapete && msg.hostTapete.id !== myTapete ? msg.hostTapete.id : (msg.hostTapete ? msg.hostTapete.id : null);
+      paintTapete();
+      render(); updateMusic(); flushPullaTiempo();
     }
     if (msg.type === 'error') {
       const intento = intentoJoin; intentoJoin = null;
@@ -752,6 +785,7 @@ function renderPulla() {
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
+  const faviso = $('fundadorAviso'); if (faviso) faviso.classList.toggle('hidden', !pulla.founder);
   chip.classList.toggle('canClaim', !!pulla.canClaim);
   $('pullaDot').classList.toggle('hidden', !pulla.canClaim);
   // Panel
@@ -777,6 +811,7 @@ function renderPulla() {
     d.innerHTML = '<span class="calNum">' + day + '</span><span class="calReward">' + (day <= pulla.claimedInCycle ? '✓ ' : '') + reward + '</span>' + (day === 30 ? '<span class="calTag">el gordo</span>' : (day % 7 === 0 ? '<span class="calTag">semana</span>' : ''));
     cal.appendChild(d);
   });
+  refreshTapeteLocks();
   // Tienda de soportes
   const shop = $('pullaShop'); shop.innerHTML = '';
   const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
@@ -794,6 +829,33 @@ function renderPulla() {
   });
   shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack }); });
   shop.querySelectorAll('.rackBtn:not(.buy)').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack }); });
+  // Frases premium por Pullas (Renier, 2026-12-27): compra una vez.
+  const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
+  Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
+    const txt = (REACCIONES_FINAL.flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
+    const d = document.createElement('div');
+    d.className = 'rackCard fraseCard';
+    const has = frasesOwned.includes(id);
+    d.innerHTML = '<b>' + escapeHtml(txt) + '</b><p>Frase premium de fin de partida.</p>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Desbloqueada ✓') + '</span>'
+        : '<button class="rackBtn buyFrase" data-phrase="' + id + '"' + (pulla.balance < price ? ' disabled' : '') + '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' pullas</button>');
+    shop.appendChild(d);
+  });
+  shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase }); });
+  // Tapetes premium por Pullas (Renier, 2026-12-27).
+  const tapOwned = (pulla.tapetes && pulla.tapetes.owned) || [];
+  ((pulla.tapetes && pulla.tapetes.catalog) || []).forEach((tp) => {
+    const d = document.createElement('div');
+    d.className = 'rackCard tapeteCard';
+    const has = tapOwned.includes(tp.id);
+    d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
+      '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + (pulla.founder && has ? ' 👑 Fundador · precio de socio.' : '') + '</p>' +
+      (has ? '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
+        : '<button class="rackBtn buyTapete" data-tapete="' + tp.id + '"' + (pulla.balance < tp.price ? ' disabled' : '') + '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + tp.price + ' pullas</button>');
+    shop.appendChild(d);
+  });
+  shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete }); });
+  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
   // Tabla de la casa
   const tbl = $('pullaTable'); tbl.innerHTML = '';
   (pulla.table || []).forEach((row, i) => {
@@ -1526,15 +1588,94 @@ function reaccionesDisponibles(marks) {
     return true;
   });
 }
+// Reacciones al terminar la partida (Renier, 2026-12-27): secciones
+// según asiento; el servidor valida con su lista blanca.
+const FRASES_PREMIUM = { 'fin-ganador-7': 150, 'fin-ganador-10': 150, 'fin-ganador-11': 150, 'fin-picar-1': 150, 'fin-cubano-3': 150, 'fin-cubano-7': 150 };
+function fraseBloqueada(id) {
+  return id in FRASES_PREMIUM && !((typeof pulla !== 'undefined' && pulla && pulla.phrases && pulla.phrases.owned) || []).includes(id);
+}
+function reaccionPickHtml(id, txt, attr) {
+  const lock = fraseBloqueada(id);
+  const corona = !lock && id in FRASES_PREMIUM && typeof pulla !== 'undefined' && pulla && pulla.founder;
+  return '<button type="button" class="reaccionPick' + (lock ? ' bloqueada' : '') + '" ' + attr + '="' + id + '"' + (lock ? ' data-premium="' + FRASES_PREMIUM[id] + '"' : '') + '>' + (lock ? '🔒 ' : corona ? '👑 ' : '') + txt + (lock ? ' · ' + FRASES_PREMIUM[id] + ' pullas' : '') + '</button>';
+}
+const REACCIONES_FINAL = [
+  ['ganador', '🏆 Para el ganador', [
+    ['fin-ganador-1', '¡Aquí hay calidad!'],
+    ['fin-ganador-2', '¡A recoger los bates!'],
+    ['fin-ganador-3', '¡Se hizo justicia!'],
+    ['fin-ganador-4', '¡Hoy vine inspirado!'],
+    ['fin-ganador-5', '¡No hay quien me pare!'],
+    ['fin-ganador-6', '¡Clase magistral!'],
+    ['fin-ganador-7', '¡A llorar pa\' maternidad!'],
+    ['fin-ganador-8', '¡Punto y se acabó!'],
+    ['fin-ganador-9', '¡Qué manera de jugar!'],
+    ['fin-ganador-10', '¡La mesa tiene dueño!'],
+    ['fin-ganador-11', '😎 ¡Soy el duro!'],
+  ]],
+  ['perdedor2', '😂 Para el perdedor', [
+    ['fin-perdedor2-1', '¡Me dejaron sin palabras!'],
+    ['fin-perdedor2-2', '¡Hoy no era mi día!'],
+    ['fin-perdedor2-3', '¡Me pasaron por arriba!'],
+    ['fin-perdedor2-4', '¡Pido la revancha!'],
+    ['fin-perdedor2-5', '¡Esto no se queda así!'],
+    ['fin-perdedor2-6', '¡Me cogieron dormido!'],
+    ['fin-perdedor2-7', '¡Qué clase de abuso!'],
+    ['fin-perdedor2-8', '¡La próxima es mía!'],
+    ['fin-perdedor2-9', '¡Me voy a entrenar!'],
+    ['fin-perdedor2-10', '¡Hasta el mejor pierde!'],
+    ['fin-perdedor2-11', '🔥 ¡Quiero revancha!'],
+  ]],
+  ['picar', '🔥 Para picar al rival', [
+    ['fin-picar-1', '¡Mucho ruido y pocas fichas!'],
+    ['fin-picar-2', '¡Habla ahora!'],
+    ['fin-picar-3', '¡Te estaba esperando!'],
+    ['fin-picar-4', '¡No te emociones tanto!'],
+    ['fin-picar-5', '¡Baja esos humos!'],
+    ['fin-picar-6', '¡A ver si repites!'],
+    ['fin-picar-7', '¡La suerte también juega!'],
+    ['fin-picar-8', '¡No cantes victoria antes de tiempo!'],
+  ]],
+  ['deportividad', '🤝 Deportividad', [
+    ['fin-deportividad-1', '¡Buena partida!'],
+    ['fin-deportividad-2', '¡Bien jugado!'],
+    ['fin-deportividad-3', '¡Un placer jugar!'],
+    ['fin-deportividad-4', '¡Nos vemos en la próxima!'],
+    ['fin-deportividad-5', '¡La revancha está pendiente!'],
+    ['fin-deportividad-6', '¡Saludos a todos!'],
+    ['fin-deportividad-7', '¡Que gane el mejor!'],
+  ]],
+  ['cubano', '🇨🇺 Con sabor cubano', [
+    ['fin-cubano-1', '¡Asere, qué partida!'],
+    ['fin-cubano-2', '¡Candela!'],
+    ['fin-cubano-3', '¡Se formó el relajo!'],
+    ['fin-cubano-4', '¡Qué bolá, mi gente!'],
+    ['fin-cubano-5', '¡Tremenda descarga!'],
+    ['fin-cubano-6', '¡Eso estuvo sabroso!'],
+    ['fin-cubano-7', '¡Ñooo, qué clase de juego!'],
+    ['fin-cubano-8', '¡Apretaste, campeón!'],
+  ]],
+];
 let reaccionesOpen = false;
 function reaccionesHtml(marks) {
-  const lista = reaccionesDisponibles(marks);
-  if (!lista.length) return '';
+  if (!marks || marks.tasajo || !state) return '';
+  const mySide = mySideOf(); if (mySide === null) return '';
+  const gane = mySide === String(marks.winnerSide);
+  let secciones = '';
+  const viejas = reaccionesDisponibles(marks);
+  if (viejas.length) secciones += '<div class="reaccionMesaSeccion">😤 Desahogo</div>' +
+    viejas.map(([id, txt]) => '<button type="button" class="reaccionPick" data-reaccion="' + id + '">' + txt + '</button>').join('');
+  secciones += REACCIONES_FINAL.map(([cat, titulo, lista]) => {
+    if (cat === 'ganador' && !gane) return '';
+    if (cat === 'perdedor2' && gane) return '';
+    return '<div class="reaccionMesaSeccion">' + titulo + '</div>' +
+      lista.map(([id, txt]) => reaccionPickHtml(id, txt, 'data-reaccion')).join('');
+  }).join('');
+  if (!secciones) return '';
   return '<div class="reaccionesBox">' +
     '<button type="button" class="reaccionesBtn" aria-expanded="' + (reaccionesOpen ? 'true' : 'false') + '">😤 Reacciones</button>' +
-    '<div class="reaccionesPanel' + (reaccionesOpen ? '' : ' hidden') + '" aria-label="Reacciones del perdedor">' +
-    lista.map(([id, txt]) => '<button type="button" class="reaccionPick" data-reaccion="' + id + '">' + txt + '</button>').join('') +
-    '</div></div>';
+    '<div class="reaccionesPanel' + (reaccionesOpen ? '' : ' hidden') + '" aria-label="Reacciones al terminar la partida">' +
+    secciones + '</div></div>';
 }
 function wireReacciones(root) {
   if (!root) return;
@@ -1551,7 +1692,7 @@ function wireReacciones(root) {
     if (reaccionesOpen) clearTimeout(celebrateTimer);
   };
   panel.querySelectorAll('.reaccionPick').forEach((b) => {
-    b.onclick = () => { send({ type: 'reaccion', reaccion: b.dataset.reaccion }); uiSound('msgOut'); };
+    b.onclick = () => { if (b.dataset.premium) { send({ type: 'buyPhrase', phrase: b.dataset.reaccion }); } else send({ type: 'reaccion', reaccion: b.dataset.reaccion }); uiSound('msgOut'); };
   });
 }
 // Reacciones/quejas en la mesa durante la data (Renier, 2026-12-26):
@@ -1581,32 +1722,46 @@ function renderReaccionesMesa() {
   const btn = $('reaccionMesaBtn'); const panel = $('reaccionMesaPanel');
   if (!btn || !panel) return;
   const ids = (state && state.phase !== 'lobby' && state.match && state.match.reaccionesMesa) || [];
+  // Renier (2026-12-27): botón también en la cabecera del chat de la
+  // partida, visible con el chat minimizado en horizontal.
+  const chatBtn = $('reaccionChatBtn');
   btn.classList.toggle('hidden', !ids.length);
-  if (!ids.length) { panel.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); reaccionMesaSig = ''; return; }
+  if (chatBtn) chatBtn.classList.toggle('hidden', !ids.length);
+  if (!ids.length) { panel.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); if (chatBtn) chatBtn.setAttribute('aria-expanded', 'false'); reaccionMesaSig = ''; return; }
   const sig = ids.join(',');
   if (sig === reaccionMesaSig) return;
   reaccionMesaSig = sig;
-  panel.innerHTML = REACCIONES_MESA.map(([, titulo, lista]) => {
+  panel.innerHTML = REACCIONES_MESA.concat(REACCIONES_FINAL).map(([, titulo, lista]) => {
     const picks = lista.filter(([id]) => ids.includes(id));
     if (!picks.length) return '';
     return '<div class="reaccionMesaSeccion">' + titulo + '</div>' +
-      picks.map(([id, txt]) => '<button type="button" class="reaccionPick" data-reaccion-mesa="' + id + '">' + txt + '</button>').join('');
+      picks.map(([id, txt]) => reaccionPickHtml(id, txt, 'data-reaccion-mesa')).join('');
   }).join('');
   panel.querySelectorAll('[data-reaccion-mesa]').forEach((b) => {
     b.onclick = () => {
-      send({ type: 'reaccion', reaccion: b.dataset.reaccionMesa }); uiSound('msgOut');
+      if (b.dataset.premium) send({ type: 'buyPhrase', phrase: b.dataset.reaccionMesa });
+      else send({ type: 'reaccion', reaccion: b.dataset.reaccionMesa });
+      uiSound('msgOut');
       panel.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false');
+      const cb = $('reaccionChatBtn'); if (cb) cb.setAttribute('aria-expanded', 'false');
     };
   });
 }
 (function wireReaccionesMesa() {
   const btn = $('reaccionMesaBtn'); const panel = $('reaccionMesaPanel');
+  const chatBtn = $('reaccionChatBtn');
   if (!btn || !panel) return;
-  btn.onclick = () => {
+  const toggle = () => {
+    // Desde la cabecera con el chat minimizado: se amplía y se abre
+    // el mismo panel, sin duplicar lógica.
+    if ($('chatBox').classList.contains('collapsed')) setChatCollapsed(false);
     const open = panel.classList.toggle('hidden') === false;
     btn.setAttribute('aria-expanded', String(open));
+    if (chatBtn) chatBtn.setAttribute('aria-expanded', String(open));
     if (open) { const sp = $('stickerPanel'); if (sp) sp.classList.add('hidden'); }
   };
+  btn.onclick = toggle;
+  if (chatBtn) chatBtn.onclick = toggle;
 })();
 let reaccionSignTimer = null;
 function showReaccionSign(name, text) {
@@ -4106,7 +4261,7 @@ function celebrate(kind, marks, youWon, msg) {
     $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); goSalaGeneral(); };
     $('quedarmeBtn').onclick = () => c.classList.add('hidden');
   } else {
-    c.innerHTML = html + (youWon === false ? reaccionesHtml(marks) : '') + '<div class="resultBtns">' +
+    c.innerHTML = html + (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') + '<div class="resultBtns">' +
       '<button id="celeSalaBtn" class="big">🏠 Sala general</button>' +
       '<button class="big alt" onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button></div>';
     wireReacciones(c);
