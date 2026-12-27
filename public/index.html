@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-27-18">
+<link rel="stylesheet" href="style.css?v=2026-12-27-19">
 </head>
 <body>
 <header>
@@ -308,6 +308,7 @@
       <button id="pullaClose" type="button" class="pullaCloseBtn">Cerrar</button>
     </div>
     <p id="fundadorAviso" class="fundadorAviso hidden">👑 <b>Fundador · precio de socio</b><br>¡Sorpresa, bro! Los tapetes y las frases premium son tuyos, desbloqueados sin gastar Pullas. Tú eres el dueño de la mesa.</p>
+    <p id="socioAviso" class="socioAviso hidden">⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tu regalo: el tapete Cuba Tropical y 500 Pullas, ya en tu cartera.</p>
     <p class="hint">La Pulla es la moneda de la casa: no vale dinero, se gana jugando. Entra cada día, quédate en la mesa y gana partidos para llenar tu bolsillo.</p>
     <h4>📅 Calendario de la casa</h4>
     <p id="pullaStreak"></p>
@@ -341,6 +342,7 @@
       <button id="tiendaClose" type="button" class="pullaCloseBtn">Cerrar</button>
     </div>
     <p id="tiendaFundador" class="fundadorAviso hidden">👑 <b>Fundador · precio de socio</b><br>Los tapetes y las frases premium son tuyos, desbloqueados sin gastar Pullas. Tú eres el dueño de la mesa.</p>
+    <p id="tiendaSocio" class="socioAviso hidden">⭐ <b>Socio Fundador</b><br>Tu tapete Cuba Tropical es tu regalo de agradecimiento, desbloqueado sin gastar Pullas.</p>
     <div id="tiendaShop"></div>
     <button type="button" id="tiendaPullaBtn" class="big alt">📅 Ver Tu Pulla: calendario y cómo ganar</button>
   </div>
@@ -352,6 +354,15 @@
     <p id="challengeText"></p>
     <p class="hint">1 contra 1 a 150 tantos. Te quedan <b id="challengeSecs">30</b> s para responder.</p>
     <div class="row"><button id="challengeAcceptBtn" class="big">Aceptar reto</button><button id="challengeRejectBtn" class="big alt">Rechazar</button></div>
+  </div>
+</div>
+
+<div id="socioAvisoBox" class="modal hidden" role="dialog" aria-live="polite" aria-label="Gracias, Socio Fundador">
+  <div class="card socioCard">
+    <div class="socioEstrella" aria-hidden="true">⭐</div>
+    <h3>¡Gracias, Socio Fundador!</h3>
+    <p id="socioAvisoText"></p>
+    <div class="row"><button id="socioAvisoBtn" type="button" class="big">¡Gracias, a jugar!</button></div>
   </div>
 </div>
 
@@ -372,6 +383,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-27-18"></script>
+<script src="client.js?v=2026-12-27-19"></script>
 </body>
 </html>

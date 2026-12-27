@@ -11,7 +11,8 @@ function refreshTapeteLocks() {
   document.querySelectorAll('.tapeteBtn.premium').forEach((b) => {
     const id = b.dataset.tapete; const has = tapeteOwned(id);
     const fundador = typeof pulla !== 'undefined' && pulla && pulla.founder;
-    b.textContent = (has ? (fundador ? '👑 ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id] + ' P');
+    const socioRegalo = typeof pulla !== 'undefined' && pulla && pulla.socioRegalo && pulla.socioRegalo.tapete === id;
+    b.textContent = (has ? (fundador ? '👑 ' : socioRegalo ? '⭐ ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id] + ' P');
     b.classList.toggle('bloqueado', !has);
   });
   if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
@@ -141,7 +142,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-18';
+const CLIENT_BUILD = '2026-12-27-19';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -244,7 +245,7 @@ function connect() {
       state = msg;
       roomTapete = msg.hostTapete && msg.hostTapete.id !== myTapete ? msg.hostTapete.id : (msg.hostTapete ? msg.hostTapete.id : null);
       paintTapete();
-      render(); updateMusic(); flushPullaTiempo();
+      render(); updateMusic(); flushPullaTiempo(); maybeShowSocioAviso();
     }
     if (msg.type === 'error') {
       const intento = intentoJoin; intentoJoin = null;
@@ -280,7 +281,7 @@ function connect() {
         try { localStorage.setItem('dominoPid', pid); if (msg.name) localStorage.setItem('dominoName', msg.name); } catch (e) {}
         if (msg.name) $('name').value = msg.name;
       }
-      pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla();
+      pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeShowSocioAviso(); maybeAutoPulla();
     }
     if (msg.type === 'mergePreviewResult') confirmMerge(msg);
     if (msg.type === 'mergeResult') applyMergeResult(msg);
@@ -530,6 +531,33 @@ $('pullaClaimBtn').onclick = () => send({ type: 'claimDaily', ...identityPayload
 $('tiendaBtn').onclick = openTienda;
 $('tiendaClose').onclick = closeTienda;
 $('tiendaPullaBtn').onclick = () => { closeTienda(); openPulla(); };
+// Socios Fundadores (Renier, 2026-12-27: «A mis tester, los puedo
+// incluir como socios», «Gracias a ellos estamos en prueba»):
+// insignia dorada junto al nombre en la sala de espera y en
+// conectados de la sala general (nunca en la mesa ni en el
+// ranking, como la foto), regalo Cuba Tropical + 500 Pullas una
+// vez, y aviso de agradecimiento una sola vez por jugador/aparato.
+function socioBadgeHTML() { return '<span class="socioBadge">⭐ Socio Fundador</span>'; }
+let socioAvisoMostrado = false;
+function socioAvisoAck() {
+  try { localStorage.setItem('dominoSocioAviso-' + ((pulla && pulla.pid) || pid), '1'); } catch (e) {}
+  send({ type: 'socioAvisoVisto', name: (pulla && pulla.name) || '', token, pid, pullaBackup: pullaBackup(), avatar: myAvatar });
+}
+function maybeShowSocioAviso() {
+  if (!pulla || !pulla.socioRegalo || !pulla.socioRegalo.avisoPendiente || socioAvisoMostrado) return;
+  // Nunca en mitad de una partida: espera a la sala o al final.
+  if (state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase)) return;
+  const box = $('socioAvisoBox'); if (!box) return;
+  try {
+    if (localStorage.getItem('dominoSocioAviso-' + (pulla.pid || pid)) === '1') { socioAvisoAck(); return; }
+  } catch (e) {}
+  socioAvisoMostrado = true;
+  $('socioAvisoText').textContent = 'Gracias por ser Socio Fundador, ' + (pulla.name || 'socio') + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Como agradecimiento, el tapete Cuba Tropical y 500 Pullas ya son tuyos. ¡A jugar, socio!';
+  box.classList.remove('hidden');
+  vibrar(200);
+  const btn = $('socioAvisoBtn'); if (btn) btn.focus({ preventScroll: true });
+}
+$('socioAvisoBtn').onclick = () => { $('socioAvisoBox').classList.add('hidden'); socioAvisoAck(); };
 // Conectados, retos libres y reto directo (Renier, 2026-12-25):
 // en la sala general se ve cuántos hay conectados y sus nombres
 // con estado libre / en sala / en partida, sin fotos; los retos
@@ -667,6 +695,7 @@ function renderPresence(msg) {
       const left = document.createElement('span');
       left.className = 'presenceName';
       left.innerHTML = '<b>' + escapeHtml(person.name) + '</b>' + (person.me ? ' (tú)' : '') +
+        (person.socioFundador ? ' ' + socioBadgeHTML() : '') +
         ' <span class="presenceStatus">' + status + (person.busy ? ' · reto esperando' : '') + '</span>';
       row.appendChild(left);
       if (person.canChallenge) {
@@ -1010,7 +1039,7 @@ function renderShop(shop) {
     const has = tapOwned.includes(tp.id);
     d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
       '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + '</p>' +
-      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Comprado ✓') + '</span>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.tapete === tp.id ? '⭐ Regalo Socio Fundador ✓' : 'Comprado ✓')) + '</span>' +
         '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
         : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price));
     tapGrid.appendChild(d);
@@ -1095,6 +1124,7 @@ function renderPulla() {
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
   const faviso = $('fundadorAviso'); if (faviso) faviso.classList.toggle('hidden', !pulla.founder);
+  const saviso = $('socioAviso'); if (saviso) saviso.classList.toggle('hidden', !pulla.socioFundador);
   chip.classList.toggle('canClaim', !!pulla.canClaim);
   $('pullaDot').classList.toggle('hidden', !pulla.canClaim);
   // Panel
@@ -1126,6 +1156,7 @@ function renderPulla() {
   renderShop($('tiendaShop'));
   const ts = $('tiendaSaldo'); if (ts) ts.textContent = pulla.balance;
   const tf = $('tiendaFundador'); if (tf) tf.classList.toggle('hidden', !pulla.founder);
+  const tsocio = $('tiendaSocio'); if (tsocio) tsocio.classList.toggle('hidden', !pulla.socioFundador);
   // Tabla de la casa
   const tbl = $('pullaTable'); tbl.innerHTML = '';
   (pulla.table || []).forEach((row, i) => {
@@ -1710,7 +1741,7 @@ function renderLobby() {
       d.innerHTML = top +
         '<span class="seatAvatarWrap">' + avatarHTML(p) + dot + '</span>' +
         '<b class="seatName">' + escapeHtml(p.name) + (p.isHost ? ' 👑' : '') + (p.id === state.you ? ' (tú)' : '') + '</b>' +
-        (!p.bot && p.rank ? '<span class="seatMeta"><span class="rankTag">⭐ ' + escapeHtml(p.rank) + '</span></span>' : '') +
+        (!p.bot && (p.rank || p.socioFundador) ? '<span class="seatMeta">' + (p.socioFundador ? socioBadgeHTML() + ' ' : '') + (p.rank ? '<span class="rankTag">⭐ ' + escapeHtml(p.rank) + '</span>' : '') + '</span>' : '') +
         '<span class="seatState">' + estado + '</span>' +
         (p.bot ? '<button type="button" class="seatBtn">Sentarme</button>' : '');
     } else {

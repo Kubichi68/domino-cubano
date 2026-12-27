@@ -1173,3 +1173,21 @@ body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40
 @media (prefers-reduced-motion:reduce){.avatar.marco-fuego{animation:none}}
 .marcoPreview{display:flex;align-items:center;justify-content:center;height:64px;margin-bottom:8px}
 .marcoPreview .avatar{width:56px;height:56px;font-size:26px}
+
+/* Socios Fundadores (Renier, 2026-12-27): insignia dorada discreta
+   junto al nombre en sala de espera y conectados; aviso de
+   agradecimiento una sola vez, entero en pantalla bajita. */
+.socioBadge{display:inline-block;background:linear-gradient(135deg,#8a5f00,#d9a514);color:#fff8dc;border:1px solid #ffd54d;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.seatMeta .socioBadge{font-size:11px;margin:2px 0}
+.socioAviso{background:linear-gradient(135deg,#002a8f,#0b3d91);border:2px solid #ffd54d;color:#fff8dc;border-radius:14px;padding:12px 14px;font-size:16px;line-height:1.35;box-shadow:0 0 18px rgba(217,165,20,.4)}
+#socioAvisoBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:92;overflow:auto}
+#socioAvisoBox.hidden{display:none}
+.socioCard{max-width:420px;margin:8vh auto;text-align:center;border:3px solid #ffd54d}
+.socioEstrella{font-size:52px;line-height:1}
+.socioCard p{font-size:17px;line-height:1.45}
+@media (orientation:landscape) and (max-height:520px){
+  .socioCard{margin:2vh auto;padding:10px 14px}
+  .socioEstrella{font-size:34px}
+  .socioCard h3{margin:4px 0}
+  .socioCard p{font-size:15px;margin:6px 0}
+}
