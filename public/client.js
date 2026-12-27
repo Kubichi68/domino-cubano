@@ -18,10 +18,20 @@ function refreshTapeteLocks() {
   if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
 }
 let myTapete = 'azul'; let roomTapete = null;
+// Sello «Edición Tester» (Renier, 2026-12-27): solo en el tapete
+// de regalo ya elegido por un Socio Fundador, visible en la mesa
+// pa' toda la sala y en su tarjeta de la Tienda. El comprado
+// normal no lo lleva.
+let roomTapeteEdicionTester = false; let myTapeteEdicionTester = null;
 function paintTapete() {
   const t = roomTapete || myTapete;
   document.body.dataset.tapete = t;
   document.querySelectorAll('.tapeteBtn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tapete === myTapete)));
+  const sello = document.getElementById('edicionTesterSello');
+  if (sello) {
+    const conSello = roomTapete ? roomTapeteEdicionTester : (myTapeteEdicionTester && myTapeteEdicionTester === t);
+    sello.classList.toggle('hidden', !conSello);
+  }
   const aviso = document.getElementById('tapeteAviso');
   if (aviso) {
     if (roomTapete && roomTapete !== myTapete) { aviso.textContent = 'Tapete ' + (TAPETE_NOMBRES[roomTapete] || roomTapete) + ' del anfitrión · en Tu Pulla'; aviso.classList.remove('hidden'); }
@@ -142,7 +152,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-23';
+const CLIENT_BUILD = '2026-12-27-26';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -244,6 +254,7 @@ function connect() {
     if (msg.type === 'state') {
       state = msg;
       roomTapete = msg.hostTapete && msg.hostTapete.id !== myTapete ? msg.hostTapete.id : (msg.hostTapete ? msg.hostTapete.id : null);
+      roomTapeteEdicionTester = !!(msg.hostTapete && msg.hostTapete.edicionTester);
       paintTapete();
       render(); updateMusic(); flushPullaTiempo(); maybeShowSocioAviso();
     }
@@ -1133,7 +1144,7 @@ function renderShop(shop) {
   if (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion) {
     const banner = document.createElement('div');
     banner.className = 'socioElegirBanner';
-    banner.innerHTML = '<p>⭐ <b>Socio Fundador:</b> tienes un tapete premium de regalo por elegir, el que desees de los 4. Es una sola elección y queda tuyo pa\' siempre.</p>' +
+    banner.innerHTML = '<p>⭐ <b>Socio Fundador:</b> tienes un tapete premium de regalo por elegir, el que desees de los 4, con su sello ⭐ Edición Tester en la mesa. Es una sola elección y queda tuyo pa\' siempre.</p>' +
       '<button type="button" class="socioElegirBtn">⭐ Elige tu tapete de regalo</button>';
     tapGrid.parentNode.insertBefore(banner, tapGrid);
     banner.querySelector('.socioElegirBtn').onclick = () => openSocioAviso();
@@ -1143,9 +1154,10 @@ function renderShop(shop) {
     const d = document.createElement('div');
     d.className = 'rackCard tapeteCard';
     const has = tapOwned.includes(tp.id);
-    d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
+    const esEdicionTester = !!(pulla.socioRegalo && pulla.socioRegalo.edicionTester === tp.id);
+    d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '">' + (esEdicionTester ? '<span class="edicionTesterSelloTienda">⭐ Edición Tester</span>' : '') + '<span class="rackTiles">▮▮▮</span></div>' +
       '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + '</p>' +
-      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.elegido && pulla.socioRegalo.tapete === tp.id ? '⭐ Regalo Socio Fundador ✓' : (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion && pulla.socioRegalo.tapete === tp.id ? '⭐ Provisional de tu regalo · elige pa\' confirmarlo o cambiarlo' : 'Comprado ✓'))) + '</span>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.elegido && pulla.socioRegalo.tapete === tp.id ? '⭐ Edición Tester · Regalo Socio Fundador ✓' : (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion && pulla.socioRegalo.tapete === tp.id ? '⭐ Provisional de tu regalo · elige pa\' confirmarlo o cambiarlo' : 'Comprado ✓'))) + '</span>' +
         '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
         : ((pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion)
           ? '<button class="rackBtn socioGiftBtn" data-tapete="' + tp.id + '">⭐ Elegirlo de regalo</button>' + priceBtn('buyTapete', 'data-tapete', tp.id, tp.price)
@@ -1266,7 +1278,9 @@ function renderPulla() {
     d.innerHTML = '<span class="calNum">' + day + '</span><span class="calReward">' + (day <= pulla.claimedInCycle ? '✓ ' : '') + reward + '</span>' + (day === 30 ? '<span class="calTag">el gordo</span>' : (day % 7 === 0 ? '<span class="calTag">semana</span>' : ''));
     cal.appendChild(d);
   });
+  myTapeteEdicionTester = (pulla.socioRegalo && pulla.socioRegalo.edicionTester) || null;
   refreshTapeteLocks();
+  paintTapete();
   renderAvatarBtn();
   renderShop($('pullaShop'));
   renderShop($('tiendaShop'));

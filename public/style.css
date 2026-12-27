@@ -1222,3 +1222,11 @@ body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40
   .socioTapeteOpt img{height:70px}
   .socioTapeteOpt b{font-size:14px}
 }
+
+/* Sello «Edición Tester» (Renier, 2026-12-27): solo en el tapete
+   de regalo del Socio Fundador, arriba en la mesa sin tapar la
+   cadena ni capturar toques, y en su tarjeta de la Tienda. */
+.edicionTesterSello{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;font-size:12px;font-weight:800;letter-spacing:.04em;color:#3a2a00;background:linear-gradient(135deg,#ffe082,#d9a514);border:1px solid #fff3c4;border-radius:999px;padding:3px 12px;box-shadow:0 2px 8px rgba(0,0,0,.45);white-space:nowrap}
+.edicionTesterSello.hidden{display:none}
+.rackPreview{position:relative}
+.edicionTesterSelloTienda{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:800;letter-spacing:.03em;color:#3a2a00;background:linear-gradient(135deg,#ffe082,#d9a514);border:1px solid #fff3c4;border-radius:999px;padding:2px 9px;box-shadow:0 2px 6px rgba(0,0,0,.4);white-space:nowrap}
