@@ -96,7 +96,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-26-25';
+const CLIENT_BUILD = '2026-12-27-1';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -3869,9 +3869,12 @@ function celebrate(kind, marks, youWon, msg) {
     : '';
   // Tarjeta final protagonista primero; la celebración de cada
   // asiento (frase, gallina, bota, culillo) va debajo, como aprobada.
-  const finalHeadline = kind === 'pollona' && youWon ? '¡Ganaste! ¡Pollona!'
+  // El servidor manda al ganador de la pollona como 'victoriaPollona'
+  // (nunca 'pollona', que es solo del perdedor a cero): el titular
+  // tiene que decirlo igual, «¡Ganaste! ¡Pollona!» (2026-12-27).
+  const finalHeadline = (kind === 'pollona' || kind === 'victoriaPollona') && youWon ? '¡Ganaste! ¡Pollona!'
     : kind === 'culillo' && youWon ? '¡Diste Culillo!'
-    : kind === 'zapato' && youWon ? '¡Ganaste! ¡Zapato!' : null;
+    : youWon && marks && marks.zapatoSides && marks.zapatoSides.length ? '¡Ganaste! ¡Zapato!' : null;
   const finalCard = finalCardHtml(marks, youWon, finalHeadline);
   c.dataset.final = finalCard ? '1' : '';
   c.dataset.kind = kind;
@@ -3966,8 +3969,12 @@ function celebrate(kind, marks, youWon, msg) {
       '<button class="big alt" onclick="document.getElementById(\'celebration\').classList.add(\'hidden\')">Ver el resumen</button></div>';
     wireReacciones(c);
     $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
-    celebrateTimer = setTimeout(() => c.classList.add('hidden'), 9000);
+    // La pollona/zapato/Culillo se queda un pelín más: su audio y
+    // la gallina/bota tienen que verse y oírse enteros.
+    celebrateTimer = setTimeout(() => c.classList.add('hidden'),
+      ['pollona', 'victoriaPollona', 'zapato', 'culillo'].includes(kind) ? 12000 : 9000);
   }
+  c.scrollTop = 0;
   c.classList.remove('hidden');
 }
 
