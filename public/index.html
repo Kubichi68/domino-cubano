@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-27-1">
+<link rel="stylesheet" href="style.css?v=2026-12-27-6">
 </head>
 <body>
 <header>
@@ -175,6 +175,34 @@
   </div>
   <div id="opponents"></div>
   <div id="board">
+    <div class="mesaDecor" aria-hidden="true">
+      <svg width="0" height="0" style="position:absolute"><defs>
+        <symbol id="chupitoSvg" viewBox="0 0 40 44">
+          <ellipse cx="20" cy="41" rx="13" ry="2.6" fill="rgba(0,0,0,.35)"/>
+          <path d="M6 6 L34 6 L29.5 36 Q20 40 10.5 36 Z" fill="rgba(255,255,255,.28)" stroke="rgba(20,30,50,.55)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M8.6 13 L31.4 13 L28.4 34.5 Q20 37.8 11.6 34.5 Z" fill="#c96a12"/>
+          <path d="M8.6 13 L31.4 13 L30.6 19 L9.4 19 Z" fill="#eda33c"/>
+          <path d="M12 9 L15 9 L13.4 32 L11.2 31 Z" fill="rgba(255,255,255,.55)"/>
+          <rect x="11" y="36.5" width="18" height="3.4" rx="1.6" fill="rgba(255,255,255,.5)" stroke="rgba(20,30,50,.4)"/>
+        </symbol>
+        <symbol id="botellaRonSvg" viewBox="0 0 44 96">
+          <ellipse cx="22" cy="92.5" rx="16" ry="3" fill="rgba(0,0,0,.4)"/>
+          <rect x="17" y="2" width="10" height="9" rx="2" fill="#d9a514" stroke="#8a6408" stroke-width="1.4"/>
+          <path d="M18 11 L26 11 L26.5 26 Q34 33 34.5 44 L34.5 86 Q34.5 91 29 91 L15 91 Q9.5 91 9.5 86 L9.5 44 Q10 33 17.5 26 Z" fill="#5d2c0c" stroke="rgba(20,10,0,.65)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M14 30 Q12 44 12.5 84 L16.5 84 Q15.5 48 17.5 30 Z" fill="rgba(255,190,90,.5)"/>
+          <rect x="17.5" y="13" width="9" height="10" fill="#8f1d22"/>
+          <rect x="12.2" y="49" width="19.6" height="32" rx="2.5" fill="#f7ead0" stroke="#b98a2e" stroke-width="1.6"/>
+          <image href="assets/logo-256.png" x="13.2" y="50" width="17.6" height="17.6"/>
+          <rect x="16" y="70" width="12" height="2.2" rx="1" fill="#8a6408"/>
+          <rect x="17.5" y="74.5" width="9" height="1.8" rx="0.9" fill="#b98a2e"/>
+        </symbol>
+      </defs></svg>
+      <svg class="decorBotella esquina0" id="botellaRon"><use href="#botellaRonSvg"/></svg>
+      <svg class="decorChupito dc1"><use href="#chupitoSvg"/></svg>
+      <svg class="decorChupito dc2"><use href="#chupitoSvg"/></svg>
+      <svg class="decorChupito dc3"><use href="#chupitoSvg"/></svg>
+      <svg class="decorChupito dc4"><use href="#chupitoSvg"/></svg>
+    </div>
     <button id="endL" class="endBtn hidden">◀ aquí</button>
     <button id="endN" class="endBtn endN hidden">▲ aquí</button>
     <button id="endS" class="endBtn endS hidden">aquí ▼</button>
@@ -240,6 +268,7 @@
   </div>
 </div>
 
+<button id="chatAlert" type="button" class="hidden" aria-live="polite" aria-label="Mensajes nuevos en el chat">💬<span id="chatAlertCount"></span></button>
 <section id="chatBox" class="card hidden">
   <h3>Chat de la mesa <span id="chatBadge" class="chatBadge hidden" aria-live="polite"></span> <button id="chatToggle" type="button" aria-expanded="true">Minimizar</button></h3>
   <div id="chatLog"></div>
@@ -317,6 +346,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-27-1"></script>
+<script src="client.js?v=2026-12-27-6"></script>
 </body>
 </html>

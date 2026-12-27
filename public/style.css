@@ -676,9 +676,14 @@ button.big{margin:6px 0}
 .handNote{display:inline-block;background:#fff6d8;border:1px solid #d9a514;color:#7a2d00;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap}
 .handDetail{margin-top:5px;font-size:12px;color:#345}
 .handDetail summary{cursor:pointer;font-weight:800;color:#0b3d91}
-.chatBadge{background:#cf142b;color:#fff;border:2px solid #ffd54d;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:900;vertical-align:middle;animation:chatCentelleo .55s infinite alternate ease-in-out}
-@keyframes chatCentelleo{from{transform:scale(1);filter:brightness(.92);box-shadow:0 0 0 0 rgba(255,213,77,.15)}to{transform:scale(1.13);filter:brightness(1.45);box-shadow:0 0 18px 5px rgba(255,213,77,.95)}}
-#chatBox.hasUnread #chatToggle{animation:chatCentelleo .55s infinite alternate ease-in-out;border-color:#ffd54d}
+.chatBadge{background:#d6006d;color:#fff;border:2px solid #fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:900;vertical-align:middle;animation:chatCentelleo .5s infinite alternate ease-in-out}
+@keyframes chatCentelleo{from{transform:scale(1);filter:brightness(.9);box-shadow:0 0 0 0 rgba(255,0,140,.2)}to{transform:scale(1.14);filter:brightness(1.5);box-shadow:0 0 22px 7px rgba(255,0,140,.95)}}
+#chatBox.hasUnread #chatToggle{animation:chatCentelleo .5s infinite alternate ease-in-out;border-color:#ff008c}
+/* Luz de chat en pantalla (Renier, 2026-12-27): fucsia vivo con 💬 y
+   contador, fija arriba a la derecha sin tapar cadena ni fichas. */
+#chatAlert{position:fixed;top:10px;right:10px;z-index:1200;display:flex;align-items:center;gap:6px;background:#d6006d;color:#fff;border:3px solid #fff;border-radius:999px;padding:9px 15px;font-size:24px;font-weight:900;cursor:pointer;animation:chatCentelleo .5s infinite alternate ease-in-out}
+#chatAlert.hidden{display:none}
+#chatAlertCount{background:#fff;color:#d6006d;border-radius:999px;min-width:26px;height:26px;line-height:26px;text-align:center;font-size:16px;padding:0 5px}
 .chatQuick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chatQuickBtn{flex:1 1 auto;border:2px solid #d9a514;border-radius:999px;background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff;font-weight:800;padding:9px 10px;cursor:pointer;white-space:nowrap}
 .chatQuickBtn:active{transform:scale(.97)}
@@ -705,7 +710,7 @@ button.big{margin:6px 0}
   .chatQuickBtn{padding:6px 8px;font-size:13px}
   .scoreMeta{font-size:12px}
 }
-@media (prefers-reduced-motion:reduce){.chatBadge,#chatBox.hasUnread #chatToggle{animation:none;box-shadow:0 0 0 3px rgba(255,213,77,.9)}}
+@media (prefers-reduced-motion:reduce){.chatBadge,#chatBox.hasUnread #chatToggle,#chatAlert{animation:none;box-shadow:0 0 0 4px rgba(255,0,140,.95)}}
 
 /* Sala de espera (Renier, 2026-12-26, ideas de otros puntos de
    vista): asientos como tarjetas iguales con foto pequeña que no
@@ -941,4 +946,79 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 #celebration .pollonaImg,#celebration .zapatoImg,#celebration .culilloImg,#celebration .derrotaImg{width:auto;max-width:min(340px,92vw)}
 @media (orientation:landscape) and (max-height:520px){
   #celebration[data-final="1"] .pollonaImg,#celebration[data-final="1"] .zapatoImg,#celebration[data-final="1"] .culilloImg,#celebration[data-final="1"] .derrotaImg{max-width:44vw}
+}
+
+/* Decoración de la mesa (Renier, 2026-12-27): vasitos de chupito
+   en los bordes del tapete y botella de ron en una esquina, SVG
+   propio sin marcas. Detrás de la cadena (z-index 0 frente a
+   cadena/letrero/botones) y sin capturar toques. */
+.mesaDecor{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit}
+.mesaDecor svg{position:absolute;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.decorBotella{left:7px;top:6px;width:34px;height:74px;opacity:.96;transition:left 1.4s ease-in-out,top 1.4s ease-in-out}
+/* La botella cambia de esquina durante el partido (Renier): se
+   desliza detrás de la cadena y aparca junto a los chupitos. */
+.decorBotella.esquina1{left:calc(100% - 41px);top:46px}
+.decorBotella.esquina2{left:calc(100% - 41px);top:calc(100% - 124px)}
+.decorBotella.esquina3{left:7px;top:calc(100% - 124px)}
+@media (prefers-reduced-motion:reduce){.decorBotella{transition:none}}
+.decorChupito{width:30px;height:33px;opacity:.96}
+.dc1{right:10px;top:7px}
+.dc2{right:9px;bottom:7px}
+.dc3{left:11px;bottom:7px}
+.dc4{right:50px;top:7px;transform:rotate(-4deg)}
+#chain{z-index:2}
+#pickGrid,#salidaGrid{position:relative;z-index:2}
+@media (orientation:landscape) and (max-height:520px){
+  .decorBotella{left:5px;top:4px;width:25px;height:55px}
+  .decorBotella.esquina1{left:calc(100% - 30px);top:34px}
+  .decorBotella.esquina2{left:calc(100% - 30px);top:calc(100% - 92px)}
+  .decorBotella.esquina3{left:5px;top:calc(100% - 92px)}
+  .decorChupito{width:22px;height:24px}
+  .dc1{right:7px;top:5px}.dc2{right:6px;bottom:5px}
+  .dc3{left:8px;bottom:5px}.dc4{right:37px;top:5px}
+}
+
+/* Golpe de tranque (Renier, 2026-12-27): al tirar la ficha que
+   tranca/cierra, los vasitos y la botella tiemblan y la cadena
+   entera da un pequeño salto, una sola vez y volviendo a su
+   sitio (la animación termina en transform:none, sin fill, así
+   nada queda movido ni desordenado). No tapa el texto: la
+   decoración sigue detrás y el salto es de 5px. */
+#board.tranqueGolpe .mesaDecor svg{animation:tranqueTemblor .65s ease-in-out 1}
+#board.tranqueGolpe .decorBotella{animation-name:tranqueTemblorBotella}
+#board.tranqueGolpe .dc4{animation-name:tranqueTemblorDc4}
+#board.tranqueGolpe #chain{animation:tranqueSaltico .55s ease-out 1}
+@keyframes tranqueTemblor{
+  0%{transform:translate(0,0) rotate(0deg)}
+  18%{transform:translate(-1.5px,-2px) rotate(-5deg)}
+  38%{transform:translate(1.5px,0) rotate(4deg)}
+  58%{transform:translate(-1px,-1px) rotate(-3deg)}
+  78%{transform:translate(1px,0) rotate(2deg)}
+  100%{transform:translate(0,0) rotate(0deg)}
+}
+@keyframes tranqueTemblorBotella{
+  0%{transform:translate(0,0) rotate(0deg)}
+  18%{transform:translate(1px,-2.5px) rotate(3.5deg)}
+  38%{transform:translate(-1px,0) rotate(-3deg)}
+  58%{transform:translate(.5px,-1px) rotate(2deg)}
+  78%{transform:translate(0,0) rotate(-1deg)}
+  100%{transform:translate(0,0) rotate(0deg)}
+}
+@keyframes tranqueTemblorDc4{
+  0%{transform:translate(0,0) rotate(-4deg)}
+  18%{transform:translate(-1.5px,-2px) rotate(-9deg)}
+  38%{transform:translate(1.5px,0) rotate(0deg)}
+  58%{transform:translate(-1px,-1px) rotate(-7deg)}
+  78%{transform:translate(1px,0) rotate(-2deg)}
+  100%{transform:translate(0,0) rotate(-4deg)}
+}
+@keyframes tranqueSaltico{
+  0%{transform:translateY(0)}
+  30%{transform:translateY(-5px)}
+  55%{transform:translateY(0)}
+  75%{transform:translateY(-2px)}
+  100%{transform:translateY(0)}
+}
+@media (prefers-reduced-motion:reduce){
+  #board.tranqueGolpe .mesaDecor svg,#board.tranqueGolpe #chain{animation:none}
 }

@@ -77,7 +77,7 @@ let announcedRoom = null;
 // nota del conteo usan esta misma función con el mismo ej, así
 // muestran la misma frase en esa data. El seq queda de respaldo
 // para datos viejos sin level.
-const FRASES_TRANQUE = [
+const FRASES_CIERRE = [
   'Se trancó el dominó, saque usted sus propias conclusiones',
   '¡Eso es un tranque y a virarse!',
   'Esto se trancó, apílense ahí',
@@ -88,7 +88,14 @@ const FRASES_TRANQUE = [
   '¡Vamos a contar!',
   '¡Aquí no juega nadie más!',
   '¡Pongan las fichas boca arriba!',
+  '¡A comer aquí!',
+  'Crucen, que no vienen carros',
+  'Vamos, únete como Voltus 5',
+  '¡Trancado y ganado! Aquí se juega con cabeza.',
+  '¡Cerró la mesa y se llevó los puntos!',
+  "¡Ni pa' ti, ni pa' nadie! Pa' mi victoria por tranque.",
 ];
+const FRASES_TRANQUE = FRASES_CIERRE;
 function fraseTranque(ej) {
   if (ej && Number.isInteger(ej.level)) {
     return FRASES_TRANQUE[((ej.level % FRASES_TRANQUE.length) + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
@@ -96,7 +103,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-1';
+const CLIENT_BUILD = '2026-12-27-6';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -895,15 +902,36 @@ const STICKER_LABELS = Object.fromEntries(STICKERS);
 let chatUnread = 0;
 function renderChatBadge() {
   const badge = $('chatBadge'); if (!badge) return;
-  badge.textContent = chatUnread ? '● ' + chatUnread + (chatUnread === 1 ? ' nuevo' : ' nuevos') : '';
+  badge.textContent = chatUnread ? '💬 ' + chatUnread + (chatUnread === 1 ? ' nuevo' : ' nuevos') : '';
   badge.classList.toggle('hidden', !chatUnread);
-  // Centelleo dorado (Renier): brilla hasta abrir/leer el chat.
   $('chatBox').classList.toggle('hasUnread', chatUnread > 0);
+  // Luz fucsia intermitente en pantalla (Renier, 2026-12-27): se ve
+  // aunque el chat quede fuera de pantalla en horizontal. Fucsia vivo
+  // porque contrasta en tapete azul, rojo y blanco sin parecer error.
+  const alert = $('chatAlert');
+  if (alert) {
+    alert.classList.toggle('hidden', !chatUnread);
+    $('chatAlertCount').textContent = chatUnread ? String(chatUnread) : '';
+  }
+}
+function chatVisible() {
+  const box = $('chatBox');
+  if (!box || box.classList.contains('hidden') || box.classList.contains('collapsed')) return false;
+  const r = box.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
 }
 function noteChatActivity(fromOther) {
   if (!fromOther) return;
-  if ($('chatBox').classList.contains('collapsed')) { chatUnread += 1; renderChatBadge(); }
+  if (!chatVisible()) { chatUnread += 1; renderChatBadge(); }
 }
+(function wireChatAlert() {
+  const alert = $('chatAlert'); if (!alert) return;
+  alert.onclick = () => {
+    if (typeof setChatCollapsed === 'function') setChatCollapsed(false);
+    clearChatUnread();
+    $('chatBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+})();
 function clearChatUnread() { chatUnread = 0; renderChatBadge(); }
 function addChat(line) { const d = document.createElement('div'); d.textContent = line; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e6; noteChatActivity(true); }
 function blockedNames() { try { return JSON.parse(localStorage.getItem('dominoBloqueados') || '[]'); } catch (e) { return []; } }
@@ -1257,11 +1285,30 @@ function seatName(seat) {
   return 'Asiento ' + seat;
 }
 
+// Botella de ron que cambia de esquina durante el partido
+// (Renier, 2026-12-27): avanza al terminar cada data y, si la
+// data se alarga, cada 40 s en la mesa. Se desliza detrás de la
+// cadena (CSS), sin capturar toques; con reducir movimiento el
+// cambio es directo, sin deslizamiento.
+let botellaEsquina = 0;
+let botellaUltimaFase = '';
+function moverBotella() {
+  const b = $('botellaRon'); if (!b) return;
+  b.classList.remove('esquina' + botellaEsquina);
+  botellaEsquina = (botellaEsquina + 1) % 4;
+  b.classList.add('esquina' + botellaEsquina);
+}
+setInterval(() => {
+  if (!state || !['playing', 'handEnd', 'saleTu', 'picking', 'salida'].includes(state.phase)) return;
+  moverBotella();
+}, 40000);
 function render() {
   if (!state) return;
   $('home').classList.add('hidden');
   $('chatBox').classList.remove('hidden');
   const inLobby = state.phase === 'lobby';
+  if (state.phase === 'handEnd' && botellaUltimaFase !== 'handEnd') moverBotella();
+  botellaUltimaFase = state.phase;
   document.body.classList.toggle('inLobby', inLobby);
   document.querySelectorAll('.lobbyQuick').forEach((b) => b.classList.toggle('hidden', !inLobby));
   if (!inLobby) { prevLobbyPlayers = null; prevLobbyCode = null; }
@@ -2135,11 +2182,7 @@ function renderTable() {
       pichon: 'Se te voló el pichón',
       gavilan: 'Querías matar un gavilán con una tusa',
     }[ej.level] || 'Te tiraste del quinto piso';
-    const bajitoTxt = {
-      acomer: '¡A comer aquí!',
-      crucen: 'Crucen, que no vienen carros',
-      voltus: 'Vamos, únete como Voltus 5',
-    }[ej.level] || '¡A comer aquí!';
+    const bajitoTxt = fraseTranque(ej);
     sign.textContent = ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + ejNames + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
@@ -2903,11 +2946,7 @@ function renderCount(m, counting) {
       pichon: 'Se te voló el pichón',
       gavilan: 'Querías matar un gavilán con una tusa',
     }[ej.level] || 'Te tiraste del quinto piso';
-    const bajitoTxtE = {
-      acomer: '¡A comer aquí!',
-      crucen: 'Crucen, que no vienen carros',
-      voltus: 'Vamos, únete como Voltus 5',
-    }[ej.level] || '¡A comer aquí!';
+    const bajitoTxtE = fraseTranque(ej);
     h += '<div class="countNote">' + (ej.kind === 'gallinaDientes'
       ? '🐔😂 ' + namesE + ': «La gallina tenía dientes»'
       : ej.kind === 'conclusiones'
@@ -3334,6 +3373,28 @@ function darAguaSynth() {
     }
   } catch (e) { /* sin audio: la animación sigue */ }
 }
+// Golpe de tranque en la mesa (Renier, 2026-12-27): «Cuando se
+// tire la ficha de tranque que los vasitos, la botella se muevan
+// y las fichas den un pequeño salto». Animación corta, una sola
+// vez, con el mismo disparo que el sonido tranque.mp3 (el servidor
+// lo difunde a toda la mesa): temblor de vasitos y botella y
+// saltico de la cadena entera, que termina en su sitio sin
+// desordenarse. La clase vive en #board, así sobrevive al
+// redibujo de la cadena que llega justo después. Con reducir
+// movimiento no hay salto ni temblor.
+let tranqueGolpeTimer = null;
+function efectoTranqueMesa() {
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const board = $('board'); if (!board) return;
+    board.classList.remove('tranqueGolpe');
+    void board.offsetWidth; // reinicia la animación si se repite
+    board.classList.add('tranqueGolpe');
+    clearTimeout(tranqueGolpeTimer);
+    tranqueGolpeTimer = setTimeout(() => board.classList.remove('tranqueGolpe'), 750);
+    vibrar(50);
+  } catch (e) { /* sin efecto: el juego sigue */ }
+}
 function playSound(kind) {
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
@@ -3344,7 +3405,7 @@ function playSound(kind) {
     // no suena silenciado ni oculto); si el archivo no carga, reserva
     // sintetizada. El toc toc del pase y dar agua quedan como están.
     if (kind === 'ficha') playCelebrationAudio('assets/ficha.mp3', 0.4, 0, 'toc');
-    if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth');
+    if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') { efectoTranqueMesa(); playCelebrationAudio('assets/tranque.mp3', 1, 0, 'tranqueSynth'); }
     if (kind === 'toctoc') {
       // «Toc toc» original de Renier: sus dos toques en su mesa, grabados
       // por él (2026-12-20). Si el archivo no carga, cae a los golpes
@@ -3491,7 +3552,10 @@ function uiSoundSchedule(kind) {
   else if (kind === 'openRoom') { [523, 659, 784].forEach((f, i) => uiTone(ctx, f, i * 0.08, 0.18, 'triangle', 0.05)); }
   else if (kind === 'playerIn') { uiTone(ctx, 1318, 0, 0.28, 'sine', 0.05); uiTone(ctx, 1975, 0, 0.2, 'sine', 0.025); }
   else if (kind === 'playerOut') { uiTone(ctx, 659, 0, 0.14, 'sine', 0.045); uiTone(ctx, 440, 0.11, 0.2, 'sine', 0.045); }
-  else if (kind === 'msgIn') { uiTone(ctx, 720, 0, 0.1, 'sine', 0.055, 430); }
+  else if (kind === 'msgIn') { // Pop más alto (Renier, 2026-12-27), sin tapar toc toc ni ficha.
+    uiTone(ctx, 880, 0, 0.12, 'sine', 0.13, 520);
+    uiTone(ctx, 1320, 0.07, 0.14, 'sine', 0.09, 880);
+  }
   else if (kind === 'msgOut') { uiClick(ctx, 0, 1800, 0.035); }
   else if (kind === 'error') { uiTone(ctx, 165, 0, 0.26, 'sine', 0.07, 130); }
   else if (kind === 'reconnected') { uiTone(ctx, 587, 0, 0.13, 'sine', 0.055); uiTone(ctx, 880, 0.1, 0.19, 'sine', 0.055); }
@@ -3820,11 +3884,7 @@ const FRASES_FINAL_CAPICUA = [
   "¡Toma capicúa pa' que respetes!",
   '¡La última ficha manda! Victoria por capicúa.',
 ];
-const FRASES_FINAL_TRANQUE = [
-  '¡Trancado y ganado! Aquí se juega con cabeza.',
-  '¡Cerró la mesa y se llevó los puntos!',
-  "¡Ni pa' ti, ni pa' nadie! Pa' mi victoria por tranque.",
-];
+const FRASES_FINAL_TRANQUE = FRASES_CIERRE;
 function fraseFinalGanadorHtml(marks, soloServidor) {
   // Prioridad: pollona > capicúa > tranque > general. La pollona se
   // mira también en marks por si la pantalla es Culillo con pollona.
