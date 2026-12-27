@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-27-12">
+<link rel="stylesheet" href="style.css?v=2026-12-27-13">
 </head>
 <body>
 <header>
@@ -59,6 +59,8 @@
   </div>
   <nav class="quickNav" aria-label="Accesos rápidos">
     <button type="button" class="quickBtn" data-goto="nameRow">👤 Mi perfil</button>
+    <button type="button" class="quickBtn" data-goto="friendsBox">👥 Amigos</button>
+    <button type="button" id="tiendaBtn" class="quickBtn tiendaBtn">🛒 Tienda</button>
     <button type="button" class="quickBtn" data-goto="miDominoBox">📊 Estadísticas</button>
     <button type="button" class="quickBtn" data-goto="rankingBox">🏆 Ranking</button>
   </nav>
@@ -99,9 +101,31 @@
       </div>
       <p id="recoverMsg" class="recoverMsg" aria-live="polite"></p>
       <p class="hint">Sin cuentas: el código recupera tus datos mientras el servidor los conserve o un aparato con tu respaldo vuelva a entrar.</p>
+      <div class="mergeBox">
+        <p class="mergeTitle">👑 Unificar con otra cuenta</p>
+        <p class="hint">¿Tienes dos jugadores, como Máster y Mrkubichi? Entra con una cuenta, pega aquí el código de la otra y se suman en esta: pullas, historial, amigos, tapetes y frases, sin duplicar. Solo quien tenga el código secreto de la otra cuenta puede unirla.</p>
+        <label class="recoverLabel" for="mergeCode">Código de tu otra cuenta</label>
+        <input id="mergeCode" maxlength="24" placeholder="DC-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <label class="recoverLabel" for="mergeName">Nombre al unificar</label>
+        <input id="mergeName" maxlength="20" value="Master K" autocomplete="off">
+        <p class="hint">Déjalo como Master K o escribe otro nombre. Si lo borras, queda tu nombre actual.</p>
+        <button type="button" id="mergeBtn" class="big alt">Revisar y unificar</button>
+        <p id="mergeMsg" class="recoverMsg" aria-live="polite"></p>
+        <p class="hint">La otra cuenta queda unida y vacía: su código y su aparato entrarán en esta cuenta, sin duplicar datos. Tras unificar, abre la app en el otro aparato para que también guarde la copia nueva.</p>
+      </div>
     </div>
   </div>
   <div id="presenceBox" class="presenceBox" aria-live="polite">
+    <div id="friendsBox">
+      <h3>👥 Mis amigos <span id="friendsCount" class="friendsCount"></span></h3>
+      <div id="friendRequestsList" class="presenceList friendRequestsList hidden"></div>
+      <div id="friendsList" class="presenceList"><p class="hint">Buscando a tus amigos…</p></div>
+      <div id="blockedListWrap" class="hidden">
+        <h4 class="blockedTitle">🚫 Bloqueados</h4>
+        <div id="blockedList" class="presenceList"></div>
+      </div>
+      <p class="hint">Pide amistad con ➕ Amigo junto a un conectado, en el ranking o en tu cara a cara. Cuando la acepte, verás aquí si está libre, en sala, en partida o desconectado, y podrás retarlo directo. Sin cuentas: tus amigos se guardan con tu jugador en este aparato.</p>
+    </div>
     <h3>🟢 Conectados en la app: <span id="connectedCount">…</span></h3>
     <div id="connectedList" class="presenceList"><p class="hint">Buscando a tu gente…</p></div>
     <h3>⚔️ Retos libres esperando jugar</h3>
@@ -290,9 +314,9 @@
     <div id="pullaCal" class="pullaCal"></div>
     <button id="pullaClaimBtn" class="big">Reclamar</button>
     <label class="pullaFxToggle"><input type="checkbox" id="pullaFxChk"> ✨ Animación al ganar Pullas</label>
-    <h4>🏆 Soportes de fichas</h4>
-    <p class="hint">Tu soporte se ve bajo tus fichas y tu gente lo ve en la mesa. El de madera es el de la casa; los demás se compran con pullas.</p>
-    <div id="pullaShop" class="pullaShop"></div>
+    <h4>🛒 Tienda de la casa</h4>
+    <p class="hint">Tapetes coleccionables, frases premium y soportes de fichas, todo con Pullas. Tu soporte y tu tapete se ven en la mesa y tu gente los ve.</p>
+    <div id="pullaShop"></div>
     <h4>🇨🇺 Tabla de la casa</h4>
     <p id="pullaPos" class="hint"></p>
     <table class="pullaTable"><thead><tr><th>#</th><th>Jugador</th><th>Rango</th><th>Pullas de por vida</th></tr></thead><tbody id="pullaTable"></tbody></table>
@@ -302,6 +326,23 @@
       <li>⏱️ Tiempo en la mesa: 2 pullas por minuto jugando, hasta 60 al día.</li>
       <li>🏆 Ganar partidos: 25 pullas; pollona +25, zapato +15 y Culillo +25 de extra. En Carga Tasajo: 1.º 25, 2.º 15, 3.º 10.</li>
     </ul>
+  </div>
+</div>
+
+<div id="tiendaBox" class="modal hidden" role="dialog" aria-live="polite" aria-label="Tienda de la casa">
+  <div class="card pullaCard tiendaCard">
+    <div class="pullaHead">
+      <img class="pullaCoinBig" src="assets/pulla.png" alt="Moneda Pulla de Dominó Cubano" width="74" height="74">
+      <div>
+        <h3>🛒 Tienda</h3>
+        <p class="pullaSaldoLine">Tu saldo: <b id="tiendaSaldo">0</b> P</p>
+        <p class="hint tiendaHint">La Pulla es la moneda de la casa: no vale dinero, se gana jugando y entrando cada día.</p>
+      </div>
+      <button id="tiendaClose" type="button" class="pullaCloseBtn">Cerrar</button>
+    </div>
+    <p id="tiendaFundador" class="fundadorAviso hidden">👑 <b>Fundador · precio de socio</b><br>Los tapetes y las frases premium son tuyos, desbloqueados sin gastar Pullas. Tú eres el dueño de la mesa.</p>
+    <div id="tiendaShop"></div>
+    <button type="button" id="tiendaPullaBtn" class="big alt">📅 Ver Tu Pulla: calendario y cómo ganar</button>
   </div>
 </div>
 
@@ -331,6 +372,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-27-12"></script>
+<script src="client.js?v=2026-12-27-13"></script>
 </body>
 </html>

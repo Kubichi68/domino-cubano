@@ -11,7 +11,7 @@ function refreshTapeteLocks() {
   document.querySelectorAll('.tapeteBtn.premium').forEach((b) => {
     const id = b.dataset.tapete; const has = tapeteOwned(id);
     const fundador = typeof pulla !== 'undefined' && pulla && pulla.founder;
-    b.textContent = (has ? (fundador ? '👑 ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id]);
+    b.textContent = (has ? (fundador ? '👑 ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id] + ' P');
     b.classList.toggle('bloqueado', !has);
   });
   if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
@@ -37,7 +37,7 @@ function applyTapete(name) {
 applyTapete(localStorage.getItem('dominoTapete') || 'azul');
 document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => {
   const id = b.dataset.tapete;
-  if (!tapeteOwned(id)) { send({ type: 'buyTapete', tapete: id }); return; }
+  if (!tapeteOwned(id)) { send({ type: 'buyTapete', tapete: id, ...identityPayload() }); return; }
   applyTapete(id);
 }; });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
@@ -133,7 +133,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-12';
+const CLIENT_BUILD = '2026-12-27-13';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -259,12 +259,24 @@ function connect() {
     }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
-    if (msg.type === 'chatNotice') addChat('🛡️ ' + msg.text);
+    if (msg.type === 'chatNotice') { addChat('🛡️ ' + msg.text); if (!$('home').classList.contains('hidden')) pullaToast(msg.text); }
     if (msg.type === 'matchCancelled') pullaToast('🤝 Partida cancelada de mutuo acuerdo: no cuenta. Todos a la sala.');
     if (msg.type === 'roomClosed') { exitToHome(); $('homeErr').textContent = (msg.byName || 'El anfitrión') + ' canceló la sala. Puedes crear otra o entrar con un código.'; }
     if (msg.type === 'sound') playSound(msg.sound);
     if (msg.type === 'celebrate') celebrate(msg.kind, msg.marks, msg.youWon, msg);
-    if (msg.type === 'pulla') { pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla(); }
+    if (msg.type === 'pulla') {
+      // Cuenta unificada: si el servidor me pasa a la cuenta unida,
+      // este aparato adopta su identidad y su nombre (Master K).
+      if (msg.pid && msg.pid !== pid) {
+        pid = msg.pid;
+        try { localStorage.setItem('dominoPid', pid); if (msg.name) localStorage.setItem('dominoName', msg.name); } catch (e) {}
+        if (msg.name) $('name').value = msg.name;
+      }
+      pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeAutoPulla();
+    }
+    if (msg.type === 'mergePreviewResult') confirmMerge(msg);
+    if (msg.type === 'mergeResult') applyMergeResult(msg);
+    if (msg.type === 'mergeNotice') { pullaToast(msg.text); vibrar(200); }
     if (msg.type === 'recoverResult') applyRecovered(msg);
     if (msg.type === 'pullaReward') showPullaReward(msg);
     if (msg.type === 'presence') renderPresence(msg);
@@ -272,6 +284,8 @@ function connect() {
     if (msg.type === 'challengeSent') pullaToast('⚔️ Reto enviado a ' + msg.toName + '. Esperando respuesta…');
     if (msg.type === 'challengeNotice') pullaToast(msg.text);
     if (msg.type === 'challengeDone') hideChallengeInvite(msg.id);
+    if (msg.type === 'friendNotice') pullaToast(msg.text);
+    if (msg.type === 'friendRequestIn') { pullaToast('👥 ' + msg.fromName + ' te pidió amistad. Míralo en 👥 Mis amigos.'); vibrar(200); }
   };
 }
 // Latido (Renier, 2026-12-24: «Se volvió a bloquear» en plena
@@ -500,23 +514,136 @@ function maybeAutoPulla() {
   pullaAutoShown = true;
   openPulla();
 }
-function openPulla() { $('pullaBox').classList.remove('hidden'); renderPulla(); send({ type: 'pullaRefresh' }); }
+function openPulla() { $('pullaBox').classList.remove('hidden'); renderPulla(); send({ type: 'pullaRefresh', ...identityPayload() }); }
 function closePulla() { $('pullaBox').classList.add('hidden'); }
 $('pullaChip').onclick = openPulla;
 $('pullaClose').onclick = closePulla;
-$('pullaClaimBtn').onclick = () => send({ type: 'claimDaily' });
+$('pullaClaimBtn').onclick = () => send({ type: 'claimDaily', ...identityPayload() });
+$('tiendaBtn').onclick = openTienda;
+$('tiendaClose').onclick = closeTienda;
+$('tiendaPullaBtn').onclick = () => { closeTienda(); openPulla(); };
 // Conectados, retos libres y reto directo (Renier, 2026-12-25):
 // en la sala general se ve cuántos hay conectados y sus nombres
 // con estado libre / en sala / en partida, sin fotos; los retos
 // libres esperando con botón «Entrar», y «Retar» junto a cada
 // conectado libre. Todo en vivo, sin recargar.
-let presenceData = { connected: [], challenges: [] };
+let presenceData = { connected: [], challenges: [], friends: null };
+// Amistades (Renier, 2026-12-27): solicitar desde conectados,
+// ranking y cara a cara; solicitudes recibidas y lista de amigos
+// con estado en vivo en la sala general. Sin fotos aquí: la foto
+// sigue solo en la sala. Las máquinas no llevan botón.
+function friendControl(state, friendId, name) {
+  if (!friendId || !state || state === 'yo' || state === 'bloqueado') return null;
+  if (state === 'ninguna') {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'friendBtn'; btn.textContent = '➕ Amigo';
+    btn.title = 'Pedir amistad a ' + name;
+    btn.onclick = () => {
+      const n = myName(); if (!n) return;
+      withNormas(() => send({ type: 'friendRequest', targetId: friendId, ...identityPayload(), name: n }));
+    };
+    return btn;
+  }
+  const chip = document.createElement('span');
+  chip.className = 'friendChip friendChip-' + state;
+  chip.textContent = state === 'amigos' ? '✓ Amigos' : state === 'enviada' ? '✉️ Solicitud enviada' : '📩 Te pidió amistad';
+  return chip;
+}
+const FRIEND_STATUS = { libre: '🟢 Libre', sala: '🪑 En sala', partida: '🎲 En partida', desconectado: '⚪ Desconectado' };
+function renderFriends(data) {
+  if (!data) return;
+  presenceData.friends = data;
+  const list = $('friendsList'); if (!list) return;
+  const friends = data.list || [];
+  const requests = data.requests || [];
+  const blocked = data.blocked || [];
+  const count = $('friendsCount');
+  if (count) {
+    const online = friends.filter((f) => f.status !== 'desconectado').length;
+    count.textContent = friends.length ? '(' + online + ' conectado' + (online === 1 ? '' : 's') + ' de ' + friends.length + ')' : '';
+  }
+  const reqBox = $('friendRequestsList');
+  if (reqBox) {
+    reqBox.innerHTML = '';
+    reqBox.classList.toggle('hidden', !requests.length);
+    for (const req of requests) {
+      const row = document.createElement('div');
+      row.className = 'presenceRow friendReqRow';
+      const left = document.createElement('span');
+      left.className = 'presenceName';
+      left.innerHTML = '📩 <b>' + escapeHtml(req.name) + '</b> <span class="presenceStatus">te pidió amistad</span>';
+      row.appendChild(left);
+      const ok = document.createElement('button');
+      ok.type = 'button'; ok.className = 'presenceBtn friendAcceptBtn'; ok.textContent = 'Aceptar';
+      ok.onclick = () => {
+        const n = myName(); if (!n) return;
+        withNormas(() => send({ type: 'friendReply', targetId: req.id, accept: true, ...identityPayload(), name: n }));
+      };
+      const no = document.createElement('button');
+      no.type = 'button'; no.className = 'presenceBtn friendRejectBtn'; no.textContent = 'Rechazar';
+      no.onclick = () => send({ type: 'friendReply', targetId: req.id, accept: false, ...identityPayload() });
+      row.appendChild(ok); row.appendChild(no);
+      reqBox.appendChild(row);
+    }
+  }
+  list.innerHTML = '';
+  if (!friends.length) {
+    list.innerHTML = '<p class="hint">Todavía no tienes amigos en la mesa. Toca ➕ Amigo junto a un conectado y, cuando acepte, lo verás aquí con su estado.</p>';
+  }
+  for (const friend of friends) {
+    const row = document.createElement('div');
+    row.className = 'presenceRow';
+    const left = document.createElement('span');
+    left.className = 'presenceName';
+    left.innerHTML = '<b>' + escapeHtml(friend.name) + '</b> <span class="presenceStatus">' +
+      (FRIEND_STATUS[friend.status] || friend.status) + (friend.busy ? ' · reto esperando' : '') + '</span>';
+    row.appendChild(left);
+    if (friend.canChallenge && friend.presenceId) {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = '⚔️ Retar';
+      btn.onclick = () => {
+        const n = myName(); if (!n) return;
+        withNormas(() => send({ type: 'challenge', targetId: friend.presenceId, ...identityPayload(), name: n }));
+      };
+      row.appendChild(btn);
+    }
+    const quitar = document.createElement('button');
+    quitar.type = 'button'; quitar.className = 'friendRemoveBtn'; quitar.textContent = 'Quitar';
+    quitar.title = 'Quitar a ' + friend.name + ' de tus amigos';
+    quitar.onclick = () => {
+      if (!confirm('¿Quitar a ' + friend.name + ' de tus amigos? Podrás volver a pedirle amistad cuando quieras.')) return;
+      send({ type: 'friendRemove', targetId: friend.id, ...identityPayload() });
+    };
+    row.appendChild(quitar);
+    list.appendChild(row);
+  }
+  const blockedWrap = $('blockedListWrap');
+  const blockedList = $('blockedList');
+  if (blockedWrap && blockedList) {
+    blockedWrap.classList.toggle('hidden', !blocked.length);
+    blockedList.innerHTML = '';
+    for (const person of blocked) {
+      const row = document.createElement('div');
+      row.className = 'presenceRow';
+      const left = document.createElement('span');
+      left.className = 'presenceName';
+      left.innerHTML = '🚫 <b>' + escapeHtml(person.name) + '</b>';
+      row.appendChild(left);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'presenceBtn friendRejectBtn'; btn.textContent = 'Desbloquear';
+      btn.onclick = () => send({ type: 'friendUnblock', targetId: person.id, ...identityPayload() });
+      row.appendChild(btn);
+      blockedList.appendChild(row);
+    }
+  }
+}
 let challengeInvite = null;
 let challengeTimer = null;
 const MODE_LABELS = { parejas: 'Por parejas', '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena' };
 const PACE_LABELS = { clasica: 'Clásica', expres: 'Exprés', minuto: '1 minuto por turno' };
 function renderPresence(msg) {
-  presenceData = { connected: msg.connected || [], challenges: msg.challenges || [] };
+  presenceData = { connected: msg.connected || [], challenges: msg.challenges || [], friends: msg.friends || presenceData.friends };
+  if (msg.friends) renderFriends(msg.friends);
   const count = $('connectedCount');
   if (count) count.textContent = String(presenceData.connected.length);
   const list = $('connectedList');
@@ -543,6 +670,8 @@ function renderPresence(msg) {
         };
         row.appendChild(btn);
       }
+      const fctl = friendControl(person.friendState, person.friendId, person.name);
+      if (fctl) row.appendChild(fctl);
       list.appendChild(row);
     }
   }
@@ -630,6 +759,8 @@ function renderRanking() {
     const medalla = ['🥇', '🥈', '🥉'][i] || (i + 1);
     tr.innerHTML = '<td class="rankingPos">' + medalla + '</td><td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
       '<td><b>' + row.won + '</b></td><td>' + row.lost + '</td><td>' + row.pollonas + '</td><td>' + row.zapatos + '</td><td>' + row.culillos + '</td>';
+    const fctl = friendControl(row.friendState, row.friendId, row.name);
+    if (fctl) tr.querySelector('.rankingName').appendChild(fctl);
     tbl.appendChild(tr);
   });
   $('rankingHint').textContent = rows.length
@@ -651,6 +782,8 @@ function renderVersus() {
       '<td>' + row.won + '</td><td>' + row.lost + '</td>' +
       '<td>+' + (row.pollonasGiven || 0) + ' / −' + (row.pollonasReceived || 0) + '</td>' +
       '<td>+' + (row.zapatosGiven || 0) + ' / −' + (row.zapatosReceived || 0) + '</td>';
+    const fctl = friendControl(row.friendState, row.friendId, row.name);
+    if (fctl) tr.querySelector('.rankingName').appendChild(fctl);
     tbl.appendChild(tr);
   });
   $('versusHint').textContent = rows.length
@@ -777,11 +910,150 @@ function applyRecovered(msg) {
   renderAvatarBtn();
   sendHello();
 }
+// Unificar cuentas (Renier, 2026-12-27: Máster + Mrkubichi =
+// Master K). Primero se revisa qué se suma y se confirma con
+// calma; solo con el código secreto de la otra cuenta.
+let pendingMergeCode = null;
+$('mergeBtn').onclick = () => {
+  const code = $('mergeCode').value.trim().toUpperCase();
+  const msgEl = $('mergeMsg');
+  if (!code) { msgEl.textContent = 'Pega el código de tu otra cuenta y toca Revisar y unificar.'; return; }
+  if (pulla && pulla.playerCode && code.replace(/[^A-Z0-9]/g, '') === pulla.playerCode.replace(/[^A-Z0-9]/g, '')) {
+    msgEl.textContent = 'Ese es el código de esta misma cuenta: pega el de tu otra cuenta.'; return;
+  }
+  pendingMergeCode = code;
+  msgEl.textContent = 'Revisando tu otra cuenta…';
+  send({ type: 'mergePreview', code, ...identityPayload() });
+};
+function confirmMerge(msg) {
+  const msgEl = $('mergeMsg');
+  if (!msg || !msg.ok) {
+    pendingMergeCode = null;
+    if (msgEl) msgEl.textContent = (msg && msg.message) || 'No se pudo revisar esa cuenta. No se unió nada.';
+    return;
+  }
+  const cur = msg.current || {}; const src = msg.source || {};
+  const newName = $('mergeName').value.trim().slice(0, 20);
+  const nombreFinal = newName || cur.name || 'tu nombre actual';
+  const texto = '👑 Unificar cuentas\n\n' +
+    'Tu cuenta actual: ' + cur.name + ' (' + (cur.balance || 0) + ' pullas, ' + (cur.won || 0) + ' ganadas / ' + (cur.lost || 0) + ' perdidas, ' + (cur.friends || 0) + ' amigos)\n' +
+    'Tu otra cuenta: ' + src.name + ' (' + (src.balance || 0) + ' pullas, ' + (src.won || 0) + ' ganadas / ' + (src.lost || 0) + ' perdidas, ' + (src.friends || 0) + ' amigos, ' + (src.tapetes || 0) + ' tapetes y ' + (src.phrases || 0) + ' frases compradas)\n\n' +
+    'Se sumará todo en tu cuenta actual, sin duplicar partidas ni amigos: pullas, historial, últimos resultados, cara a cara, amigos y solicitudes, tapetes y frases comprados.\n' +
+    'Tu nombre quedará: ' + nombreFinal + '\n' +
+    'La cuenta ' + src.name + ' quedará unida y vacía: su código y su aparato entrarán en esta cuenta.\n\n' +
+    '¿Unir ahora?';
+  if (!confirm(texto)) {
+    pendingMergeCode = null;
+    if (msgEl) msgEl.textContent = 'Unificación cancelada: no se tocó ninguna cuenta.';
+    return;
+  }
+  if (msgEl) msgEl.textContent = 'Unificando tus cuentas…';
+  send({ type: 'mergeAccounts', code: pendingMergeCode, newName, ...identityPayload() });
+  pendingMergeCode = null;
+}
+function applyMergeResult(msg) {
+  const msgEl = $('mergeMsg');
+  if (!msg || !msg.ok) {
+    if (msgEl) msgEl.textContent = (msg && msg.message) || 'No se pudo unificar. No se borró nada.';
+    return;
+  }
+  if (msg.name) {
+    $('name').value = msg.name;
+    try { localStorage.setItem('dominoName', msg.name); } catch (e) {}
+  }
+  $('mergeCode').value = '';
+  if (msgEl) msgEl.textContent = msg.message || '👑 ¡Cuentas unificadas!';
+  pullaToast(msg.message || '👑 ¡Cuentas unificadas!');
+  vibrar(200);
+  sendHello();
+}
+// Tienda de la casa (Renier, 2026-12-27: «deberia haber una
+// pestaña tienda»): una sola vista con tapetes coleccionables,
+// frases premium y soportes, precios en P, comprado/candado y
+// sello Fundador. La misma tienda se pinta en Tu Pulla y en la
+// pestaña 🛒 Tienda, con la misma compra de siempre: comprar
+// funciona también desde la sala general, sin entrar en sala.
+function renderShop(shop) {
+  if (!shop || !pulla) return;
+  shop.innerHTML = '';
+  const section = (title, hint) => {
+    const h = document.createElement('h4');
+    h.className = 'shopSection'; h.textContent = title;
+    shop.appendChild(h);
+    if (hint) {
+      const p = document.createElement('p');
+      p.className = 'hint shopHint'; p.textContent = hint;
+      shop.appendChild(p);
+    }
+    const grid = document.createElement('div');
+    grid.className = 'pullaShop';
+    shop.appendChild(grid);
+    return grid;
+  };
+  const priceBtn = (cls, dataAttr, id, price) =>
+    '<button class="rackBtn ' + cls + '" ' + dataAttr + '="' + id + '"' + (pulla.balance < price ? ' disabled' : '') +
+    '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' P</button>';
+  // Tapetes coleccionables por Pullas.
+  const tapGrid = section('🇨🇺 Tapetes coleccionables', 'El tapete que elijas se ve en tu mesa para toda la sala.');
+  const tapOwned = (pulla.tapetes && pulla.tapetes.owned) || [];
+  ((pulla.tapetes && pulla.tapetes.catalog) || []).forEach((tp) => {
+    const d = document.createElement('div');
+    d.className = 'rackCard tapeteCard';
+    const has = tapOwned.includes(tp.id);
+    d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
+      '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + '</p>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Comprado ✓') + '</span>' +
+        '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
+        : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price));
+    tapGrid.appendChild(d);
+  });
+  // Frases premium por Pullas: compra una vez.
+  const fraseGrid = section('💬 Frases premium', 'Pa\' picar al rival al terminar el partido. Se compran una vez y quedan tuyas.');
+  const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
+  Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
+    const txt = (REACCIONES_FINAL.flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
+    const d = document.createElement('div');
+    d.className = 'rackCard fraseCard';
+    const has = frasesOwned.includes(id);
+    d.innerHTML = '<b>' + escapeHtml(txt) + '</b><p>Frase premium de fin de partida.</p>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Desbloqueada ✓') + '</span>'
+        : priceBtn('buyFrase', 'data-phrase', id, price));
+    fraseGrid.appendChild(d);
+  });
+  // Soportes de fichas por Pullas.
+  const rackGrid = section('🏆 Soportes de fichas', 'Tu soporte se ve bajo tus fichas y tu gente lo ve en la mesa. El de madera es el de la casa.');
+  const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
+  const selected = (pulla.racks && pulla.racks.selected) || 'madera';
+  ((pulla.racks && pulla.racks.catalog) || []).forEach((r) => {
+    const d = document.createElement('div');
+    d.className = 'rackCard' + (selected === r.id ? ' using' : '');
+    const has = owned.includes(r.id);
+    d.innerHTML = '<div class="rackPreview rack-' + r.id + '"><span class="rackTiles">▮▮▮</span></div>' +
+      '<b>' + escapeHtml(r.name) + '</b><p>' + escapeHtml(r.desc) + '</p>' +
+      (has
+        ? (selected === r.id ? '<span class="rackState">En tu mesa ✓</span>' : '<span class="rackState">Comprado ✓</span><button class="rackBtn useRack" data-rack="' + r.id + '">Usar este</button>')
+        : priceBtn('buy', 'data-rack', r.id, r.price));
+    rackGrid.appendChild(d);
+  });
+  shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete, ...identityPayload() }); });
+  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
+  shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase, ...identityPayload() }); });
+  shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack, ...identityPayload() }); });
+  shop.querySelectorAll('.useRack').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack, ...identityPayload() }); });
+}
+function openTienda() {
+  renderPulla();
+  $('tiendaBox').classList.remove('hidden');
+  send({ type: 'pullaRefresh', ...identityPayload() });
+}
+function closeTienda() { $('tiendaBox').classList.add('hidden'); }
+
 function renderPulla() {
   const chip = $('pullaChip');
   renderRanking();
   renderVersus();
   renderMiDomino();
+  if (pulla && pulla.friends) renderFriends(pulla.friends);
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
@@ -812,50 +1084,10 @@ function renderPulla() {
     cal.appendChild(d);
   });
   refreshTapeteLocks();
-  // Tienda de soportes
-  const shop = $('pullaShop'); shop.innerHTML = '';
-  const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
-  const selected = (pulla.racks && pulla.racks.selected) || 'madera';
-  ((pulla.racks && pulla.racks.catalog) || []).forEach((r) => {
-    const d = document.createElement('div');
-    d.className = 'rackCard' + (selected === r.id ? ' using' : '');
-    const has = owned.includes(r.id);
-    d.innerHTML = '<div class="rackPreview rack-' + r.id + '"><span class="rackTiles">▮▮▮</span></div>' +
-      '<b>' + escapeHtml(r.name) + '</b><p>' + escapeHtml(r.desc) + '</p>' +
-      (has
-        ? (selected === r.id ? '<span class="rackState">En tu mesa ✓</span>' : '<button class="rackBtn" data-rack="' + r.id + '">Usar este</button>')
-        : '<button class="rackBtn buy" data-rack="' + r.id + '"' + (pulla.balance < r.price ? ' disabled' : '') + '><img class="coinMini" src="assets/pulla.png" alt=""> ' + r.price + ' pullas</button>');
-    shop.appendChild(d);
-  });
-  shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack }); });
-  shop.querySelectorAll('.rackBtn:not(.buy)').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack }); });
-  // Frases premium por Pullas (Renier, 2026-12-27): compra una vez.
-  const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
-  Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
-    const txt = (REACCIONES_FINAL.flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
-    const d = document.createElement('div');
-    d.className = 'rackCard fraseCard';
-    const has = frasesOwned.includes(id);
-    d.innerHTML = '<b>' + escapeHtml(txt) + '</b><p>Frase premium de fin de partida.</p>' +
-      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Desbloqueada ✓') + '</span>'
-        : '<button class="rackBtn buyFrase" data-phrase="' + id + '"' + (pulla.balance < price ? ' disabled' : '') + '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' pullas</button>');
-    shop.appendChild(d);
-  });
-  shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase }); });
-  // Tapetes premium por Pullas (Renier, 2026-12-27).
-  const tapOwned = (pulla.tapetes && pulla.tapetes.owned) || [];
-  ((pulla.tapetes && pulla.tapetes.catalog) || []).forEach((tp) => {
-    const d = document.createElement('div');
-    d.className = 'rackCard tapeteCard';
-    const has = tapOwned.includes(tp.id);
-    d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
-      '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + (pulla.founder && has ? ' 👑 Fundador · precio de socio.' : '') + '</p>' +
-      (has ? '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
-        : '<button class="rackBtn buyTapete" data-tapete="' + tp.id + '"' + (pulla.balance < tp.price ? ' disabled' : '') + '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + tp.price + ' pullas</button>');
-    shop.appendChild(d);
-  });
-  shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete }); });
-  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
+  renderShop($('pullaShop'));
+  renderShop($('tiendaShop'));
+  const ts = $('tiendaSaldo'); if (ts) ts.textContent = pulla.balance;
+  const tf = $('tiendaFundador'); if (tf) tf.classList.toggle('hidden', !pulla.founder);
   // Tabla de la casa
   const tbl = $('pullaTable'); tbl.innerHTML = '';
   (pulla.table || []).forEach((row, i) => {
