@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-12';
+const BUILD = '2026-12-27-13';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -420,7 +420,7 @@ function connectedSnapshot() {
   for (const ch of pendingChallenges.values()) { busy.add(ch.fromKey); busy.add(ch.toKey); }
   for (const entry of presence.values()) {
     if (!entry.name || !entry.ws || entry.ws.readyState !== 1) continue;
-    byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, status: 'libre', busy: busy.has(entry.key), entry, player: null, room: null });
+    byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, pid: entry.pid || null, status: 'libre', busy: busy.has(entry.key), entry, player: null, room: null });
   }
   // Quien está sentado en una sala manda sobre su presencia en la
   // sala general (otra pestaña, reconexión): no sale «libre» si
@@ -434,7 +434,7 @@ function connectedSnapshot() {
       byKey.set(key, {
         key,
         id: entry ? entry.id : (p.presenceId || (p.presenceId = 'u' + Math.random().toString(36).slice(2, 12))),
-        name: p.name,
+        name: p.name, pid: p.pid || (entry && entry.pid) || null,
         status: ACTIVE_PHASES.includes(room.phase) ? 'partida' : 'sala',
         busy: busy.has(key), entry, player: p, room,
       });
@@ -517,14 +517,23 @@ function broadcastPresence(force) {
   for (const entry of recipients) {
     const mine = connected.find((x) => x.key === entry.key);
     const iAmFree = !!(mine && mine.status === 'libre' && entry.name);
+    const myWallet = entry.pid ? wallets.get(entry.pid) || null : null;
     sendToPresence(entry, {
       type: 'presence', build: BUILD,
-      connected: connected.map((x) => ({
-        id: x.id, name: x.name, status: x.status, busy: !!x.busy,
-        me: x.key === entry.key,
-        canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
-      })),
+      connected: connected.map((x) => {
+        const otherWallet = x.pid ? wallets.get(x.pid) || null : null;
+        return {
+          id: x.id, name: x.name, status: x.status, busy: !!x.busy,
+          me: x.key === entry.key,
+          canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
+          // Amistades: solo el id público opaco y mi estado con esa
+          // persona; nunca su pid, su token ni su foto.
+          friendId: otherWallet ? ensurePublicId(otherWallet) : null,
+          friendState: x.key === entry.key ? 'yo' : friendStateFor(myWallet, x.pid, otherWallet ? ensurePublicId(otherWallet) : null, x.name),
+        };
+      }),
       challenges,
+      friends: myWallet ? friendsPayload(myWallet, connected) : { list: [], requests: [], sent: [], blocked: [] },
     });
   }
 }
@@ -664,18 +673,21 @@ function tapetesOwned(w) {
   return w.tapetesOwned;
 }
 // Pack Fundador (sorpresa pa' Renier, 2026-12-27: «¿Y no hay una
-// rebaja pa mí Bro» / «Sorprendeme»): su jugador «Máster» y en sala
-// general «Mrkubichi» ven tapetes y frases premium desbloqueados
-// gratis, con sello «👑 Fundador · precio de socio», sin gastar
-// Pullas. Riesgo honesto: sin cuentas, quien se ponga ese nombre
-// también lo vería; el código de jugador es secreto y no se puede
-// usar como llave sin pedírselo en cada entrada, así que la llave
-// es el nombre. Lo desbloqueado NO se guarda como comprado en la
-// cartera/respaldo: si cambia de nombre, vuelve el candado.
-const FUNDADOR_NOMBRES = ['master', 'mrkubichi'];
+// rebaja pa mí Bro» / «Sorprendeme»): su jugador «Máster», en sala
+// general «Mrkubichi» y su nombre unificado «Master K» («las
+// puedo unificar y dejar como Master K») ven tapetes y frases
+// premium desbloqueados gratis, con sello «👑 Fundador · precio
+// de socio», sin gastar Pullas. Con o sin tilde y en cualquier
+// mayúscula. Riesgo honesto: sin cuentas, quien se ponga ese
+// nombre también lo vería; el código de jugador es secreto y no
+// se puede usar como llave sin pedírselo en cada entrada, así que
+// la llave es el nombre. Lo desbloqueado NO se guarda como
+// comprado en la cartera/respaldo: si cambia de nombre, vuelve el
+// candado.
+const FUNDADOR_NOMBRES = ['master', 'mrkubichi', 'master k', 'masterk'];
 function esFundador(w) {
   if (!w || !w.name) return false;
-  const n = String(w.name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const n = String(w.name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
   return FUNDADOR_NOMBRES.includes(n);
 }
 function frasesPremiumEfectivas(w) { return esFundador(w) ? Object.keys(FRASES_PREMIUM) : frasesPremiumOwned(w).slice(); }
@@ -715,7 +727,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -808,7 +820,22 @@ function walletByPlayerCode(raw) {
   const code = normalizePlayerCode(raw);
   if (!code) return null;
   for (const w of wallets.values()) if (normalizePlayerCode(w.playerCode) === code) return w;
+  // Código de una cuenta ya unificada: entra en la cuenta unida.
+  for (const w of wallets.values()) {
+    if (Array.isArray(w.mergedCodes) && w.mergedCodes.some((c) => normalizePlayerCode(c) === code)) return w;
+  }
   return null;
+}
+// Cuenta unificada -> su cuenta destino, si ya volvió al servidor.
+function resolveMergedWallet(w) {
+  let cur = w; const seen = new Set();
+  while (cur && cur.mergedIntoPid && !seen.has(cur.pid)) {
+    seen.add(cur.pid);
+    const target = wallets.get(cur.mergedIntoPid);
+    if (!target) return cur;
+    cur = target;
+  }
+  return cur;
 }
 function ensurePlayerCode(w) {
   const current = normalizePlayerCode(w.playerCode);
@@ -845,16 +872,489 @@ function sanitizeVersus(raw) {
     if (!won && !lost && !pollonasGiven && !pollonasReceived && !zapatosGiven && !zapatosReceived) continue;
     const name = String(row.name || 'Jugador').trim().slice(0, 20) || 'Jugador';
     out[pid] = { name, won, lost, pollonasGiven, pollonasReceived, zapatosGiven, zapatosReceived };
+    if (sanitizePublicId(row.friendId)) out[pid].friendId = sanitizePublicId(row.friendId);
     if (Object.keys(out).length >= 200) break;
   }
   return out;
 }
 function ensureVersus(w) { w.versus = sanitizeVersus(w.versus); return w.versus; }
 function versusTable(w) {
-  return Object.values(ensureVersus(w))
-    .sort((a, b) => (b.won + b.lost) - (a.won + a.lost) || b.won - a.won || a.name.localeCompare(b.name))
+  return Object.entries(ensureVersus(w))
+    .sort((a, b) => (b[1].won + b[1].lost) - (a[1].won + a[1].lost) || b[1].won - a[1].won || a[1].name.localeCompare(b[1].name))
     .slice(0, 50)
-    .map((r) => ({ name: r.name, played: r.won + r.lost, won: r.won, lost: r.lost, pollonasGiven: r.pollonasGiven, pollonasReceived: r.pollonasReceived, zapatosGiven: r.zapatosGiven, zapatosReceived: r.zapatosReceived }));
+    .map(([pid, r]) => {
+      const rivalWallet = wallets.get(pid) || null;
+      const friendId = rivalWallet ? ensurePublicId(rivalWallet) : sanitizePublicId(r.friendId);
+      return { name: r.name, played: r.won + r.lost, won: r.won, lost: r.lost, pollonasGiven: r.pollonasGiven, pollonasReceived: r.pollonasReceived, zapatosGiven: r.zapatosGiven, zapatosReceived: r.zapatosReceived, friendId, friendState: friendStateFor(w, pid, friendId, r.name) };
+    });
+}
+// Amistades (Renier, 2026-12-27: «se puede solicitar amistad y
+// tener amigos, para que aparezcan amigos conectados»). Sin
+// cuentas: la identidad es la cartera de siempre (pid en el
+// aparato + código de jugador). A los demás solo viaja un id
+// público opaco y aleatorio por cartera (publicId): nunca el pid
+// ajeno (que entra como ese jugador), ni el código, ni la foto.
+// Amistad mutua solo tras aceptar. Vive en la cartera y en la
+// copia de respaldo del aparato, saneado al restaurar, como el
+// ranking y el cara a cara. Límite honesto: si Render redespliega
+// y ningún aparato con respaldo vuelve a entrar, la cartera del
+// servidor se puede perder y con ella las amistades hasta que ese
+// aparato restaure su copia; al volver, reconcileFriends vuelve a
+// coser los dos lados sin duplicar. Las máquinas no tienen
+// cartera ni amistades, y los nombres de máquina quedan fuera
+// como en el ranking.
+const FRIENDS_MAX = 200;
+const FRIEND_REQ_IN_MAX = 50;
+const FRIEND_REQ_OUT_MAX = 20;
+const FRIEND_REQ_MAX = Number(process.env.DOMINO_FRIEND_REQ_MAX) > 0 ? Number(process.env.DOMINO_FRIEND_REQ_MAX) : 10;
+const FRIEND_REQ_WINDOW_MS = Number(process.env.DOMINO_FRIEND_REQ_WINDOW_MS) > 0 ? Number(process.env.DOMINO_FRIEND_REQ_WINDOW_MS) : 10 * 60 * 1000;
+const FRIEND_REJECT_COOLDOWN_MS = Number(process.env.DOMINO_FRIEND_REJECT_COOLDOWN_MS) > 0 ? Number(process.env.DOMINO_FRIEND_REJECT_COOLDOWN_MS) : 24 * 60 * 60 * 1000;
+function sanitizePublicId(raw) {
+  const s = String(raw || '');
+  return /^j[A-Za-z0-9_-]{8,40}$/.test(s) ? s : null;
+}
+function generatePublicId() { return 'j' + crypto.randomBytes(12).toString('hex'); }
+function walletByPublicId(raw) {
+  const id = sanitizePublicId(raw);
+  if (!id) return null;
+  for (const w of wallets.values()) if (sanitizePublicId(w.publicId) === id) return w;
+  for (const w of wallets.values()) {
+    if (Array.isArray(w.mergedPublicIds) && w.mergedPublicIds.includes(id)) return w;
+  }
+  return null;
+}
+function ensurePublicId(w) {
+  if (!w) return null;
+  const current = sanitizePublicId(w.publicId);
+  const owner = current ? walletByPublicId(current) : null;
+  if (current && (!owner || owner === w)) { w.publicId = current; return current; }
+  let id = generatePublicId();
+  while (walletByPublicId(id)) id = generatePublicId();
+  w.publicId = id;
+  saveWalletsSoon();
+  return id;
+}
+function sanitizeFriendEntries(raw, max, timeKey) {
+  const out = []; const seen = new Set();
+  if (!Array.isArray(raw)) return out;
+  for (const e of raw) {
+    if (!e || typeof e !== 'object') continue;
+    const pid = sanitizePid(e.pid);
+    const id = sanitizePublicId(e.id);
+    if (!pid && !id) continue;
+    const key = pid || id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const t = Number(e[timeKey]);
+    out.push({
+      pid: pid || null, id: id || null,
+      name: censor(String(e.name || 'Jugador')).trim().slice(0, 20) || 'Jugador',
+      [timeKey]: Number.isFinite(t) && t > 0 && t <= Date.now() + 86400000 ? Math.floor(t) : Date.now(),
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+function friendEntryMatches(e, pid, publicId) {
+  return !!e && ((pid && e.pid === pid) || (publicId && e.id === publicId));
+}
+function findFriendEntry(list, pid, publicId) {
+  return (Array.isArray(list) ? list : []).find((e) => friendEntryMatches(e, pid, publicId)) || null;
+}
+function withoutFriendEntry(list, pid, publicId) {
+  return (Array.isArray(list) ? list : []).filter((e) => !friendEntryMatches(e, pid, publicId));
+}
+function ensureFriends(w) {
+  if (!w) return w;
+  w.friends = sanitizeFriendEntries(w.friends, FRIENDS_MAX, 'since');
+  w.friendReqIn = sanitizeFriendEntries(w.friendReqIn, FRIEND_REQ_IN_MAX, 'at');
+  w.friendReqOut = sanitizeFriendEntries(w.friendReqOut, FRIEND_REQ_OUT_MAX, 'at');
+  w.blockedFriends = sanitizeFriendEntries(w.blockedFriends, FRIENDS_MAX, 'at');
+  w.friendRemoved = sanitizeFriendEntries(w.friendRemoved, FRIENDS_MAX, 'at');
+  w.friendReqRejected = sanitizeFriendEntries(w.friendReqRejected, FRIENDS_MAX, 'at');
+  const now = Date.now();
+  w.friendReqTimes = (Array.isArray(w.friendReqTimes) ? w.friendReqTimes : [])
+    .map(Number).filter((t) => Number.isFinite(t) && t > now - FRIEND_REQ_WINDOW_MS && t <= now + 60000).slice(-50);
+  // Nadie es amigo de sí mismo, y un bloqueo manda sobre amistad
+  // y solicitudes: lo bloqueado no queda ni como amigo ni pidiendo.
+  const myId = sanitizePublicId(w.publicId);
+  for (const field of ['friends', 'friendReqIn', 'friendReqOut', 'blockedFriends', 'friendRemoved', 'friendReqRejected']) {
+    w[field] = w[field].filter((e) => e.pid !== w.pid && !(myId && e.id === myId));
+  }
+  for (const b of w.blockedFriends) {
+    w.friends = withoutFriendEntry(w.friends, b.pid, b.id);
+    w.friendReqIn = withoutFriendEntry(w.friendReqIn, b.pid, b.id);
+    w.friendReqOut = withoutFriendEntry(w.friendReqOut, b.pid, b.id);
+  }
+  for (const f of w.friends) {
+    w.friendReqIn = withoutFriendEntry(w.friendReqIn, f.pid, f.id);
+    w.friendReqOut = withoutFriendEntry(w.friendReqOut, f.pid, f.id);
+  }
+  return w;
+}
+function friendStateFor(myWallet, otherPid, otherPublicId, otherName) {
+  if (!myWallet || (!otherPid && !otherPublicId)) return null;
+  if (otherName && BOT_NAMES.includes(otherName)) return null;
+  if (otherPid && otherPid === myWallet.pid) return 'yo';
+  ensureFriends(myWallet);
+  if (findFriendEntry(myWallet.blockedFriends, otherPid, otherPublicId)) return 'bloqueado';
+  const otherWallet = (otherPid && wallets.get(otherPid)) || walletByPublicId(otherPublicId);
+  if (otherWallet) {
+    ensureFriends(otherWallet);
+    if (findFriendEntry(otherWallet.blockedFriends, myWallet.pid, ensurePublicId(myWallet))) return 'bloqueado';
+  }
+  if (findFriendEntry(myWallet.friends, otherPid, otherPublicId)) return 'amigos';
+  if (findFriendEntry(myWallet.friendReqOut, otherPid, otherPublicId)) return 'enviada';
+  if (findFriendEntry(myWallet.friendReqIn, otherPid, otherPublicId)) return 'recibida';
+  return 'ninguna';
+}
+function friendsPayload(w, connected) {
+  ensureFriends(w); ensurePublicId(w);
+  const snap = connected || connectedSnapshot();
+  const byPid = new Map(); const byPublicId = new Map();
+  for (const x of snap) {
+    if (x.pid) byPid.set(x.pid, x);
+    const ow = x.pid ? wallets.get(x.pid) : null;
+    if (ow) byPublicId.set(ensurePublicId(ow), x);
+  }
+  const mine = byPid.get(w.pid) || null;
+  const iAmFree = !!(mine && mine.status === 'libre');
+  const order = { libre: 0, sala: 1, partida: 2, desconectado: 3 };
+  const list = w.friends.map((f) => {
+    const x = (f.pid && byPid.get(f.pid)) || (f.id && byPublicId.get(f.id)) || null;
+    const otherWallet = (f.pid && wallets.get(f.pid)) || walletByPublicId(f.id);
+    return {
+      id: otherWallet ? ensurePublicId(otherWallet) : f.id,
+      name: otherWallet ? otherWallet.name : f.name,
+      status: x ? x.status : 'desconectado',
+      busy: !!(x && x.busy),
+      presenceId: x ? x.id : null,
+      canChallenge: !!(iAmFree && x && x.status === 'libre' && !x.busy && !pendingChallengeFor('pid:' + w.pid)),
+    };
+  }).filter((f) => f.id).sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+  const pub = (e) => {
+    const ow = (e.pid && wallets.get(e.pid)) || walletByPublicId(e.id);
+    return { id: ow ? ensurePublicId(ow) : e.id, name: ow ? ow.name : e.name, at: e.at || e.since || null };
+  };
+  return {
+    list,
+    requests: w.friendReqIn.map(pub).filter((r) => r.id),
+    sent: w.friendReqOut.map(pub).filter((r) => r.id),
+    blocked: w.blockedFriends.map(pub).filter((r) => r.id),
+  };
+}
+function sendToWallet(w, obj) {
+  if (!w) return;
+  const entry = presence.get('pid:' + w.pid);
+  if (entry) sendToPresence(entry, obj);
+}
+function sendPullaToWallet(w) { if (w) sendToWallet(w, pullaPayload(w)); }
+function friendsChanged(a, b) {
+  saveWalletsSoon();
+  if (a) sendPullaToWallet(a);
+  if (b && b !== a) sendPullaToWallet(b);
+  broadcastPresence(true);
+}
+function friendNotice(w, text) { sendToWallet(w, { type: 'friendNotice', text }); }
+function clearFriendRequestsBetween(a, b) {
+  ensureFriends(a); ensureFriends(b);
+  a.friendReqIn = withoutFriendEntry(a.friendReqIn, b.pid, ensurePublicId(b));
+  a.friendReqOut = withoutFriendEntry(a.friendReqOut, b.pid, ensurePublicId(b));
+  b.friendReqIn = withoutFriendEntry(b.friendReqIn, a.pid, ensurePublicId(a));
+  b.friendReqOut = withoutFriendEntry(b.friendReqOut, a.pid, ensurePublicId(a));
+}
+function addFriendPair(a, b) {
+  ensureFriends(a); ensureFriends(b);
+  const now = Date.now();
+  if (!findFriendEntry(a.friends, b.pid, ensurePublicId(b))) a.friends.push({ pid: b.pid, id: ensurePublicId(b), name: b.name, since: now });
+  if (!findFriendEntry(b.friends, a.pid, ensurePublicId(a))) b.friends.push({ pid: a.pid, id: ensurePublicId(a), name: a.name, since: now });
+  clearFriendRequestsBetween(a, b);
+  a.friendRemoved = withoutFriendEntry(a.friendRemoved, b.pid, ensurePublicId(b));
+  b.friendRemoved = withoutFriendEntry(b.friendRemoved, a.pid, ensurePublicId(a));
+  a.friendReqRejected = withoutFriendEntry(a.friendReqRejected, b.pid, ensurePublicId(b));
+  b.friendReqRejected = withoutFriendEntry(b.friendReqRejected, a.pid, ensurePublicId(a));
+}
+function removeFriendPair(a, b, tombstone) {
+  ensureFriends(a); ensureFriends(b);
+  a.friends = withoutFriendEntry(a.friends, b.pid, ensurePublicId(b));
+  b.friends = withoutFriendEntry(b.friends, a.pid, ensurePublicId(a));
+  clearFriendRequestsBetween(a, b);
+  if (tombstone) {
+    const now = Date.now();
+    a.friendRemoved = [...withoutFriendEntry(a.friendRemoved, b.pid, ensurePublicId(b)), { pid: b.pid, id: ensurePublicId(b), name: b.name, at: now }].slice(-FRIENDS_MAX);
+    b.friendRemoved = [...withoutFriendEntry(b.friendRemoved, a.pid, ensurePublicId(a)), { pid: a.pid, id: ensurePublicId(a), name: a.name, at: now }].slice(-FRIENDS_MAX);
+  }
+}
+// Al volver un aparato tras un redespliegue, su respaldo puede
+// traer la amistad de un solo lado (el otro aceptó o quitó
+// mientras este no estaba): se cose sin duplicar, y una baja
+// registrada manda sobre la copia vieja del otro aparato.
+function reconcileFriends(w) {
+  ensureFriends(w); ensurePublicId(w);
+  for (const otra of wallets.values()) {
+    if (otra === w) continue;
+    ensureFriends(otra); ensurePublicId(otra);
+    const mineInOther = findFriendEntry(otra.friends, w.pid, ensurePublicId(w));
+    const otherInMine = findFriendEntry(w.friends, otra.pid, ensurePublicId(otra));
+    if (!mineInOther && !otherInMine) continue;
+    const removedAt = Math.max(
+      (findFriendEntry(w.friendRemoved, otra.pid, ensurePublicId(otra)) || {}).at || 0,
+      (findFriendEntry(otra.friendRemoved, w.pid, ensurePublicId(w)) || {}).at || 0);
+    const since = Math.max((mineInOther || {}).since || 0, (otherInMine || {}).since || 0);
+    const blocked = findFriendEntry(w.blockedFriends, otra.pid, ensurePublicId(otra))
+      || findFriendEntry(otra.blockedFriends, w.pid, ensurePublicId(w));
+    if (blocked || removedAt >= since) removeFriendPair(w, otra, removedAt > 0);
+    else addFriendPair(w, otra);
+  }
+}
+function requestFriend(myWallet, targetId) {
+  if (!myWallet) return;
+  ensureFriends(myWallet); ensurePublicId(myWallet);
+  const target = resolveMergedWallet(walletByPublicId(targetId));
+  if (!target || target.mergedIntoPid) { friendNotice(myWallet, 'Ese jugador ya no está en la mesa. No se envió la solicitud.'); return; }
+  ensureFriends(target); ensurePublicId(target);
+  if (target.pid === myWallet.pid) { friendNotice(myWallet, 'No te puedes pedir amistad a ti mismo, campeón.'); return; }
+  if (BOT_NAMES.includes(myWallet.name) || BOT_NAMES.includes(target.name)) { friendNotice(myWallet, 'Las máquinas no tienen amigos en la mesa.'); return; }
+  if (findFriendEntry(myWallet.blockedFriends, target.pid, ensurePublicId(target))) {
+    friendNotice(myWallet, 'Tienes bloqueado a ' + target.name + ': desbloquéalo en 👥 Mis amigos para pedirle amistad.'); return;
+  }
+  if (findFriendEntry(target.blockedFriends, myWallet.pid, ensurePublicId(myWallet))) {
+    friendNotice(myWallet, 'No se pudo enviar la solicitud a ' + target.name + '.'); return;
+  }
+  if (findFriendEntry(myWallet.friends, target.pid, ensurePublicId(target))) { friendNotice(myWallet, 'Ya son amigos, tú y ' + target.name + '.'); friendsChanged(myWallet, target); return; }
+  if (findFriendEntry(myWallet.friendReqOut, target.pid, ensurePublicId(target))
+    || findFriendEntry(target.friendReqIn, myWallet.pid, ensurePublicId(myWallet))) {
+    friendNotice(myWallet, 'Ya le pediste amistad a ' + target.name + ': espera su respuesta.'); return;
+  }
+  if (findFriendEntry(myWallet.friendReqIn, target.pid, ensurePublicId(target))) {
+    friendNotice(myWallet, target.name + ' ya te pidió amistad: acéptala en 👥 Mis amigos.'); friendsChanged(myWallet, target); return;
+  }
+  const rejected = findFriendEntry(target.friendReqRejected, myWallet.pid, ensurePublicId(myWallet));
+  if (rejected && Date.now() - rejected.at < FRIEND_REJECT_COOLDOWN_MS) {
+    friendNotice(myWallet, 'Todavía no puedes volver a pedirle amistad a ' + target.name + '. Prueba más adelante.'); return;
+  }
+  if (myWallet.friendReqOut.length >= FRIEND_REQ_OUT_MAX) { friendNotice(myWallet, 'Tienes muchas solicitudes esperando respuesta. Espera a tu gente.'); return; }
+  if (target.friendReqIn.length >= FRIEND_REQ_IN_MAX) { friendNotice(myWallet, 'No se pudo enviar la solicitud a ' + target.name + ' ahora mismo.'); return; }
+  const now = Date.now();
+  myWallet.friendReqTimes = myWallet.friendReqTimes.filter((t) => now - t < FRIEND_REQ_WINDOW_MS);
+  if (myWallet.friendReqTimes.length >= FRIEND_REQ_MAX) {
+    friendNotice(myWallet, 'Vas muy rápido pidiendo amistades: espera un pelín y sigue con tu gente.'); return;
+  }
+  myWallet.friendReqTimes.push(now);
+  myWallet.friendReqOut.push({ pid: target.pid, id: ensurePublicId(target), name: target.name, at: now });
+  target.friendReqIn.push({ pid: myWallet.pid, id: ensurePublicId(myWallet), name: myWallet.name, at: now });
+  friendNotice(myWallet, '✉️ Solicitud enviada a ' + target.name + '. Cuando la acepte, aparecerá en tus amigos conectados.');
+  // Aviso en vivo si está conectado; si no, la ve al entrar en
+  // 👥 Mis amigos (queda guardada en su cartera y su respaldo).
+  sendToWallet(target, { type: 'friendRequestIn', fromId: ensurePublicId(myWallet), fromName: myWallet.name });
+  friendsChanged(myWallet, target);
+}
+function replyFriend(myWallet, targetId, accept) {
+  if (!myWallet) return;
+  ensureFriends(myWallet); ensurePublicId(myWallet);
+  const target = resolveMergedWallet(walletByPublicId(targetId));
+  const pending = target && (findFriendEntry(myWallet.friendReqIn, target.pid, ensurePublicId(target))
+    || findFriendEntry(target.friendReqOut, myWallet.pid, ensurePublicId(myWallet)));
+  if (!target || !pending) { friendNotice(myWallet, 'Esa solicitud ya no está esperando.'); friendsChanged(myWallet, target); return; }
+  ensureFriends(target);
+  if (accept) {
+    if (findFriendEntry(myWallet.blockedFriends, target.pid, ensurePublicId(target))
+      || findFriendEntry(target.blockedFriends, myWallet.pid, ensurePublicId(myWallet))) {
+      clearFriendRequestsBetween(myWallet, target);
+      friendNotice(myWallet, 'No se pudo aceptar esa solicitud.');
+      friendsChanged(myWallet, target); return;
+    }
+    addFriendPair(myWallet, target);
+    friendNotice(myWallet, '👥 ¡Ya son amigos, tú y ' + target.name + '! Lo verás conectado en Mis amigos.');
+    friendNotice(target, '👥 ' + myWallet.name + ' aceptó tu solicitud. ¡Ya son amigos!');
+  } else {
+    clearFriendRequestsBetween(myWallet, target);
+    myWallet.friendReqRejected = [...withoutFriendEntry(myWallet.friendReqRejected, target.pid, ensurePublicId(target)),
+      { pid: target.pid, id: ensurePublicId(target), name: target.name, at: Date.now() }].slice(-FRIENDS_MAX);
+    friendNotice(myWallet, 'Rechazaste la solicitud de ' + target.name + '.');
+  }
+  friendsChanged(myWallet, target);
+}
+function removeFriend(myWallet, targetId) {
+  if (!myWallet) return;
+  ensureFriends(myWallet);
+  const target = resolveMergedWallet(walletByPublicId(targetId));
+  if (!target || !findFriendEntry(myWallet.friends, target.pid, ensurePublicId(target))) {
+    friendNotice(myWallet, 'Esa persona ya no está en tus amigos.'); friendsChanged(myWallet, target); return;
+  }
+  removeFriendPair(myWallet, target, true);
+  friendNotice(myWallet, 'Quitaste a ' + target.name + ' de tus amigos.');
+  friendsChanged(myWallet, target);
+}
+function unblockFriend(myWallet, targetId) {
+  if (!myWallet) return;
+  ensureFriends(myWallet);
+  const target = resolveMergedWallet(walletByPublicId(targetId));
+  const entry = findFriendEntry(myWallet.blockedFriends, target ? target.pid : null, sanitizePublicId(targetId));
+  if (!entry) { friendNotice(myWallet, 'Esa persona no está bloqueada.'); return; }
+  myWallet.blockedFriends = withoutFriendEntry(myWallet.blockedFriends, entry.pid, entry.id);
+  friendNotice(myWallet, 'Desbloqueaste a ' + (target ? target.name : entry.name) + '. Ya puede pedirte amistad y escribirte en la mesa.');
+  friendsChanged(myWallet, target);
+}
+function stripFriendPids(list, timeKey) {
+  return sanitizeFriendEntries(list, FRIENDS_MAX, timeKey).map((e) => ({ id: e.id, name: e.name, [timeKey]: e[timeKey] })).filter((e) => e.id);
+}
+// Unificar cuentas (Renier, 2026-12-27: «las puedo unificar y
+// dejar como Master K», sus cuentas Máster y Mrkubichi). Ruta
+// segura sin cuentas: solo quien tenga el código secreto de la
+// otra cuenta puede unirla a la actual, con revisión y
+// confirmación antes. Se suma sin duplicar: pullas e historial
+// se suman, tapetes/frases comprados se unen, amigos y
+// solicitudes se unen por persona, últimos resultados por id de
+// partido y cara a cara por rival. La cuenta origen queda vacía
+// y marcada unida: su código y su aparato entran en la cuenta
+// unida, sin resucitar datos duplicados. Límite honesto: si
+// Render redespliega y vuelve primero un aparato con una copia
+// vieja de antes de unificar, esa copia podría restaurar datos
+// ya sumados hasta que la cuenta unida vuelva y los vuelva a
+// vaciar; por eso conviene abrir la app en los dos aparatos tras
+// unificar, para que ambos guarden la copia nueva.
+function ensureMerged(w) {
+  if (!w) return w;
+  w.mergedIntoPid = sanitizePid(w.mergedIntoPid);
+  w.mergedIntoName = w.mergedIntoPid ? (String(w.mergedIntoName || '').trim().slice(0, 20) || null) : null;
+  const at = Number(w.mergedAt);
+  w.mergedAt = w.mergedIntoPid && Number.isFinite(at) && at > 0 ? Math.floor(at) : null;
+  w.mergedFromPids = [...new Set((Array.isArray(w.mergedFromPids) ? w.mergedFromPids : []).map(sanitizePid).filter(Boolean))].slice(0, 20);
+  w.mergedCodes = [...new Set((Array.isArray(w.mergedCodes) ? w.mergedCodes : []).map(normalizePlayerCode).filter(Boolean))].slice(0, 20);
+  w.mergedPublicIds = [...new Set((Array.isArray(w.mergedPublicIds) ? w.mergedPublicIds : []).map(sanitizePublicId).filter(Boolean))].slice(0, 20);
+  return w;
+}
+function mergeSummary(w) {
+  ensureStats(w); ensureFriends(w);
+  return {
+    name: w.name, balance: w.balance || 0, lifetime: w.lifetime || 0,
+    won: w.stats.won, lost: w.stats.lost, pollonas: w.stats.pollonas,
+    friends: w.friends.length, requests: w.friendReqIn.length,
+    tapetes: tapetesOwned(w).length, phrases: frasesPremiumOwned(w).length,
+    recent: ensureRecentResults(w).length,
+  };
+}
+function emptyMergedSource(source, target) {
+  source.balance = 0; source.lifetime = 0; source.wins = 0;
+  source.stats = { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 };
+  source.versus = {}; source.recentResults = []; source.totalTantos = 0;
+  source.friends = []; source.friendReqIn = []; source.friendReqOut = [];
+  source.blockedFriends = []; source.friendRemoved = []; source.friendReqRejected = [];
+  source.owned = ['madera']; source.rack = 'madera';
+  source.phrasesOwned = []; source.tapetesOwned = [];
+  source.streak = 0; source.lastClaim = null;
+  source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
+  source.mergedIntoPid = target.pid; source.mergedIntoName = target.name;
+  source.mergedAt = Date.now();
+  ensureMerged(source);
+}
+function mergeWallets(target, source, newName) {
+  ensureMerged(target); ensureMerged(source);
+  ensureStats(target); ensureStats(source);
+  ensureVersus(target); ensureVersus(source);
+  ensureFriends(target); ensureFriends(source);
+  ensureStreaks(target); ensureStreaks(source);
+  const num = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
+  target.balance = num((target.balance || 0) + (source.balance || 0), 1000000);
+  target.lifetime = Math.max(target.balance, num((target.lifetime || 0) + (source.lifetime || 0), 10000000));
+  target.wins = num((target.wins || 0) + (source.wins || 0), 1000000);
+  for (const k of ['won', 'lost', 'pollonas', 'zapatos', 'culillos']) {
+    target.stats[k] = num(target.stats[k] + source.stats[k], 1000000);
+  }
+  target.totalTantos = num((target.totalTantos || 0) + (source.totalTantos || 0), 10000000);
+  // Racha de victorias: no se suma (los partidos se mezclan en el
+  // tiempo); queda la mayor de las dos y la mejor de las dos.
+  target.winStreak = Math.max(target.winStreak || 0, source.winStreak || 0);
+  target.bestWinStreak = Math.max(target.bestWinStreak || 0, source.bestWinStreak || 0, target.winStreak);
+  const lastA = Date.parse(target.lastMatchAt || '') || 0;
+  const lastB = Date.parse(source.lastMatchAt || '') || 0;
+  target.lastMatchAt = Math.max(lastA, lastB) ? new Date(Math.max(lastA, lastB)).toISOString() : null;
+  // Calendario Pulla: racha mayor y último reclamo más reciente,
+  // para no cobrar dos veces el mismo día con las dos cuentas.
+  target.streak = Math.max(target.streak || 0, source.streak || 0);
+  target.lastClaim = [target.lastClaim, source.lastClaim].filter(Boolean).sort().pop() || null;
+  target.owned = [...new Set([...(target.owned || []), ...(source.owned || [])])];
+  if (!target.owned.includes(target.rack)) target.rack = target.owned.includes(source.rack) ? source.rack : 'madera';
+  target.phrasesOwned = [...new Set([...frasesPremiumOwned(target), ...frasesPremiumOwned(source)])];
+  target.tapetesOwned = [...new Set([...tapetesOwned(target), ...tapetesOwned(source)])];
+  if (!target.avatar && source.avatar) target.avatar = source.avatar;
+  // Cara a cara por rival, sumando; nunca contra uno mismo.
+  for (const [pid, row] of Object.entries(source.versus)) {
+    if (pid === target.pid || pid === source.pid) continue;
+    const cur = target.versus[pid] || (target.versus[pid] = { name: row.name, won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0 });
+    cur.name = row.name || cur.name;
+    for (const k of ['won', 'lost', 'pollonasGiven', 'pollonasReceived', 'zapatosGiven', 'zapatosReceived']) cur[k] = num(cur[k] + row[k], 1000000);
+    if (row.friendId) cur.friendId = row.friendId;
+  }
+  delete target.versus[target.pid]; delete target.versus[source.pid];
+  // Últimos resultados por id de partido, sin duplicar.
+  const recentById = new Map();
+  for (const r of [...ensureRecentResults(target), ...ensureRecentResults(source)]) {
+    if (!recentById.has(r.id)) recentById.set(r.id, r);
+  }
+  target.recentResults = [...recentById.values()]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 10);
+  // Amigos, solicitudes y bloqueos por persona, sin duplicar y
+  // sin quedar amigo de ninguna de las dos cuentas propias.
+  const unionEntries = (a, b, max, timeKey) => {
+    const out = [];
+    for (const e of [...a, ...b]) {
+      if (e.pid === target.pid || e.pid === source.pid) continue;
+      if (e.id && (e.id === ensurePublicId(target) || e.id === ensurePublicId(source))) continue;
+      if (out.some((x) => friendEntryMatches(x, e.pid, e.id))) continue;
+      out.push({ ...e });
+      if (out.length >= max) break;
+    }
+    return out;
+  };
+  target.friends = unionEntries(target.friends, source.friends, FRIENDS_MAX, 'since');
+  target.friendReqIn = unionEntries(target.friendReqIn, source.friendReqIn, FRIEND_REQ_IN_MAX, 'at');
+  target.friendReqOut = unionEntries(target.friendReqOut, source.friendReqOut, FRIEND_REQ_OUT_MAX, 'at');
+  target.blockedFriends = unionEntries(target.blockedFriends, source.blockedFriends, FRIENDS_MAX, 'at');
+  target.friendRemoved = unionEntries(target.friendRemoved, source.friendRemoved, FRIENDS_MAX, 'at');
+  target.friendReqRejected = unionEntries(target.friendReqRejected, source.friendReqRejected, FRIENDS_MAX, 'at');
+  target.friendReqTimes = [...(target.friendReqTimes || []), ...(source.friendReqTimes || [])].slice(-50);
+  const nombre = censor(String(newName || '')).trim().slice(0, 20);
+  if (nombre) target.name = nombre;
+  // Referencias de los demás: quien tenía a la cuenta origen de
+  // amiga/rival pasa a tener a la unida, sin filas duplicadas.
+  for (const otra of wallets.values()) {
+    if (otra === target || otra === source) continue;
+    ensureFriends(otra); ensureVersus(otra);
+    for (const field of ['friends', 'friendReqIn', 'friendReqOut', 'blockedFriends', 'friendRemoved', 'friendReqRejected']) {
+      const e = findFriendEntry(otra[field], source.pid, ensurePublicId(source));
+      if (!e) continue;
+      const ya = findFriendEntry(otra[field], target.pid, ensurePublicId(target));
+      if (ya && ya !== e) otra[field] = otra[field].filter((x) => x !== e);
+      else { e.pid = target.pid; e.id = ensurePublicId(target); e.name = target.name; }
+    }
+    if (otra.versus[source.pid]) {
+      const row = otra.versus[source.pid];
+      const cur = otra.versus[target.pid];
+      if (cur) {
+        for (const k of ['won', 'lost', 'pollonasGiven', 'pollonasReceived', 'zapatosGiven', 'zapatosReceived']) cur[k] = num(cur[k] + row[k], 1000000);
+        cur.name = target.name; cur.friendId = ensurePublicId(target);
+      } else {
+        otra.versus[target.pid] = { ...row, name: target.name, friendId: ensurePublicId(target) };
+      }
+      delete otra.versus[source.pid];
+    }
+  }
+  if (!target.mergedFromPids.includes(source.pid)) target.mergedFromPids.push(source.pid);
+  const sourceCode = ensurePlayerCode(source);
+  if (!target.mergedCodes.includes(sourceCode)) target.mergedCodes.push(sourceCode);
+  const sourcePublicId = ensurePublicId(source);
+  if (!target.mergedPublicIds.includes(sourcePublicId)) target.mergedPublicIds.push(sourcePublicId);
+  // Lo que la origen hubiera unido antes también queda en la unida.
+  for (const pid of source.mergedFromPids) if (!target.mergedFromPids.includes(pid)) target.mergedFromPids.push(pid);
+  for (const code of source.mergedCodes) if (!target.mergedCodes.includes(code)) target.mergedCodes.push(code);
+  for (const id of source.mergedPublicIds) if (!target.mergedPublicIds.includes(id)) target.mergedPublicIds.push(id);
+  target.updatedAt = pullaNow();
+  emptyMergedSource(source, target);
+  ensureFriends(target);
+  saveWalletsSoon();
+  return target;
 }
 function adoptBackup(pid, name, backup) {
   const w = newWallet(pid, name);
@@ -882,6 +1382,29 @@ function adoptBackup(pid, name, backup) {
   w.totalTantos = num(backup.totalTantos, 10000000);
   w.playerCode = normalizePlayerCode(backup.playerCode);
   w.avatar = validAvatar(backup.avatar);
+  // Amistades del respaldo: viajan sin pid ajeno (solo id público
+  // y nombre); al restaurar se resuelve el pid si esa cartera ya
+  // volvió al servidor, y si no, queda por id hasta que vuelva.
+  w.publicId = sanitizePublicId(backup.publicId);
+  const resolve = (list, max, timeKey) => sanitizeFriendEntries(list, max, timeKey).map((e) => {
+    const ow = walletByPublicId(e.id);
+    return { pid: ow ? ow.pid : null, id: e.id, name: ow ? ow.name : e.name, [timeKey]: e[timeKey] };
+  }).filter((e) => e.id);
+  w.friends = resolve(backup.friends, FRIENDS_MAX, 'since');
+  w.friendReqIn = resolve(backup.friendReqIn, FRIEND_REQ_IN_MAX, 'at');
+  w.friendReqOut = resolve(backup.friendReqOut, FRIEND_REQ_OUT_MAX, 'at');
+  w.blockedFriends = resolve(backup.blockedFriends, FRIENDS_MAX, 'at');
+  w.friendRemoved = resolve(backup.friendRemoved, FRIENDS_MAX, 'at');
+  w.friendReqRejected = resolve(backup.friendReqRejected, FRIENDS_MAX, 'at');
+  w.friendReqTimes = Array.isArray(backup.friendReqTimes) ? backup.friendReqTimes : [];
+  w.mergedIntoPid = sanitizePid(backup.mergedIntoPid);
+  w.mergedIntoName = backup.mergedIntoName;
+  w.mergedAt = backup.mergedAt;
+  w.mergedFromPids = backup.mergedFromPids;
+  w.mergedCodes = backup.mergedCodes;
+  w.mergedPublicIds = backup.mergedPublicIds;
+  ensureFriends(w);
+  ensureMerged(w);
   return w;
 }
 function attachWallet(player, msg) {
@@ -892,14 +1415,49 @@ function attachWallet(player, msg) {
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
   ensureStats(w); ensureVersus(w); ensureStreaks(w); ensureRecentResults(w); ensurePlayerCode(w);
-  if (player.name) {
-    w.name = player.name;
-    // Si este jugador cambió de nombre, el cara a cara de los demás
-    // le actualiza el nombre visible sin duplicar su fila.
-    for (const otra of wallets.values()) {
-      if (otra !== w && otra.versus && otra.versus[pid]) otra.versus[pid].name = player.name;
+  ensurePublicId(w); ensureFriends(w); ensureMerged(w);
+  // Cuenta ya unificada: este aparato entra en la cuenta unida,
+  // sin resucitar la origen ni renombrarla con el nombre viejo.
+  let aliased = false;
+  if (w.mergedIntoPid) {
+    const target = wallets.get(w.mergedIntoPid);
+    if (target && target !== w) {
+      player.pid = target.pid;
+      w = target;
+      aliased = true;
+      ensureStats(w); ensureVersus(w); ensureStreaks(w); ensureRecentResults(w);
+      ensurePlayerCode(w); ensurePublicId(w); ensureFriends(w); ensureMerged(w);
     }
   }
+  if (!aliased) {
+    // Copia vieja de una cuenta ya unida a esta, restaurada tras
+    // un redespliegue: ya se sumó una vez, se vuelve a vaciar
+    // para no duplicar pullas ni historial.
+    for (const otra of wallets.values()) {
+      if (otra === w) continue;
+      ensureMerged(otra);
+      if (w.mergedFromPids.includes(otra.pid) && otra.mergedIntoPid !== w.pid) {
+        emptyMergedSource(otra, w);
+        saveWalletsSoon();
+      }
+    }
+  }
+  if (player.name && !aliased) {
+    w.name = player.name;
+    // Si este jugador cambió de nombre, el cara a cara y las
+    // amistades de los demás le actualizan el nombre visible sin
+    // duplicar su fila.
+    for (const otra of wallets.values()) {
+      if (otra === w) continue;
+      if (otra.versus && otra.versus[pid]) otra.versus[pid].name = player.name;
+      ensureFriends(otra);
+      for (const field of ['friends', 'friendReqIn', 'friendReqOut', 'blockedFriends']) {
+        const e = findFriendEntry(otra[field], pid, ensurePublicId(w));
+        if (e) { e.pid = pid; e.id = ensurePublicId(w); e.name = player.name; }
+      }
+    }
+  }
+  reconcileFriends(w);
   // La foto de perfil se ve solo en la sala: círculo junto al
   // nombre y asientos de la sala de espera. En la mesa no va, y en
   // el ranking tampoco (Renier, 2026-12-23: «la foto no debe estar
@@ -907,8 +1465,8 @@ function attachWallet(player, msg) {
   // Solo se sustituye la foto si el mensaje la trae (aunque sea
   // null al quitarla); si no viaja, se conserva la de la cartera o
   // la restaurada del respaldo del aparato.
-  if (msg && msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar);
-  else if (player.avatar) w.avatar = validAvatar(player.avatar);
+  if (!aliased && msg && msg.avatar !== undefined) w.avatar = validAvatar(msg.avatar);
+  else if (!aliased && player.avatar) w.avatar = validAvatar(player.avatar);
   return w;
 }
 function walletOf(player) { return player && player.pid ? wallets.get(player.pid) || null : null; }
@@ -930,7 +1488,7 @@ function pullaTable(forPid) {
   // Tabla de la casa solo de jugadores humanos (Renier, 2026-12-22:
   // «siempre sale jorge»): las máquinas no tienen cartera y sus
   // nombres quedan reservados fuera de la tabla.
-  const all = [...wallets.values()].filter((w) => !w.bot && !BOT_NAMES.includes(w.name)).sort((a, b) => b.lifetime - a.lifetime || a.name.localeCompare(b.name));
+  const all = [...wallets.values()].filter((w) => !w.bot && !w.mergedIntoPid && !BOT_NAMES.includes(w.name)).sort((a, b) => b.lifetime - a.lifetime || a.name.localeCompare(b.name));
   const pos = forPid ? all.findIndex((w) => w.pid === forPid) + 1 : 0;
   return { top: all.slice(0, 20).map((w) => ({ name: w.name, lifetime: w.lifetime, rank: rankOf(w.lifetime).name })), yourPos: pos || null, total: all.length };
 }
@@ -939,13 +1497,13 @@ function rankingTable(forPid) {
   // no tienen cartera y quedan fuera, como en la tabla de pullas.
   // Orden: ganadas, y las pollonas desempatan.
   const all = [...wallets.values()]
-    .filter((w) => !w.bot && !BOT_NAMES.includes(w.name))
+    .filter((w) => !w.bot && !w.mergedIntoPid && !BOT_NAMES.includes(w.name))
     .map((w) => ({ w, st: ensureStats(w) }))
     .filter((x) => x.st.won + x.st.lost > 0)
     .sort((a, b) => b.st.won - a.st.won || b.st.pollonas - a.st.pollonas || b.st.zapatos - a.st.zapatos || b.st.culillos - a.st.culillos || a.st.lost - b.st.lost || a.w.name.localeCompare(b.w.name));
   const pos = forPid ? all.findIndex((x) => x.w.pid === forPid) + 1 : 0;
   return {
-    top: all.slice(0, 20).map((x) => ({ name: x.w.name, won: x.st.won, lost: x.st.lost, pollonas: x.st.pollonas, zapatos: x.st.zapatos, culillos: x.st.culillos })),
+    top: all.slice(0, 20).map((x) => ({ name: x.w.name, won: x.st.won, lost: x.st.lost, pollonas: x.st.pollonas, zapatos: x.st.zapatos, culillos: x.st.culillos, friendId: ensurePublicId(x.w), friendState: forPid && x.w.pid === forPid ? 'yo' : friendStateFor(forPid ? wallets.get(forPid) : null, x.w.pid, ensurePublicId(x.w), x.w.name) })),
     yourPos: pos || null, total: all.length,
   };
 }
@@ -957,7 +1515,7 @@ function pullaPayload(w) {
   const streaks = ensureStreaks(w);
   const versus = versusTable(w);
   return {
-    type: 'pulla', build: BUILD, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
+    type: 'pulla', build: BUILD, pid: w.pid, name: w.name, balance: w.balance, lifetime: w.lifetime, wins: w.wins,
     streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
     todayReward: cal.todayReward, calendar: PULLA_CALENDAR,
     rank: rankOf(w.lifetime),
@@ -967,7 +1525,8 @@ function pullaPayload(w) {
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar) },
+    friends: friendsPayload(w),
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice() },
   };
 }
 function sendPulla(player) {
@@ -1155,8 +1714,9 @@ function recordMatchStats(room, marks) {
       for (const rs of rivalSides) {
         for (const rival of humans[rs] || []) {
           if (!rival.p.pid || rival.p.pid === p.pid) continue;
-          const row = versus[rival.p.pid] || (versus[rival.p.pid] = { name: rival.p.name || 'Jugador', won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0 });
+          const row = versus[rival.p.pid] || (versus[rival.p.pid] = { name: rival.p.name || 'Jugador', won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0, friendId: null });
           row.name = rival.p.name || row.name;
+          row.friendId = ensurePublicId(rival.w);
           if (wonSide) {
             row.won += 1;
             if (pollonaVictims.has(String(rs))) row.pollonasGiven += 1;
@@ -4235,7 +4795,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock'].includes(msg.type)) return;
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
@@ -4247,9 +4807,10 @@ wss.on('connection', (ws) => {
         return;
       }
       ws._recoverAttempts.push(now);
-      const w = walletByPlayerCode(msg.code);
-      if (!w) {
-        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se borró nada de este aparato.' }));
+      const wRaw = walletByPlayerCode(msg.code);
+      const w = resolveMergedWallet(wRaw);
+      if (!w || (w.mergedIntoPid && w === wRaw)) {
+        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: w ? 'Esa cuenta ya se unificó con ' + (w.mergedIntoName || 'otra cuenta') + ': entra con la cuenta unida. No se borró nada de este aparato.' : 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se borró nada de este aparato.' }));
         return;
       }
       ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w);
@@ -4270,6 +4831,104 @@ wss.on('connection', (ws) => {
       registerPresence(ws, msg, visita, null);
       sendPulla(visita);
       broadcastPresence(true);
+      return;
+    }
+    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'selectRack', 'pullaRefresh'].includes(msg.type)) {
+      // Tienda desde la sala general (Renier, 2026-12-27: «deberia
+      // haber una pestaña tienda»): misma compra Pulla de siempre,
+      // con la identidad de cartera, sin entrar en ninguna sala.
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const myWallet = attachWallet(visita, msg);
+      registerPresence(ws, msg, visita, null);
+      if (!myWallet) return;
+      if (msg.type === 'claimDaily') claimDaily(visita);
+      else if (msg.type === 'buyRack') buyRack(visita, String(msg.rack || ''));
+      else if (msg.type === 'buyPhrase') buyPhrase(visita, String(msg.phrase || ''));
+      else if (msg.type === 'buyTapete') buyTapete(visita, String(msg.tapete || ''));
+      else if (msg.type === 'selectRack') selectRack(visita, String(msg.rack || ''));
+      else sendPulla(visita);
+      return;
+    }
+    if (msg.type === 'mergePreview' || msg.type === 'mergeAccounts') {
+      // Unificar cuentas por código secreto, en dos pasos: revisar
+      // qué se suma y confirmar. Intentos limitados por conexión,
+      // como recuperar historial. Código falso no une nada.
+      const resultType = msg.type === 'mergePreview' ? 'mergePreviewResult' : 'mergeResult';
+      const now = Date.now();
+      ws._mergeAttempts = (ws._mergeAttempts || []).filter((t) => now - t < 600000);
+      if (ws._mergeAttempts.length >= 8) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Demasiados intentos seguidos. Espera unos minutos y prueba otra vez. No se unió nada.' }));
+        return;
+      }
+      ws._mergeAttempts.push(now);
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const current = attachWallet(visita, msg);
+      registerPresence(ws, msg, me || visita, room);
+      if (!current) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Escribe tu nombre en la sala general y entra primero con tu cuenta actual. No se unió nada.' }));
+        return;
+      }
+      ensureMerged(current);
+      if (current.mergedIntoPid) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Esta cuenta ya se unificó con ' + (current.mergedIntoName || 'otra cuenta') + ': entra primero con la cuenta unida. No se unió nada.' }));
+        return;
+      }
+      const sourceRaw = walletByPlayerCode(msg.code);
+      if (!sourceRaw) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se unió nada y no se borró nada.' }));
+        return;
+      }
+      const source = resolveMergedWallet(sourceRaw);
+      if (sourceRaw.pid === current.pid || source.pid === current.pid || current.mergedFromPids.includes(sourceRaw.pid)) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, already: true, message: 'Esa cuenta ya está unida a esta (' + current.name + '). No hay nada que duplicar.' }));
+        return;
+      }
+      if (source.mergedIntoPid && source === sourceRaw) {
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Esa cuenta ya se unificó con ' + (source.mergedIntoName || 'otra cuenta') + ' y no se puede unir otra vez. No se unió nada.' }));
+        return;
+      }
+      if (msg.type === 'mergePreview') {
+        ws.send(JSON.stringify({
+          type: resultType, ok: true,
+          current: mergeSummary(current), source: mergeSummary(source),
+          message: 'Revisa y confirma: se sumará a tu cuenta actual.',
+        }));
+        return;
+      }
+      const sourceName = source.name;
+      mergeWallets(current, source, msg.newName);
+      // Presencias al día con el nombre unido, y el aparato de la
+      // cuenta origen pasa a la unida sin resucitar datos.
+      for (const entry of presence.values()) {
+        if (entry.pid === current.pid || entry.pid === source.pid) {
+          entry.pid = current.pid; entry.name = current.name;
+        }
+      }
+      const sourceEntry = presence.get('pid:' + source.pid);
+      if (sourceEntry && sourceEntry.ws !== ws) {
+        sendToPresence(sourceEntry, { type: 'mergeNotice', text: '👑 Tu cuenta ' + sourceName + ' se unificó: ahora eres ' + current.name + ', con todo sumado.' });
+        sendToPresence(sourceEntry, pullaPayload(current));
+      }
+      ws.send(JSON.stringify({
+        type: resultType, ok: true, name: current.name, summary: mergeSummary(current),
+        message: '👑 ¡Cuentas unificadas! Ahora eres ' + current.name + ': pullas, historial, amigos, tapetes y frases sumados, sin duplicar. Abre la app en el otro aparato para que también guarde la copia nueva.',
+      }));
+      sendPulla(visita);
+      broadcastPresence(true);
+      return;
+    }
+    if (['friendRequest', 'friendReply', 'friendRemove', 'friendUnblock'].includes(msg.type)) {
+      // Amistades desde la sala general (conectados, ranking, cara
+      // a cara y Mis amigos): misma identidad de cartera de
+      // siempre, sin entrar en ninguna sala.
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const myWallet = attachWallet(visita, msg);
+      registerPresence(ws, msg, me || visita, room);
+      if (!myWallet) { ws.send(JSON.stringify({ type: 'friendNotice', text: 'Escribe tu nombre en la sala general para tener amigos en la mesa.' })); return; }
+      if (msg.type === 'friendRequest') requestFriend(myWallet, msg.targetId);
+      else if (msg.type === 'friendReply') replyFriend(myWallet, msg.targetId, !!msg.accept);
+      else if (msg.type === 'friendRemove') removeFriend(myWallet, msg.targetId);
+      else unblockFriend(myWallet, msg.targetId);
       return;
     }
     if (msg.type === 'challenge' || msg.type === 'challengeReply') {
@@ -4519,7 +5178,28 @@ wss.on('connection', (ws) => {
         if (!target || target.id === me.id) break;
         if (!me.blocked) me.blocked = new Set();
         if (msg.unblock) me.blocked.delete(target.id); else me.blocked.add(target.id);
-        send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes.') });
+        // El bloqueo también queda en la cartera (amistades): quien
+        // está bloqueado no puede pedirte amistad ni recibir la
+        // tuya, y si eran amigos la amistad se corta. Desbloquear
+        // en la mesa o en Mis amigos lo levanta; la amistad no
+        // vuelve sola, hay que pedirla otra vez.
+        const myWallet = walletOf(me);
+        const targetWallet = !target.bot && target.pid ? wallets.get(target.pid) : null;
+        if (myWallet && targetWallet) {
+          ensureFriends(myWallet); ensureFriends(targetWallet);
+          if (msg.unblock) {
+            myWallet.blockedFriends = withoutFriendEntry(myWallet.blockedFriends, targetWallet.pid, ensurePublicId(targetWallet));
+          } else {
+            myWallet.blockedFriends = [...withoutFriendEntry(myWallet.blockedFriends, targetWallet.pid, ensurePublicId(targetWallet)),
+              { pid: targetWallet.pid, id: ensurePublicId(targetWallet), name: targetWallet.name, at: Date.now() }].slice(-FRIENDS_MAX);
+            removeFriendPair(myWallet, targetWallet, false);
+          }
+          saveWalletsSoon();
+          sendPulla(me);
+          sendPullaToWallet(targetWallet);
+          broadcastPresence(true);
+        }
+        send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes ni podrá pedirte amistad.') });
         break;
       }
       case 'avatar': {
@@ -4636,4 +5316,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, esFundador, frasesPremiumEfectivas, tapetesEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, esFundador, frasesPremiumEfectivas, tapetesEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet };
