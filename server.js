@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-19';
+const BUILD = '2026-12-27-20';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -674,6 +674,17 @@ function tapetesOwned(w) {
   w.tapetesOwned = [...new Set(w.tapetesOwned.filter((id) => valid.has(id)))];
   return w.tapetesOwned;
 }
+// Tapetes pagados con Pullas, aparte del regalo Socio Fundador:
+// así, si un socio con el Cuba Tropical provisional del BUILD -19
+// elige otro de regalo, el Cuba solo se retira si no lo compró
+// aparte. Viaja en cartera/respaldo/código/unificar como el resto.
+function tapetesComprados(w) {
+  if (!w) return [];
+  if (!Array.isArray(w.tapetesComprados)) w.tapetesComprados = [];
+  const valid = new Set(TAPETES_PREMIUM.map((t) => t.id));
+  w.tapetesComprados = [...new Set(w.tapetesComprados.filter((id) => valid.has(id)))];
+  return w.tapetesComprados;
+}
 // Marcos de avatar por Pullas (Renier, 2026-12-27: «tambien pueden
 // incluirse marcos para los avatares del perfil?»): colección en la
 // Tienda, compra una vez, se equipa uno y se ve en la foto de la
@@ -727,20 +738,32 @@ function marcoEquipado(w) {
 // regalo y aviso. Insignia «⭐ Socio Fundador» solo en la sala de
 // espera y en conectados de la sala general (como la foto, nunca
 // en la mesa ni en el ranking). Regalo UNA sola vez por cartera:
-// tapete premium Cuba Tropical desbloqueado pa' siempre (queda en
-// tapetesOwned, viaja en respaldo/código/unificar) y 500 Pullas.
-// Identidad por nombre de jugador, sin cuentas, igual que el pack
-// Fundador: con/sin tilde, mayúsculas y nombre completo si lo usan
-// (Samil Prado). Límite honesto: quien se ponga ese nombre también
-// lo vería; el código de jugador es secreto y no sirve de llave
-// sin pedírselo en cada entrada.
+// 500 Pullas y UN tapete premium A ELEGIR por el socio (Renier,
+// 2026-12-27: «Que ellos elijan el tapete que deseen») entre los 4
+// de la tienda (Cuba Tropical 100, La Habana 150, Leyenda del
+// Dominó 200, Rincón Cubano 250), desbloqueado pa' siempre. La
+// elección se valida en el servidor: solo cartera con regalo de
+// socio, solo ids de esos 4 y una sola vez (elegido=true ya no se
+// puede reelegir). Quien ya tenía el Cuba Tropical del BUILD -19
+// sin marca de elección (tapete provisional, elegido sin marcar)
+// puede cambiarlo UNA vez: al elegir otro, ese queda de regalo y
+// el Cuba deja de ser regalo (salvo que lo hubiera comprado
+// aparte); si elige Cuba Tropical, queda confirmado. Identidad
+// por nombre de jugador, sin cuentas, igual que el pack Fundador:
+// con/sin tilde, mayúsculas y nombre completo si lo usan (Samil
+// Prado). Límite honesto: quien se ponga ese nombre también lo
+// vería; el código de jugador es secreto y no sirve de llave sin
+// pedírselo en cada entrada.
 const SOCIOS_FUNDADORES = [
   { nombre: 'Samil', variantes: ['samil', 'samil prado'] },
   { nombre: 'Mirna', variantes: ['mirna'] },
   { nombre: 'Fati', variantes: ['fati'] },
   { nombre: 'Bea', variantes: ['bea'] },
 ];
-const SOCIO_TAPETE_REGALO = 'cuba-tropical';
+const SOCIO_TAPETES_REGALO = TAPETES_PREMIUM.map((t) => t.id);
+// Tapete que el BUILD -19 entregaba sin elección: provisional
+// hasta que el socio elige (puede confirmarlo o cambiarlo una vez).
+const SOCIO_TAPETE_PROVISIONAL = 'cuba-tropical';
 const SOCIO_PULLAS_REGALO = 500;
 function normalizarNombreSocio(name) {
   return String(name || '').trim().toLowerCase().normalize('NFD')
@@ -765,8 +788,19 @@ function esSocioFundador(wOrName) {
 function sanitizeSocioGift(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const at = Number(raw.at);
+  const elegidoAt = Number(raw.elegidoAt);
+  // Marca de elección: elegido=true con un id válido de los 4 (se
+  // acepta también tapeteElegido como marca). Sin marca, solo el
+  // Cuba Tropical del -19 vale como tapete provisional; cualquier
+  // otro id sin elegir se descarta (todavía no hay regalo puesto).
+  const elegidoId = SOCIO_TAPETES_REGALO.includes(raw.tapeteElegido) ? raw.tapeteElegido
+    : (raw.elegido === true && SOCIO_TAPETES_REGALO.includes(raw.tapete) ? raw.tapete : null);
   return {
-    tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO,
+    tapete: elegidoId || (raw.tapete === SOCIO_TAPETE_PROVISIONAL ? SOCIO_TAPETE_PROVISIONAL : null),
+    elegido: !!elegidoId,
+    elegidoAt: elegidoId && Number.isFinite(elegidoAt) && elegidoAt > 0 ? Math.floor(elegidoAt) : null,
+    avisoEleccionVisto: !!raw.avisoEleccionVisto,
+    pullas: SOCIO_PULLAS_REGALO,
     at: Number.isFinite(at) && at > 0 ? Math.floor(at) : null,
     nombre: String(raw.nombre || '').trim().slice(0, 20) || null,
   };
@@ -775,23 +809,27 @@ function ensureSocio(w) {
   if (!w) return null;
   w.socioFundadorGift = sanitizeSocioGift(w.socioFundadorGift);
   w.socioAvisoVisto = !!w.socioAvisoVisto;
+  tapetesComprados(w);
   return w.socioFundadorGift;
 }
 // Entrega el regalo si falta (sin duplicar las 500 Pullas: la
 // marca socioFundadorGift viaja en cartera, respaldo del aparato,
-// código de jugador y unificar cuentas). El tapete se repone si
-// la marca existe pero el tapete se perdió en una copia vieja.
+// código de jugador y unificar cuentas). Las 500 van al entrar;
+// el tapete NO se pone hasta que el socio elige uno de los 4. Si
+// ya eligió (o trae el Cuba provisional del -19), ese tapete se
+// repone si se perdió en una copia vieja.
 function grantSocioGift(w, socio) {
   ensureSocio(w);
   let changed = false;
-  if (!tapetesOwned(w).includes(SOCIO_TAPETE_REGALO)) { w.tapetesOwned.push(SOCIO_TAPETE_REGALO); changed = true; }
   if (!w.socioFundadorGift) {
-    w.socioFundadorGift = { tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO, at: pullaNow(), nombre: socio ? socio.nombre : w.name };
+    w.socioFundadorGift = { tapete: null, elegido: false, elegidoAt: null, avisoEleccionVisto: false, pullas: SOCIO_PULLAS_REGALO, at: pullaNow(), nombre: socio ? socio.nombre : w.name };
     w.balance = Math.min(1000000, Math.max(0, Math.floor(Number(w.balance) || 0)) + SOCIO_PULLAS_REGALO);
     w.lifetime = Math.max(w.balance, Math.min(10000000, Math.max(0, Math.floor(Number(w.lifetime) || 0)) + SOCIO_PULLAS_REGALO));
     w.socioAvisoVisto = false;
     changed = true;
   }
+  const giftTapete = w.socioFundadorGift.tapete;
+  if (giftTapete && !tapetesOwned(w).includes(giftTapete)) { w.tapetesOwned.push(giftTapete); changed = true; }
   if (changed) { w.updatedAt = pullaNow(); saveWalletsSoon(); }
   return changed;
 }
@@ -802,7 +840,68 @@ function ensureSocioFundador(w) {
   if (!socio) return false;
   return grantSocioGift(w, socio);
 }
-
+// Lo que ve el cliente de su regalo: tapete elegido (o provisional
+// del -19), si la elección sigue pendiente, las 4 opciones con su
+// precio y si el aviso de elección debe salir al entrar. El aviso
+// sale también a quien vio el del -19 pero aún no ha elegido; si
+// lo cierra sin elegir, no vuelve a salir y la elección queda en
+// Tienda/Tu Pulla («Elige tu tapete de regalo»).
+function socioRegaloPayload(w) {
+  const gift = ensureSocio(w);
+  if (!gift) return null;
+  return {
+    tapete: gift.tapete,
+    tapeteElegido: gift.elegido ? gift.tapete : null,
+    elegido: gift.elegido,
+    pendienteEleccion: !gift.elegido,
+    pullas: SOCIO_PULLAS_REGALO,
+    avisoPendiente: !w.socioAvisoVisto || (!gift.elegido && !gift.avisoEleccionVisto),
+    opciones: TAPETES_PREMIUM.map((t) => ({ id: t.id, name: t.name, price: t.price, desc: t.desc })),
+  };
+}
+// Elegir el tapete de regalo, validado en el servidor: solo
+// cartera con regalo de socio (un no socio no tiene marca y se
+// rechaza), solo uno de los 4 ids premium y una sola vez. Con el
+// Cuba provisional del -19, elegir otro lo retira de regalo salvo
+// compra aparte; elegir Cuba lo confirma.
+function elegirSocioTapete(player, tapeteId) {
+  const w = walletOf(player);
+  if (!w) return false;
+  ensureSocioFundador(w);
+  const gift = ensureSocio(w);
+  const tap = TAPETES_PREMIUM.find((t) => t.id === tapeteId);
+  if (!gift) {
+    sendPulla(player);
+    send(player, { type: 'chatNotice', text: '⭐ Ese tapete de regalo es solo pa\' los Socios Fundadores.' });
+    return false;
+  }
+  if (!tap) {
+    sendPulla(player);
+    send(player, { type: 'chatNotice', text: '⭐ Elige uno de los 4 tapetes premium de regalo: Cuba Tropical, La Habana, Leyenda del Dominó o Rincón Cubano.' });
+    return false;
+  }
+  if (gift.elegido) {
+    const ya = TAPETES_PREMIUM.find((t) => t.id === gift.tapete);
+    sendPulla(player);
+    send(player, { type: 'chatNotice', text: '⭐ Ya elegiste tu tapete de regalo: ' + (ya ? ya.name : gift.tapete) + '. Es una sola elección, socio, y ya es tuyo pa\' siempre.' });
+    return false;
+  }
+  const provisional = gift.tapete;
+  gift.tapete = tap.id;
+  gift.elegido = true;
+  gift.elegidoAt = pullaNow();
+  gift.avisoEleccionVisto = true;
+  w.socioAvisoVisto = true;
+  if (provisional && provisional !== tap.id && !tapetesComprados(w).includes(provisional)) {
+    w.tapetesOwned = tapetesOwned(w).filter((id) => id !== provisional);
+  }
+  if (!tapetesOwned(w).includes(tap.id)) w.tapetesOwned.push(tap.id);
+  w.updatedAt = pullaNow();
+  saveWalletsSoon();
+  sendPulla(player);
+  send(player, { type: 'chatNotice', text: '⭐ ¡' + tap.name + ' es tu tapete de regalo, Socio Fundador! Desbloqueado pa\' siempre, sin gastar Pullas. Ya te lo puse en la mesa.' });
+  return true;
+}
 const wallets = new Map();
 function pullaNow() { return Number(process.env.DOMINO_PULLA_NOW) > 0 ? Number(process.env.DOMINO_PULLA_NOW) : Date.now(); }
 function canaryDateStr(ms) {
@@ -838,7 +937,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], framesOwned: [], frame: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -1353,7 +1452,7 @@ function emptyMergedSource(source, target) {
   source.friends = []; source.friendReqIn = []; source.friendReqOut = [];
   source.blockedFriends = []; source.friendRemoved = []; source.friendReqRejected = [];
   source.owned = ['madera']; source.rack = 'madera';
-  source.phrasesOwned = []; source.tapetesOwned = []; source.framesOwned = []; source.frame = null;
+  source.phrasesOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null;
   source.streak = 0; source.lastClaim = null;
   source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
   source.socioFundadorGift = null; source.socioAvisoVisto = true;
@@ -1390,21 +1489,44 @@ function mergeWallets(target, source, newName) {
   if (!target.owned.includes(target.rack)) target.rack = target.owned.includes(source.rack) ? source.rack : 'madera';
   target.phrasesOwned = [...new Set([...frasesPremiumOwned(target), ...frasesPremiumOwned(source)])];
   target.tapetesOwned = [...new Set([...tapetesOwned(target), ...tapetesOwned(source)])];
+  target.tapetesComprados = [...new Set([...tapetesComprados(target), ...tapetesComprados(source)])];
   // Socio Fundador al unificar: el regalo no se duplica ni se
-  // pierde. Si las dos cuentas ya lo cobraron, se resta una vez
-  // el duplicado; si solo una, la unida hereda la marca y el
-  // tapete; si ninguna y alguna era socia, se entrega una vez.
+  // pierde. Si las dos cuentas ya cobraron las 500, se resta una
+  // vez el duplicado; si solo una, la unida hereda la marca; si
+  // ninguna y alguna era socia, se entrega una vez. Del tapete
+  // queda UNA elección: la ya elegida manda (si las dos eligieron
+  // distinto, queda la de la cuenta destino y el otro tapete solo
+  // se conserva si estaba comprado aparte); el Cuba provisional
+  // del -19 sin elegir no pisa una elección hecha, y si ninguna
+  // eligió, la elección sigue pendiente en la unida.
   ensureSocio(target); ensureSocio(source);
   const socioTarget = socioFundadorDe(target.name);
   const socioSource = socioFundadorDe(source.name);
-  if (target.socioFundadorGift && source.socioFundadorGift) {
+  const giftT = target.socioFundadorGift;
+  const giftS = source.socioFundadorGift;
+  if (giftT && giftS) {
     target.balance = Math.max(0, target.balance - SOCIO_PULLAS_REGALO);
     target.lifetime = Math.max(target.balance, target.lifetime - SOCIO_PULLAS_REGALO);
   }
-  target.socioFundadorGift = target.socioFundadorGift || source.socioFundadorGift || null;
+  let gift = null;
+  if (giftT && giftS) {
+    gift = giftT.elegido ? giftT : (giftS.elegido ? giftS : giftT);
+    if (!gift.elegido && !gift.tapete && (giftT.tapete || giftS.tapete)) gift.tapete = giftT.tapete || giftS.tapete;
+    gift.avisoEleccionVisto = !!(giftT.avisoEleccionVisto || giftS.avisoEleccionVisto);
+    // Tapetes de regalo que no son el que queda: fuera, salvo
+    // que estuvieran comprados aparte con Pullas.
+    for (const otro of [giftT.tapete, giftS.tapete]) {
+      if (otro && otro !== gift.tapete && !target.tapetesComprados.includes(otro)) {
+        target.tapetesOwned = target.tapetesOwned.filter((id) => id !== otro);
+      }
+    }
+  } else {
+    gift = giftT || giftS || null;
+  }
+  target.socioFundadorGift = gift;
   target.socioAvisoVisto = !!(target.socioAvisoVisto || source.socioAvisoVisto);
-  if (target.socioFundadorGift && !target.tapetesOwned.includes(SOCIO_TAPETE_REGALO)) target.tapetesOwned.push(SOCIO_TAPETE_REGALO);
-  if (!target.socioFundadorGift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
+  if (gift && gift.tapete && !target.tapetesOwned.includes(gift.tapete)) target.tapetesOwned.push(gift.tapete);
+  if (!gift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
   target.framesOwned = [...new Set([...marcosOwned(target), ...marcosOwned(source)])];
   if (!marcoEquipado(target) && marcoEquipado(source)) target.frame = source.frame;
   if (!target.avatar && source.avatar) target.avatar = source.avatar;
@@ -1498,6 +1620,8 @@ function adoptBackup(pid, name, backup) {
   w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
   w.phrasesOwned = Array.isArray(backup.phrasesOwned) ? backup.phrasesOwned.filter((id) => id in FRASES_PREMIUM) : [];
   w.tapetesOwned = Array.isArray(backup.tapetesOwned) ? backup.tapetesOwned.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
+  w.tapetesComprados = Array.isArray(backup.tapetesComprados) ? backup.tapetesComprados.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
+  for (const id of w.tapetesComprados) if (!w.tapetesOwned.includes(id)) w.tapetesOwned.push(id);
   w.framesOwned = Array.isArray(backup.framesOwned) ? backup.framesOwned.filter((id) => MARCOS_AVATAR.some((m) => m.id === id && !m.founderOnly)) : [];
   w.frame = MARCOS_AVATAR.some((m) => m.id === backup.frame) ? backup.frame : null;
   w.wins = num(backup.wins, 1000000);
@@ -1571,10 +1695,13 @@ function attachWallet(player, msg) {
       ensureMerged(otra);
       if (w.mergedFromPids.includes(otra.pid) && otra.mergedIntoPid !== w.pid) {
         ensureSocio(w); ensureSocio(otra);
+        w.tapetesComprados = [...new Set([...tapetesComprados(w), ...tapetesComprados(otra)])];
+        for (const id of w.tapetesComprados) if (!tapetesOwned(w).includes(id)) w.tapetesOwned.push(id);
         if (otra.socioFundadorGift && !w.socioFundadorGift) {
           w.socioFundadorGift = otra.socioFundadorGift;
           w.socioAvisoVisto = !!(w.socioAvisoVisto || otra.socioAvisoVisto);
-          if (!tapetesOwned(w).includes(SOCIO_TAPETE_REGALO)) w.tapetesOwned.push(SOCIO_TAPETE_REGALO);
+          const gt = w.socioFundadorGift.tapete;
+          if (gt && !tapetesOwned(w).includes(gt)) w.tapetesOwned.push(gt);
         }
         emptyMergedSource(otra, w);
         saveWalletsSoon();
@@ -1664,14 +1791,14 @@ function pullaPayload(w) {
     racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
     founder: esFundador(w),
     socioFundador: esSocioFundador(w),
-    socioRegalo: ensureSocio(w) ? { tapete: SOCIO_TAPETE_REGALO, pullas: SOCIO_PULLAS_REGALO, avisoPendiente: !w.socioAvisoVisto } : null,
+    socioRegalo: socioRegaloPayload(w),
     phrases: { premium: FRASES_PREMIUM, owned: frasesPremiumEfectivas(w) },
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) },
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
     friends: friendsPayload(w),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
   };
 }
 function sendPulla(player) {
@@ -1734,11 +1861,14 @@ function buyTapete(player, tapeteId) {
   if (!w) return;
   const tap = TAPETES_PREMIUM.find((t) => t.id === tapeteId);
   if (!tap) { sendPulla(player); return; }
-  if (tap.id === SOCIO_TAPETE_REGALO && esSocioFundador(w)) { ensureSocioFundador(w); sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' es tu regalo de agradecimiento, ya es tuyo sin gastar Pullas. Elígelo arriba.' }); return; }
+  ensureSocioFundador(w);
+  const gift = ensureSocio(w);
+  if (gift && gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' es tu tapete de regalo, ya es tuyo sin gastar Pullas. Elígelo arriba.' }); return; }
+  if (gift && !gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' lo tienes provisional de tu regalo. Elige tu tapete de regalo en la Tienda: puedes quedártelo o cambiarlo una vez por otro.' }); return; }
   if (tapetesOwned(w).includes(tap.id)) { sendPulla(player); return; }
   if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: el ' + tap.name + ' ya es tuyo, sin gastar Pullas. Elígelo arriba.' }); return; }
   if (w.balance < tap.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + tap.name + ': cuesta ' + tap.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
-  w.balance -= tap.price; w.tapetesOwned.push(tap.id); w.updatedAt = pullaNow();
+  w.balance -= tap.price; w.tapetesOwned.push(tap.id); if (!tapetesComprados(w).includes(tap.id)) w.tapetesComprados.push(tap.id); w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
   send(player, { type: 'chatNotice', text: '¡' + tap.name + ' tuyo! Elígelo arriba, junto a Azul/Rojo/Blanco.' });
 }
@@ -4969,7 +5099,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
@@ -5007,7 +5137,7 @@ wss.on('connection', (ws) => {
       broadcastPresence(true);
       return;
     }
-    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'buyMarco', 'selectMarco', 'selectRack', 'pullaRefresh'].includes(msg.type)) {
+    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'buyMarco', 'selectMarco', 'selectRack', 'pullaRefresh', 'socioElegirTapete'].includes(msg.type)) {
       // Tienda desde la sala general (Renier, 2026-12-27: «deberia
       // haber una pestaña tienda»): misma compra Pulla de siempre,
       // con la identidad de cartera, sin entrar en ninguna sala.
@@ -5022,6 +5152,7 @@ wss.on('connection', (ws) => {
       else if (msg.type === 'buyMarco') buyMarco(visita, String(msg.marco || ''));
       else if (msg.type === 'selectMarco') selectMarco(visita, String(msg.marco || ''));
       else if (msg.type === 'selectRack') selectRack(visita, String(msg.rack || ''));
+      else if (msg.type === 'socioElegirTapete') elegirSocioTapete(visita, String(msg.tapete || ''));
       else sendPulla(visita);
       return;
     }
@@ -5099,7 +5230,7 @@ wss.on('connection', (ws) => {
       // en otro aparato con su código de jugador.
       const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
       const myWallet = attachWallet(visita, msg);
-      if (myWallet) { ensureSocio(myWallet); myWallet.socioAvisoVisto = true; myWallet.updatedAt = pullaNow(); saveWalletsSoon(); }
+      if (myWallet) { const g = ensureSocio(myWallet); myWallet.socioAvisoVisto = true; if (g) g.avisoEleccionVisto = true; myWallet.updatedAt = pullaNow(); saveWalletsSoon(); }
       sendPulla(visita);
       return;
     }
@@ -5401,6 +5532,7 @@ wss.on('connection', (ws) => {
       case 'buyRack': buyRack(me, String(msg.rack || '')); pushState(room); break;
       case 'buyPhrase': buyPhrase(me, String(msg.phrase || '')); pushState(room); break;
       case 'buyTapete': buyTapete(me, String(msg.tapete || '')); pushState(room); break;
+      case 'socioElegirTapete': elegirSocioTapete(me, String(msg.tapete || '')); pushState(room); break;
       case 'buyMarco': buyMarco(me, String(msg.marco || '')); pushState(room); break;
       case 'selectMarco': selectMarco(me, String(msg.marco || '')); pushState(room); break;
       case 'setTapete': {
@@ -5504,4 +5636,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETE_REGALO, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, tapetesComprados, pullaPayload };
