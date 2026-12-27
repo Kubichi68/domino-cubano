@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-23';
+const BUILD = '2026-12-27-26';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -733,7 +733,7 @@ function marcoEquipado(w) {
 // Socios Fundadores (Renier, 2026-12-27: «A mis tester, los puedo
 // incluir como socios», «Gracias a ellos estamos en prueba», «De
 // momento arranca con estos»: Samil, Mirna, Fati, Bea; después
-// añadió «otro nombre : canaro» y «otro : Ranger25») . LISTA ÚNICA fácil de ampliar: añadir un
+// añadió «otro nombre : canaro», «otro : Ranger25» y «otro tester: Alfredo») . LISTA ÚNICA fácil de ampliar: añadir un
 // nombre aquí (con sus variantes) y ya es socio en insignia,
 // regalo y aviso. Insignia «⭐ Socio Fundador» solo en la sala de
 // espera y en conectados de la sala general (como la foto, nunca
@@ -761,6 +761,7 @@ const SOCIOS_FUNDADORES = [
   { nombre: 'Bea', variantes: ['bea'] },
   { nombre: 'Canaro', variantes: ['canaro'] },
   { nombre: 'Ranger25', variantes: ['ranger25', 'ranger 25'] },
+  { nombre: 'Alfredo', variantes: ['alfredo'] },
 ];
 const SOCIO_TAPETES_REGALO = TAPETES_PREMIUM.map((t) => t.id);
 // Tapete que el BUILD -19 entregaba sin elección: provisional
@@ -848,6 +849,17 @@ function ensureSocioFundador(w) {
 // sale también a quien vio el del -19 pero aún no ha elegido; si
 // lo cierra sin elegir, no vuelve a salir y la elección queda en
 // Tienda/Tu Pulla («Elige tu tapete de regalo»).
+// Sello «Edición Tester» (Renier, 2026-12-27: «a los tapetes de
+// los tester, le puedes agregar Edición Tester»): solo el tapete
+// REGALADO ya elegido por un Socio Fundador lleva el sello, en la
+// mesa y en la Tienda. El mismo tapete comprado normal con Pullas
+// (por un no socio, o comprado aparte) no lo lleva; el Cuba
+// provisional del -19 tampoco, hasta que el socio lo elige.
+function esTapeteEdicionTester(w, tapeteId) {
+  if (!w || !tapeteId) return false;
+  const gift = ensureSocio(w);
+  return !!(gift && gift.elegido && gift.tapete === tapeteId);
+}
 function socioRegaloPayload(w) {
   const gift = ensureSocio(w);
   if (!gift) return null;
@@ -856,6 +868,7 @@ function socioRegaloPayload(w) {
     tapeteElegido: gift.elegido ? gift.tapete : null,
     elegido: gift.elegido,
     pendienteEleccion: !gift.elegido,
+    edicionTester: gift.elegido ? gift.tapete : null,
     pullas: SOCIO_PULLAS_REGALO,
     avisoPendiente: !w.socioAvisoVisto || (!gift.elegido && !gift.avisoEleccionVisto),
     opciones: TAPETES_PREMIUM.map((t) => ({ id: t.id, name: t.name, price: t.price, desc: t.desc })),
@@ -901,7 +914,7 @@ function elegirSocioTapete(player, tapeteId) {
   w.updatedAt = pullaNow();
   saveWalletsSoon();
   sendPulla(player);
-  send(player, { type: 'chatNotice', text: '⭐ ¡' + tap.name + ' es tu tapete de regalo, Socio Fundador! Desbloqueado pa\' siempre, sin gastar Pullas. Ya te lo puse en la mesa.' });
+  send(player, { type: 'chatNotice', text: '⭐ ¡' + tap.name + ' Edición Tester es tu tapete de regalo, Socio Fundador! Desbloqueado pa\' siempre, sin gastar Pullas. Ya te lo puse en la mesa con su sello.' });
   return true;
 }
 const wallets = new Map();
@@ -2400,7 +2413,7 @@ function publicState(room, forPlayer) {
   const hostP = room.players.get(room.hostId);
   const hostW = hostP ? walletOf(hostP) : null;
   const hostTapete = hostP && hostP.tapete && tapetesEfectivos(hostW).includes(hostP.tapete)
-    ? { id: hostP.tapete, name: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).name || hostP.tapete, price: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).price || 0, hostName: hostP.name }
+    ? { id: hostP.tapete, name: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).name || hostP.tapete, price: (TAPETES_PREMIUM.find((t) => t.id === hostP.tapete) || {}).price || 0, hostName: hostP.name, edicionTester: esTapeteEdicionTester(hostW, hostP.tapete) }
     : null;
   const state = {
     type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null, hostTapete,
@@ -5638,4 +5651,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
