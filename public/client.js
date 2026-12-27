@@ -142,7 +142,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-19';
+const CLIENT_BUILD = '2026-12-27-20';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -281,7 +281,7 @@ function connect() {
         try { localStorage.setItem('dominoPid', pid); if (msg.name) localStorage.setItem('dominoName', msg.name); } catch (e) {}
         if (msg.name) $('name').value = msg.name;
       }
-      pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); maybeShowSocioAviso(); maybeAutoPulla();
+      pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); socioEleccionConfirmada(); maybeShowSocioAviso(); maybeAutoPulla();
     }
     if (msg.type === 'mergePreviewResult') confirmMerge(msg);
     if (msg.type === 'mergeResult') applyMergeResult(msg);
@@ -535,13 +535,91 @@ $('tiendaPullaBtn').onclick = () => { closeTienda(); openPulla(); };
 // incluir como socios», «Gracias a ellos estamos en prueba»):
 // insignia dorada junto al nombre en la sala de espera y en
 // conectados de la sala general (nunca en la mesa ni en el
-// ranking, como la foto), regalo Cuba Tropical + 500 Pullas una
-// vez, y aviso de agradecimiento una sola vez por jugador/aparato.
+// ranking, como la foto), 500 Pullas una vez y UN tapete premium
+// A ELEGIR por el socio («Que ellos elijan el tapete que
+// deseen»): aviso al entrar con las 4 opciones y su miniatura,
+// elección en dos toques (tocar + confirmar) porque es una sola
+// vez y la valida el servidor. Si cierra sin elegir, la elección
+// queda en Tienda/Tu Pulla con el botón «Elige tu tapete de
+// regalo». Quien trae el Cuba Tropical provisional del BUILD -19
+// sin elegir puede confirmarlo o cambiarlo una vez por otro.
 function socioBadgeHTML() { return '<span class="socioBadge">⭐ Socio Fundador</span>'; }
+const SOCIO_TAPETES = [
+  { id: 'cuba-tropical', name: 'Cuba Tropical', price: 100, desc: 'Bandera cubana y paisaje caribeño.' },
+  { id: 'la-habana', name: 'La Habana', price: 150, desc: 'Almendrón rojo, Capitolio y palmeras.' },
+  { id: 'leyenda', name: 'Leyenda del Dominó', price: 200, desc: 'Elegante, negro y dorado con laurel.' },
+  { id: 'rincon-cubano', name: 'Rincón Cubano', price: 250, desc: 'Palmeras, guitarra, sombrero y bandera.' },
+];
+function socioOpciones() {
+  const delServidor = pulla && pulla.socioRegalo && pulla.socioRegalo.opciones;
+  return Array.isArray(delServidor) && delServidor.length === 4 ? delServidor : SOCIO_TAPETES;
+}
+function socioTapeteNombre(id) {
+  const t = socioOpciones().find((x) => x.id === id) || SOCIO_TAPETES.find((x) => x.id === id);
+  return t ? t.name : id;
+}
 let socioAvisoMostrado = false;
+let socioSeleccion = null;
+let socioEleccionEnviada = false;
 function socioAvisoAck() {
-  try { localStorage.setItem('dominoSocioAviso-' + ((pulla && pulla.pid) || pid), '1'); } catch (e) {}
+  try { localStorage.setItem('dominoSocioAviso20-' + ((pulla && pulla.pid) || pid), '1'); } catch (e) {}
   send({ type: 'socioAvisoVisto', name: (pulla && pulla.name) || '', token, pid, pullaBackup: pullaBackup(), avatar: myAvatar });
+}
+function renderSocioOpciones(preseleccion) {
+  const grid = $('socioTapeteOpciones');
+  const confirmar = $('socioConfirmarBtn');
+  if (!grid) return;
+  grid.innerHTML = '';
+  socioSeleccion = null;
+  if (confirmar) confirmar.classList.add('hidden');
+  const regalo = pulla && pulla.socioRegalo;
+  if (!regalo || !regalo.pendienteEleccion) return;
+  const owned = (pulla.tapetes && pulla.tapetes.owned) || [];
+  socioOpciones().forEach((tp) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'socioTapeteOpt';
+    b.dataset.tapete = tp.id;
+    b.setAttribute('aria-pressed', 'false');
+    let nota = tp.desc || '';
+    if (regalo.tapete === tp.id) nota = 'El que tienes provisional de tu regalo: tócalo pa\' quedártelo.';
+    else if (owned.includes(tp.id)) nota = 'Ya lo tienes comprado: si lo eliges de regalo, gastas tu elección en él.';
+    b.innerHTML = '<img src="assets/tapete-' + tp.id + '.jpg" alt="">' +
+      '<b>' + escapeHtml(tp.name) + '</b>' +
+      '<span class="socioTapetePrecio">' + tp.price + ' P · gratis pa\' ti ⭐</span>' +
+      '<span class="socioTapeteNota">' + escapeHtml(nota) + '</span>';
+    b.onclick = () => {
+      socioSeleccion = tp.id;
+      grid.querySelectorAll('.socioTapeteOpt').forEach((x) => {
+        x.classList.toggle('sel', x.dataset.tapete === tp.id);
+        x.setAttribute('aria-pressed', String(x.dataset.tapete === tp.id));
+      });
+      if (confirmar) {
+        confirmar.textContent = '⭐ Confirmar: ' + tp.name + ' es mi tapete de regalo';
+        confirmar.classList.remove('hidden');
+      }
+    };
+    grid.appendChild(b);
+    if (preseleccion === tp.id) b.onclick();
+  });
+}
+function openSocioAviso(preseleccion) {
+  const box = $('socioAvisoBox'); if (!box || !pulla || !pulla.socioRegalo) return;
+  const regalo = pulla.socioRegalo;
+  const nombre = pulla.name || 'socio';
+  let texto;
+  if (regalo.pendienteEleccion && regalo.tapete) {
+    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Ya tienes tus 500 Pullas y el ' + socioTapeteNombre(regalo.tapete) + ' provisional: ahora elige el tapete que desees de regalo, uno de estos 4, pa\' siempre. Puedes quedarte el ' + socioTapeteNombre(regalo.tapete) + ' o cambiarlo una vez por otro. Es una sola elección, socio.';
+  } else if (regalo.pendienteEleccion) {
+    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Como agradecimiento, 500 Pullas ya son tuyas y eliges el tapete que desees de regalo: uno de estos 4, desbloqueado pa\' siempre. Es una sola elección, socio.';
+  } else {
+    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Tu tapete de regalo, el ' + socioTapeteNombre(regalo.tapete) + ', y tus 500 Pullas ya son tuyos. ¡A jugar, socio!';
+  }
+  $('socioAvisoText').textContent = texto;
+  renderSocioOpciones(preseleccion);
+  $('socioAvisoBtn').textContent = regalo.pendienteEleccion ? 'Elegir después' : '¡Gracias, a jugar!';
+  box.classList.remove('hidden');
+  box.scrollTop = 0;
 }
 function maybeShowSocioAviso() {
   if (!pulla || !pulla.socioRegalo || !pulla.socioRegalo.avisoPendiente || socioAvisoMostrado) return;
@@ -549,14 +627,31 @@ function maybeShowSocioAviso() {
   if (state && ['picking', 'playing', 'salida', 'handEnd', 'saleTu'].includes(state.phase)) return;
   const box = $('socioAvisoBox'); if (!box) return;
   try {
-    if (localStorage.getItem('dominoSocioAviso-' + (pulla.pid || pid)) === '1') { socioAvisoAck(); return; }
+    if (localStorage.getItem('dominoSocioAviso20-' + (pulla.pid || pid)) === '1') { socioAvisoAck(); return; }
   } catch (e) {}
   socioAvisoMostrado = true;
-  $('socioAvisoText').textContent = 'Gracias por ser Socio Fundador, ' + (pulla.name || 'socio') + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Como agradecimiento, el tapete Cuba Tropical y 500 Pullas ya son tuyos. ¡A jugar, socio!';
-  box.classList.remove('hidden');
+  openSocioAviso();
   vibrar(200);
-  const btn = $('socioAvisoBtn'); if (btn) btn.focus({ preventScroll: true });
 }
+// Al confirmarse la elección en el servidor: se cierra el aviso y
+// el tapete elegido se pone en su mesa al momento.
+function socioEleccionConfirmada() {
+  if (!socioEleccionEnviada || !pulla || !pulla.socioRegalo || !pulla.socioRegalo.elegido) return;
+  socioEleccionEnviada = false;
+  socioSeleccion = null;
+  $('socioAvisoBox').classList.add('hidden');
+  try { localStorage.setItem('dominoSocioAviso20-' + (pulla.pid || pid), '1'); } catch (e) {}
+  if (pulla.socioRegalo.tapete) applyTapete(pulla.socioRegalo.tapete);
+  vibrar(200);
+}
+$('socioConfirmarBtn').onclick = () => {
+  if (!socioSeleccion || socioEleccionEnviada) return;
+  socioEleccionEnviada = true;
+  document.querySelectorAll('.socioTapeteOpt').forEach((x) => { x.disabled = true; });
+  $('socioConfirmarBtn').disabled = true;
+  send({ type: 'socioElegirTapete', tapete: socioSeleccion, ...identityPayload(), name: (pulla && pulla.name) || identityPayload().name });
+  setTimeout(() => { $('socioConfirmarBtn').disabled = false; }, 3000);
+};
 $('socioAvisoBtn').onclick = () => { $('socioAvisoBox').classList.add('hidden'); socioAvisoAck(); };
 // Conectados, retos libres y reto directo (Renier, 2026-12-25):
 // en la sala general se ve cuántos hay conectados y sus nombres
@@ -1032,6 +1127,17 @@ function renderShop(shop) {
     '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' P</button>';
   // Tapetes coleccionables por Pullas.
   const tapGrid = section('🇨🇺 Tapetes coleccionables', 'El tapete que elijas se ve en tu mesa para toda la sala.');
+  // Socio Fundador con la elección pendiente: botón claro aquí
+  // (Tienda y Tu Pulla pintan la misma tienda) pa' elegir su
+  // tapete de regalo cuando quiera, si cerró el aviso sin elegir.
+  if (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion) {
+    const banner = document.createElement('div');
+    banner.className = 'socioElegirBanner';
+    banner.innerHTML = '<p>⭐ <b>Socio Fundador:</b> tienes un tapete premium de regalo por elegir, el que desees de los 4. Es una sola elección y queda tuyo pa\' siempre.</p>' +
+      '<button type="button" class="socioElegirBtn">⭐ Elige tu tapete de regalo</button>';
+    tapGrid.parentNode.insertBefore(banner, tapGrid);
+    banner.querySelector('.socioElegirBtn').onclick = () => openSocioAviso();
+  }
   const tapOwned = (pulla.tapetes && pulla.tapetes.owned) || [];
   ((pulla.tapetes && pulla.tapetes.catalog) || []).forEach((tp) => {
     const d = document.createElement('div');
@@ -1039,9 +1145,11 @@ function renderShop(shop) {
     const has = tapOwned.includes(tp.id);
     d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '"><span class="rackTiles">▮▮▮</span></div>' +
       '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + '</p>' +
-      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.tapete === tp.id ? '⭐ Regalo Socio Fundador ✓' : 'Comprado ✓')) + '</span>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.elegido && pulla.socioRegalo.tapete === tp.id ? '⭐ Regalo Socio Fundador ✓' : (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion && pulla.socioRegalo.tapete === tp.id ? '⭐ Provisional de tu regalo · elige pa\' confirmarlo o cambiarlo' : 'Comprado ✓'))) + '</span>' +
         '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
-        : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price));
+        : ((pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion)
+          ? '<button class="rackBtn socioGiftBtn" data-tapete="' + tp.id + '">⭐ Elegirlo de regalo</button>' + priceBtn('buyTapete', 'data-tapete', tp.id, tp.price)
+          : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price)));
     tapGrid.appendChild(d);
   });
   // Marcos de avatar por Pullas: compra una vez, se equipa uno y
@@ -1094,6 +1202,7 @@ function renderShop(shop) {
     rackGrid.appendChild(d);
   });
   shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete, ...identityPayload() }); });
+  shop.querySelectorAll('.socioGiftBtn').forEach((b) => { b.onclick = () => openSocioAviso(b.dataset.tapete); });
   shop.querySelectorAll('.buyMarco').forEach((b) => { b.onclick = () => send({ type: 'buyMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useMarco').forEach((b) => { b.onclick = () => send({ type: 'selectMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
@@ -1114,6 +1223,13 @@ function openTienda() {
 }
 function closeTienda() { $('tiendaBox').classList.add('hidden'); }
 
+function socioAvisoHTML() {
+  const r = pulla && pulla.socioRegalo;
+  if (r && r.pendienteEleccion && r.tapete) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tienes el ' + escapeHtml(socioTapeteNombre(r.tapete)) + ' provisional y 500 Pullas: elige tu tapete de regalo abajo, puedes quedártelo o cambiarlo una vez por otro.';
+  if (r && r.pendienteEleccion) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tus 500 Pullas ya están en tu cartera y tienes un tapete premium de regalo por elegir abajo: el que desees de los 4.';
+  if (r && r.elegido) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tu tapete de regalo es el ' + escapeHtml(socioTapeteNombre(r.tapete)) + ', desbloqueado pa\' siempre, y tus 500 Pullas ya están en tu cartera.';
+  return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio.';
+}
 function renderPulla() {
   const chip = $('pullaChip');
   renderRanking();
@@ -1124,7 +1240,7 @@ function renderPulla() {
   chip.classList.remove('hidden');
   $('pullaBalance').textContent = pulla.balance;
   const faviso = $('fundadorAviso'); if (faviso) faviso.classList.toggle('hidden', !pulla.founder);
-  const saviso = $('socioAviso'); if (saviso) saviso.classList.toggle('hidden', !pulla.socioFundador);
+  const saviso = $('socioAviso'); if (saviso) { saviso.classList.toggle('hidden', !pulla.socioFundador); saviso.innerHTML = socioAvisoHTML(); }
   chip.classList.toggle('canClaim', !!pulla.canClaim);
   $('pullaDot').classList.toggle('hidden', !pulla.canClaim);
   // Panel
@@ -1156,7 +1272,7 @@ function renderPulla() {
   renderShop($('tiendaShop'));
   const ts = $('tiendaSaldo'); if (ts) ts.textContent = pulla.balance;
   const tf = $('tiendaFundador'); if (tf) tf.classList.toggle('hidden', !pulla.founder);
-  const tsocio = $('tiendaSocio'); if (tsocio) tsocio.classList.toggle('hidden', !pulla.socioFundador);
+  const tsocio = $('tiendaSocio'); if (tsocio) { tsocio.classList.toggle('hidden', !pulla.socioFundador); tsocio.innerHTML = socioAvisoHTML(); }
   // Tabla de la casa
   const tbl = $('pullaTable'); tbl.innerHTML = '';
   (pulla.table || []).forEach((row, i) => {
