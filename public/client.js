@@ -142,7 +142,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-22';
+const CLIENT_BUILD = '2026-12-27-23';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1784,7 +1784,7 @@ function seatName(seat) {
   return 'Asiento ' + seat;
 }
 
-// Botella de ron que cambia de esquina durante el partido
+// Botella de agua que cambia de esquina durante el partido
 // (Renier, 2026-12-27): avanza al terminar cada data y, si la
 // data se alarga, cada 40 s en la mesa. Se desliza detrás de la
 // cadena (CSS), sin capturar toques; con reducir movimiento el
@@ -1792,7 +1792,7 @@ function seatName(seat) {
 let botellaEsquina = 0;
 let botellaUltimaFase = '';
 function moverBotella() {
-  const b = $('botellaRon'); if (!b) return;
+  const b = $('botellaAgua'); if (!b) return;
   b.classList.remove('esquina' + botellaEsquina);
   botellaEsquina = (botellaEsquina + 1) % 4;
   b.classList.add('esquina' + botellaEsquina);
