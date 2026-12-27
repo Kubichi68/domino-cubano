@@ -1097,19 +1097,28 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 /* Tapetes premium por Pullas: primera colección de Renier
    (2026-12-27), assets recortados de su imagen, velo oscuro suave
    para que la cadena blanca se lea. La Habana trae verde en su
-   diseño: respetado y oscurecido. */
+   diseño: respetado y oscurecido. Encuadre 2026-12-27-18 a pedido
+   de Renier («reducir el tapete a la medida de la mesa», «para
+   que se vea el dibujo y no una parte»): el dibujo ENTERO a la
+   medida exacta de la mesa (100% 100%), sin recortar ninguna
+   parte y sin lados oscuros; en horizontal la mesa sube un pelín
+   de altura con tapete premium para que el dibujo respire sin
+   tapar fichas ni texto. Velo suave para la cadena. */
 body[data-tapete="cuba-tropical"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
-body[data-tapete="cuba-tropical"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-cuba-tropical.jpg') center/cover}
+body[data-tapete="cuba-tropical"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-cuba-tropical.jpg') center/100% 100% no-repeat}
 .tapetePreview-cuba-tropical{background:url('assets/tapete-cuba-tropical.jpg') center/cover}
 body[data-tapete="la-habana"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
-body[data-tapete="la-habana"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-la-habana.jpg') center/cover}
+body[data-tapete="la-habana"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-la-habana.jpg') center/100% 100% no-repeat}
 .tapetePreview-la-habana{background:url('assets/tapete-la-habana.jpg') center/cover}
 body[data-tapete="leyenda"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
-body[data-tapete="leyenda"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-leyenda.jpg') center/cover}
+body[data-tapete="leyenda"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-leyenda.jpg') center/100% 100% no-repeat}
 .tapetePreview-leyenda{background:url('assets/tapete-leyenda.jpg') center/cover}
 body[data-tapete="rincon-cubano"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
-body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40,.38),rgba(3,14,40,.5)),url('assets/tapete-rincon-cubano.jpg') center/cover}
+body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-rincon-cubano.jpg') center/100% 100% no-repeat}
 .tapetePreview-rincon-cubano{background:url('assets/tapete-rincon-cubano.jpg') center/cover}
+@media (orientation:landscape) and (max-height:520px){
+  body[data-tapete="cuba-tropical"] #board,body[data-tapete="la-habana"] #board,body[data-tapete="leyenda"] #board,body[data-tapete="rincon-cubano"] #board{min-height:150px}
+}
 .tapeteBtn.bloqueado{opacity:.85}
 
 .tapeteAviso{font-size:12px;font-weight:700;color:#ffd54d;background:rgba(0,0,0,.35);border:1px solid #d9a514;border-radius:999px;padding:3px 10px}
