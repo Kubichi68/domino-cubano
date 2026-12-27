@@ -954,12 +954,12 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
    cadena/letrero/botones) y sin capturar toques. */
 .mesaDecor{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit}
 .mesaDecor svg{position:absolute;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
-.decorBotella{left:7px;top:6px;width:34px;height:74px;opacity:.96;transition:left 1.4s ease-in-out,top 1.4s ease-in-out}
+.decorBotella{left:7px;top:6px;width:40px;height:87px;opacity:.96;transition:left 1.4s ease-in-out,top 1.4s ease-in-out}
 /* La botella cambia de esquina durante el partido (Renier): se
    desliza detrás de la cadena y aparca junto a los chupitos. */
-.decorBotella.esquina1{left:calc(100% - 41px);top:46px}
-.decorBotella.esquina2{left:calc(100% - 41px);top:calc(100% - 124px)}
-.decorBotella.esquina3{left:7px;top:calc(100% - 124px)}
+.decorBotella.esquina1{left:calc(100% - 47px);top:40px}
+.decorBotella.esquina2{left:calc(100% - 47px);top:calc(100% - 137px)}
+.decorBotella.esquina3{left:7px;top:calc(100% - 137px)}
 @media (prefers-reduced-motion:reduce){.decorBotella{transition:none}}
 .decorChupito{width:30px;height:33px;opacity:.96}
 .dc1{right:10px;top:7px}
@@ -969,56 +969,91 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 #chain{z-index:2}
 #pickGrid,#salidaGrid{position:relative;z-index:2}
 @media (orientation:landscape) and (max-height:520px){
-  .decorBotella{left:5px;top:4px;width:25px;height:55px}
-  .decorBotella.esquina1{left:calc(100% - 30px);top:34px}
-  .decorBotella.esquina2{left:calc(100% - 30px);top:calc(100% - 92px)}
-  .decorBotella.esquina3{left:5px;top:calc(100% - 92px)}
+  .decorBotella{left:5px;top:4px;width:30px;height:65px}
+  .decorBotella.esquina1{left:calc(100% - 35px);top:28px}
+  .decorBotella.esquina2{left:calc(100% - 35px);top:calc(100% - 102px)}
+  .decorBotella.esquina3{left:5px;top:calc(100% - 102px)}
   .decorChupito{width:22px;height:24px}
   .dc1{right:7px;top:5px}.dc2{right:6px;bottom:5px}
   .dc3{left:8px;bottom:5px}.dc4{right:37px;top:5px}
 }
 
 /* Golpe de tranque (Renier, 2026-12-27): al tirar la ficha que
-   tranca/cierra, los vasitos y la botella tiemblan y la cadena
-   entera da un pequeño salto, una sola vez y volviendo a su
-   sitio (la animación termina en transform:none, sin fill, así
-   nada queda movido ni desordenado). No tapa el texto: la
-   decoración sigue detrás y el salto es de 5px. */
-#board.tranqueGolpe .mesaDecor svg{animation:tranqueTemblor .65s ease-in-out 1}
-#board.tranqueGolpe .decorBotella{animation-name:tranqueTemblorBotella}
+   tranca/cierra, los vasitos y la botella tiemblan y las fichas
+   oscilan desde la última ficha del tranque, una sola vez y
+   volviendo a su sitio (la animación termina sin desplazamiento,
+   sin fill, así nada queda movido ni desordenado). No tapa el
+   texto: la decoración sigue detrás. */
+#board.tranqueGolpe .mesaDecor svg{animation:tranqueTemblor 1.6s ease-in-out 1}
+#board.tranqueGolpe .decorBotella{animation-name:tranqueTemblorBotella;transform-origin:50% 100%}
 #board.tranqueGolpe .dc4{animation-name:tranqueTemblorDc4}
-#board.tranqueGolpe #chain{animation:tranqueSaltico .55s ease-out 1}
+/* La oscilación nace de la última ficha del tranque (Renier,
+   2026-12-27): esa ficha golpea y la onda se propaga por la
+   cadena, más fuerte cerca y bajando lejos (amplitud, giro y
+   retardo por ficha en variables que pone el cliente). */
+#board.tranqueGolpe #chain .tile.ondaTranque{animation:tranqueOnda .6s ease-out 1 backwards;animation-delay:var(--ondaDelay,0ms)}
+/* Ilusión de que se mueven (Renier, 2026-12-27): los vasitos se
+   deslizan un pelín con el golpe y quedan oscilando
+   «tarararara», apagándose poco a poco hasta quietos en su sitio. */
 @keyframes tranqueTemblor{
-  0%{transform:translate(0,0) rotate(0deg)}
-  18%{transform:translate(-1.5px,-2px) rotate(-5deg)}
-  38%{transform:translate(1.5px,0) rotate(4deg)}
-  58%{transform:translate(-1px,-1px) rotate(-3deg)}
-  78%{transform:translate(1px,0) rotate(2deg)}
-  100%{transform:translate(0,0) rotate(0deg)}
+  0%{transform:translate(0px,0px) rotate(0deg)}
+  7%{transform:translate(-4.12px,-2.75px) rotate(-6.42deg)}
+  14%{transform:translate(3.76px,-2.5px) rotate(5.84deg)}
+  21%{transform:translate(-3.39px,-2.26px) rotate(-5.28deg)}
+  28%{transform:translate(3.03px,-2.02px) rotate(4.72deg)}
+  36%{transform:translate(-2.63px,-1.76px) rotate(-4.1deg)}
+  44%{transform:translate(2.24px,-1.5px) rotate(3.49deg)}
+  52%{transform:translate(-1.87px,-1.24px) rotate(-2.9deg)}
+  60%{transform:translate(1.5px,-1.0px) rotate(2.33deg)}
+  68%{transform:translate(-1.15px,-0.76px) rotate(-1.78deg)}
+  76%{transform:translate(0.81px,-0.54px) rotate(1.26deg)}
+  84%{transform:translate(-0.5px,-0.33px) rotate(-0.78deg)}
+  92%{transform:translate(0.22px,-0.14px) rotate(0.34deg)}
+  100%{transform:translate(0px,0px) rotate(0deg)}
 }
 @keyframes tranqueTemblorBotella{
-  0%{transform:translate(0,0) rotate(0deg)}
-  18%{transform:translate(1px,-2.5px) rotate(3.5deg)}
-  38%{transform:translate(-1px,0) rotate(-3deg)}
-  58%{transform:translate(.5px,-1px) rotate(2deg)}
-  78%{transform:translate(0,0) rotate(-1deg)}
-  100%{transform:translate(0,0) rotate(0deg)}
+  0%{transform:translate(0px,0px) rotate(0deg)}
+  7%{transform:translate(2.02px,-1.37px) rotate(5.5deg)}
+  14%{transform:translate(-1.84px,-1.25px) rotate(-5.01deg)}
+  21%{transform:translate(1.66px,-1.13px) rotate(4.52deg)}
+  28%{transform:translate(-1.48px,-1.01px) rotate(-4.05deg)}
+  36%{transform:translate(1.29px,-0.88px) rotate(3.51deg)}
+  44%{transform:translate(-1.1px,-0.75px) rotate(-2.99deg)}
+  52%{transform:translate(0.91px,-0.62px) rotate(2.49deg)}
+  60%{transform:translate(-0.73px,-0.5px) rotate(-2.0deg)}
+  68%{transform:translate(0.56px,-0.38px) rotate(1.53deg)}
+  76%{transform:translate(-0.4px,-0.27px) rotate(-1.08deg)}
+  84%{transform:translate(0.24px,-0.17px) rotate(0.67deg)}
+  92%{transform:translate(-0.11px,-0.07px) rotate(-0.29deg)}
+  100%{transform:translate(0px,0px) rotate(0deg)}
 }
 @keyframes tranqueTemblorDc4{
-  0%{transform:translate(0,0) rotate(-4deg)}
-  18%{transform:translate(-1.5px,-2px) rotate(-9deg)}
-  38%{transform:translate(1.5px,0) rotate(0deg)}
-  58%{transform:translate(-1px,-1px) rotate(-7deg)}
-  78%{transform:translate(1px,0) rotate(-2deg)}
-  100%{transform:translate(0,0) rotate(-4deg)}
+  0%{transform:translate(0px,0px) rotate(-4deg)}
+  7%{transform:translate(-4.12px,-2.75px) rotate(-10.42deg)}
+  14%{transform:translate(3.76px,-2.5px) rotate(1.84deg)}
+  21%{transform:translate(-3.39px,-2.26px) rotate(-9.28deg)}
+  28%{transform:translate(3.03px,-2.02px) rotate(0.72deg)}
+  36%{transform:translate(-2.63px,-1.76px) rotate(-8.1deg)}
+  44%{transform:translate(2.24px,-1.5px) rotate(-0.51deg)}
+  52%{transform:translate(-1.87px,-1.24px) rotate(-6.9deg)}
+  60%{transform:translate(1.5px,-1.0px) rotate(-1.67deg)}
+  68%{transform:translate(-1.15px,-0.76px) rotate(-5.78deg)}
+  76%{transform:translate(0.81px,-0.54px) rotate(-2.74deg)}
+  84%{transform:translate(-0.5px,-0.33px) rotate(-4.78deg)}
+  92%{transform:translate(0.22px,-0.14px) rotate(-3.66deg)}
+  100%{transform:translate(0px,0px) rotate(-4deg)}
 }
-@keyframes tranqueSaltico{
-  0%{transform:translateY(0)}
-  30%{transform:translateY(-5px)}
-  55%{transform:translateY(0)}
-  75%{transform:translateY(-2px)}
-  100%{transform:translateY(0)}
+/* Tras la onda las fichas quedan descolocadas un pelín (Renier,
+   2026-12-27), como mesa golpeada de verdad: la animación asienta
+   en el desplazamiento que pone el cliente por ficha y ese mismo
+   desplazamiento queda en línea hasta la siguiente data. */
+@keyframes tranqueOnda{
+  0%{transform:translate(0,0) rotate(0deg)}
+  30%{transform:translateY(calc(var(--ondaAmp,3px) * -1)) rotate(var(--ondaGiro,1deg))}
+  55%{transform:translate(calc(var(--descX,0px) * .6),calc(var(--descY,0px) * .6)) rotate(calc(var(--descGiro,0deg) * .6))}
+  75%{transform:translate(var(--descX,0px),calc(var(--descY,0px) - var(--ondaAmp,3px) * .45)) rotate(calc(var(--descGiro,0deg) - var(--ondaGiro,1deg) * .5))}
+  100%{transform:translate(var(--descX,0px),var(--descY,0px)) rotate(var(--descGiro,0deg))}
 }
 @media (prefers-reduced-motion:reduce){
-  #board.tranqueGolpe .mesaDecor svg,#board.tranqueGolpe #chain{animation:none}
+  #board.tranqueGolpe .mesaDecor svg,#board.tranqueGolpe #chain .tile.ondaTranque{animation:none}
 }

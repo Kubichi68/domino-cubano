@@ -103,7 +103,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-6';
+const CLIENT_BUILD = '2026-12-27-8';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1069,10 +1069,22 @@ function cubaBackSVG() {
 let lastChain = [];
 let anchorKey = null; // ficha de salida de la mano (queda en el centro)
 function tileKey(c) { return Math.min(c.tile[0], c.tile[1]) + '-' + Math.max(c.tile[0], c.tile[1]); }
+// Fichas descolocadas un pelín tras el golpe de tranque (Renier,
+// 2026-12-27: «quizas las fichas puedan descolocarse un pelin»):
+// giro y desplazamiento mínimos por ficha, más cerca de la última
+// ficha del tranque más, como mesa golpeada de verdad. Se guarda
+// por ficha para que sobreviva a los redibujos de la cadena y se
+// limpia al empezar la siguiente data.
+let fichasDescolocadas = new Map();
+let descolocacionSello = 0;
+function aplicarDescolocacion(el) {
+  const d = fichasDescolocadas.get(el.dataset.key);
+  if (d) el.style.transform = 'translate(' + d.dx + 'px,' + d.dy + 'px) rotate(' + d.giro + 'deg)';
+}
 function layoutChain() {
   const chain = $('chain'); if (!chain) return;
   chain.innerHTML = '';
-  if (!lastChain.length) { chain.style.height = ''; anchorKey = null; return; }
+  if (!lastChain.length) { chain.style.height = ''; anchorKey = null; fichasDescolocadas.clear(); return; }
   const cs = getComputedStyle(document.documentElement);
   const L = parseFloat(cs.getPropertyValue('--tileL')) || 64; // largo de ficha acostada
   const T = parseFloat(cs.getPropertyValue('--tileT')) || 34; // grosor
@@ -1159,6 +1171,7 @@ function layoutChain() {
     const t = document.createElement('div');
     t.className = corner ? 'tile corner' : dbl ? 'tile double' : 'tile horiz' + (dir === -1 ? ' rev' : '');
     t.style.left = px + 'px'; t.style.top = py + 'px';
+    t.dataset.key = tileKey(c);
     t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
     // En filas de regreso la ficha se lee al revés: la cara que toca a la
     // anterior queda pegada a ella. La de esquina va vertical y SIEMPRE se
@@ -1171,8 +1184,11 @@ function layoutChain() {
     t.innerHTML = corner
       ? tileFacesHTML(c.placed[0], c.placed[1])
       : (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
+    aplicarDescolocacion(t);
     chain.appendChild(t);
   });
+  registrarUltimaFicha(lastChain.map(tileKey));
+  aplicarOndaPendiente();
 }
 
 // La Quincena en pantalla: el doble de salida en el centro y sus 4
@@ -1240,13 +1256,17 @@ function layoutQuincena(m) {
     el.className = 'tile qTile' + (t.horiz ? ' horiz' : '') + (t.dbl ? ' double' : '');
     el.style.left = (t.x - w / 2) + 'px';
     el.style.top = (t.y - h / 2 - minTop) + 'px';
+    el.dataset.key = tileKey(t);
     el.setAttribute('aria-label', 'Ficha ' + t.placed[0] + '-' + t.placed[1]);
     // La cara que casa queda pegada a la ficha anterior del brazo.
     let a = t.placed[0], b = t.placed[1];
     if (t.dir === 'W' || t.dir === 'N') { a = t.placed[1]; b = t.placed[0]; }
     el.innerHTML = tileFacesHTML(a, b);
+    aplicarDescolocacion(el);
     chain.appendChild(el);
   }
+  registrarUltimaFicha(placedTiles.map(tileKey));
+  aplicarOndaPendiente();
 }
 
 window.addEventListener('resize', () => { if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else layoutChain(); });
@@ -3378,11 +3398,70 @@ function darAguaSynth() {
 // y las fichas den un pequeño salto». Animación corta, una sola
 // vez, con el mismo disparo que el sonido tranque.mp3 (el servidor
 // lo difunde a toda la mesa): temblor de vasitos y botella y
-// saltico de la cadena entera, que termina en su sitio sin
+// oscilación de las fichas desde la última del tranque, que
+// termina en su sitio sin
 // desordenarse. La clase vive en #board, así sobrevive al
 // redibujo de la cadena que llega justo después. Con reducir
 // movimiento no hay salto ni temblor.
 let tranqueGolpeTimer = null;
+// Última ficha puesta en la mesa: la que no estaba en el redibujo
+// anterior. De ella nace la oscilación del tranque (Renier,
+// 2026-12-27: «que las fichas se muevan de la oscilacion de la
+// ultima ficha del tranque en la mesa»).
+let ultimaFichaKey = null;
+let clavesCadenaPrevias = new Set();
+function registrarUltimaFicha(claves) {
+  if (!claves.length) { clavesCadenaPrevias = new Set(); ultimaFichaKey = null; fichasDescolocadas.clear(); return; }
+  const nuevas = claves.filter((k) => !clavesCadenaPrevias.has(k));
+  // Siguiente data (salida sola o cadena sin solape con la
+  // anterior): las fichas vuelven a su sitio.
+  if (claves.length === 1 || (clavesCadenaPrevias.size && nuevas.length === claves.length)) fichasDescolocadas.clear();
+  if (nuevas.length && nuevas.length < claves.length) ultimaFichaKey = nuevas[nuevas.length - 1];
+  else if (claves.length === 1) ultimaFichaKey = claves[0];
+  clavesCadenaPrevias = new Set(claves);
+}
+// El sonido de tranque llega antes que el estado con la ficha ya
+// puesta: la onda queda pendiente un instante y se aplica sobre
+// las fichas recién redibujadas, con la última ficha como origen.
+let ondaTranqueHasta = 0;
+function aplicarOndaPendiente() {
+  if (Date.now() > ondaTranqueHasta) return;
+  const chain = $('chain'); if (!chain) return;
+  const fichas = [...chain.querySelectorAll('.tile')];
+  if (!fichas.length) return;
+  const origen = fichas.find((t) => t.dataset.key === ultimaFichaKey) || fichas[fichas.length - 1];
+  const ox = origen.offsetLeft + origen.offsetWidth / 2;
+  const oy = origen.offsetTop + origen.offsetHeight / 2;
+  for (const t of fichas) {
+    const dx = t.offsetLeft + t.offsetWidth / 2 - ox;
+    const dy = t.offsetTop + t.offsetHeight / 2 - oy;
+    const dist = Math.hypot(dx, dy);
+    // Más fuerte en el origen y bajando con la distancia; el
+    // retardo hace viajar la onda por la cadena.
+    const amp = Math.max(1.2, 8 * Math.exp(-dist / 260));
+    // Descolocación que queda tras la onda: aleatoria por ficha
+    // (semilla por ficha y golpe, estable entre redibujos del
+    // mismo tranque), mayor cerca del origen y mínima lejos, sin
+    // tapar números ni romper la lectura de la cadena.
+    let semilla = descolocacionSello;
+    for (const ch of String(t.dataset.key)) semilla = (semilla * 31 + ch.charCodeAt(0)) >>> 0;
+    const azar = () => { semilla = (semilla * 1664525 + 1013904223) >>> 0; return semilla / 4294967296; };
+    const cerca = Math.exp(-dist / 260);
+    const conSigno = (max) => ((azar() < 0.5 ? -1 : 1) * max * (0.4 + 0.6 * azar())).toFixed(2);
+    const desc = { dx: conSigno(0.6 + 2.2 * cerca), dy: conSigno(0.4 + 1.4 * cerca), giro: conSigno(0.5 + 2 * cerca) };
+    fichasDescolocadas.set(t.dataset.key, desc);
+    t.style.setProperty('--descX', desc.dx + 'px');
+    t.style.setProperty('--descY', desc.dy + 'px');
+    t.style.setProperty('--descGiro', desc.giro + 'deg');
+    aplicarDescolocacion(t);
+    t.style.setProperty('--ondaAmp', amp.toFixed(1) + 'px');
+    t.style.setProperty('--ondaGiro', (amp * 0.45).toFixed(2) + 'deg');
+    t.style.setProperty('--ondaDelay', Math.min(420, Math.round(dist * 0.55)) + 'ms');
+    t.classList.remove('ondaTranque');
+    void t.offsetWidth;
+    t.classList.add('ondaTranque');
+  }
+}
 function efectoTranqueMesa() {
   try {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -3390,8 +3469,11 @@ function efectoTranqueMesa() {
     board.classList.remove('tranqueGolpe');
     void board.offsetWidth; // reinicia la animación si se repite
     board.classList.add('tranqueGolpe');
+    descolocacionSello = (Date.now() % 100000) + 1;
+    ondaTranqueHasta = Date.now() + 900;
+    aplicarOndaPendiente();
     clearTimeout(tranqueGolpeTimer);
-    tranqueGolpeTimer = setTimeout(() => board.classList.remove('tranqueGolpe'), 750);
+    tranqueGolpeTimer = setTimeout(() => { board.classList.remove('tranqueGolpe'); ondaTranqueHasta = 0; }, 1900);
     vibrar(50);
   } catch (e) { /* sin efecto: el juego sigue */ }
 }
