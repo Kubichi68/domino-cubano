@@ -153,7 +153,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-36';
+const CLIENT_BUILD = '2026-12-28-37';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1236,7 +1236,7 @@ function replayBuildSteps(replay) {
             donde = e.arm === e.seat ? ' en su brazo' : ' en el brazo abierto de ' + (names[e.arm] || '');
           }
         } else {
-          const item = { tile: e.tile, placed: e.placed, end: e.end, by: e.seat };
+          const item = { tile: e.tile, placed: e.placed, end: e.end, by: e.seat, salida: !chain.length };
           if (!chain.length) { chain = [item]; donde = ' de salida'; }
           else if (e.end === 'L') { chain.unshift(item); donde = ' por la izquierda'; }
           else { chain.push(item); donde = ' por la derecha'; }
@@ -1303,6 +1303,116 @@ function replayTileHtml(tile, cls) {
   return '<span class="tile mini replayTile ' + (cls || '') + '" title="[' + tile[0] + '|' + tile[1] + ']">' +
     tileFacesHTML(tile[0], tile[1]) + '</span>';
 }
+
+function replayEsUltima(st, tile) {
+  return st.tile && tile[0] === st.tile[0] && tile[1] === st.tile[1];
+}
+function replayBoardHtml(replay, st, mySeat) {
+  const boardEl = $('replayBoard');
+  const W = Math.max(300, (boardEl.clientWidth || 720) - 24);
+  const cs = getComputedStyle(document.documentElement);
+  let L = parseFloat(cs.getPropertyValue('--tileL')) || 64;
+  let T = parseFloat(cs.getPropertyValue('--tileT')) || 34;
+  const tileDiv = (faces, x, y, w, h, cls, title) =>
+    '<div class="tile replayMesaTile ' + cls + '" title="' + title + '" style="left:' + x + 'px;top:' + y +
+    'px;width:' + w + 'px;height:' + h + 'px">' + tileFacesHTML(faces[0], faces[1]) + '</div>';
+  if (st.center) {
+    // Cruz como en la mesa: centro, brazos extremo con extremo,
+    // dobles atravesados y giro en esquina si el brazo llega al borde.
+    const total = st.arms.reduce((n, a) => n + a.tiles.length, 1);
+    if (total > 22) { L = Math.min(L, 46); T = Math.round(L * 0.53); }
+    if (total > 32) { L = Math.min(L, 38); T = Math.round(L * 0.53); }
+    const dirs = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
+    const n = st.arms.length;
+    const base = mySeat === null || mySeat === undefined ? 0 : Number(mySeat);
+    const dirDe = (arm) => {
+      if (replay.mode !== 'longana') return arm.dir;
+      const offset = ((arm.owner - base) % n + n) % n;
+      return (n === 2 ? ['S', 'N'] : n === 3 ? ['S', 'E', 'N'] : ['S', 'E', 'N', 'W'])[offset];
+    };
+    const centerDbl = st.center[0] === st.center[1];
+    const cw = centerDbl ? T : L, ch = centerDbl ? L : T;
+    const cx = W / 2;
+    const maxHalf = 190;
+    const placed = [{ tile: st.center, placed: st.center, x: cx, y: 0, horiz: !centerDbl, dbl: centerDbl, dir: 'E', centro: true }];
+    const rects = [{ x1: cx - cw / 2, x2: cx + cw / 2, y1: -ch / 2, y2: ch / 2 }];
+    const labels = [];
+    for (const arm of st.arms) {
+      let dir = dirDe(arm);
+      let ex = cx + dirs[dir][0] * (cw / 2);
+      let ey = dirs[dir][1] * (ch / 2);
+      if (dir === 'N' || dir === 'S') ex = cx;
+      if (dir === 'E' || dir === 'W') ey = 0;
+      for (const item of arm.tiles) {
+        const dbl = item.tile[0] === item.tile[1];
+        const giros = dir === 'E' ? ['S', 'N'] : dir === 'W' ? ['N', 'S'] : dir === 'N' ? ['E', 'W'] : ['W', 'E'];
+        let elegido = null;
+        for (const cand of [dir, ...giros]) {
+          const horiz = (cand === 'E' || cand === 'W') ? !dbl : dbl;
+          const w = horiz ? L : T, h = horiz ? T : L;
+          const gx = cand === dir ? ex : ex + dirs[dir][0] * (T / 2);
+          const gy = cand === dir ? ey : ey + dirs[dir][1] * (T / 2);
+          const x = gx + dirs[cand][0] * (w / 2);
+          const y = gy + dirs[cand][1] * (h / 2);
+          const r = { x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 };
+          const dentro = r.x1 >= 2 && r.x2 <= W - 2 && r.y1 >= -maxHalf && r.y2 <= maxHalf;
+          const choca = rects.some((o) => r.x1 < o.x2 - 1 && r.x2 > o.x1 + 1 && r.y1 < o.y2 - 1 && r.y2 > o.y1 + 1);
+          if (dentro && !choca) { elegido = { cand, horiz, w, h, x, y, r }; break; }
+          if (!elegido && dentro) elegido = { cand, horiz, w, h, x, y, r };
+        }
+        if (!elegido) {
+          const horiz = (dir === 'E' || dir === 'W') ? !dbl : dbl;
+          const w = horiz ? L : T, h = horiz ? T : L;
+          const x = Math.max(w / 2 + 2, Math.min(W - w / 2 - 2, ex + dirs[dir][0] * (w / 2)));
+          const y = Math.max(-maxHalf + h / 2, Math.min(maxHalf - h / 2, ey + dirs[dir][1] * (h / 2)));
+          elegido = { cand: dir, horiz, w, h, x, y, r: { x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 } };
+        }
+        dir = elegido.cand;
+        placed.push({ tile: item.tile, placed: item.placed, x: elegido.x, y: elegido.y, horiz: elegido.horiz, dbl, dir });
+        rects.push(elegido.r);
+        ex = elegido.x + dirs[dir][0] * (elegido.w / 2);
+        ey = elegido.y + dirs[dir][1] * (elegido.h / 2);
+        if (dir === 'E' || dir === 'W') ey = elegido.y;
+        if (dir === 'N' || dir === 'S') ex = elegido.x;
+      }
+      labels.push({ arm, dir, x: ex, y: ey });
+    }
+    const minTop = Math.min(...placed.map((t) => t.y - (t.horiz ? T : L) / 2));
+    const maxBottom = Math.max(...placed.map((t) => t.y + (t.horiz ? T : L) / 2));
+    let html = '<div class="replayMesa" style="height:' + (maxBottom - minTop) + 'px;--rT:' + T + 'px">';
+    for (const t of placed) {
+      const w = t.horiz ? L : T, h = t.horiz ? T : L;
+      let a = t.placed[0], b = t.placed[1];
+      if (t.dir === 'W' || t.dir === 'N') { a = t.placed[1]; b = t.placed[0]; }
+      const cls = (t.horiz ? 'horiz ' : '') + (t.dbl ? 'double ' : '') +
+        (t.centro ? 'replayCenter ' : '') + (replayEsUltima(st, t.tile) && !t.centro ? 'replayLast' : '');
+      html += tileDiv([a, b], t.x - w / 2, t.y - h / 2 - minTop, w, h, cls, '[' + t.tile[0] + '|' + t.tile[1] + ']');
+    }
+    for (const lb of labels) {
+      const nombre = replay.mode === 'longana'
+        ? (replay.names[lb.arm.owner] || '') + (lb.arm.abierto ? ' · abierto' : '')
+        : ({ E: 'derecho', W: 'izquierdo', N: 'arriba', S: 'abajo' }[lb.dir] || lb.dir);
+      const lx = Math.max(44, Math.min(W - 44, lb.x + dirs[lb.dir][0] * 30));
+      const ly = Math.max(12, Math.min(maxBottom - minTop - 12, lb.y - minTop + dirs[lb.dir][1] * 16));
+      html += '<div class="armLabel replayArmLabel' + (lb.arm.abierto ? ' abierto' : '') +
+        '" style="left:' + lx + 'px;top:' + ly + 'px">' + escapeHtml(nombre) + '</div>';
+    }
+    return html + '</div>';
+  }
+  if (!st.chain.length) {
+    return '<div class="replayEmpty replayBoardEmpty">Mesa vacía: todavía no ha salido la primera ficha.</div>';
+  }
+  let anchorIdx = st.chain.findIndex((it) => it.salida);
+  if (anchorIdx < 0) anchorIdx = Math.floor((st.chain.length - 1) / 2);
+  const laid = computeChainLayout(st.chain, W, L, T, anchorIdx);
+  let html = '<div class="replayMesa" style="height:' + laid.height + 'px;--rT:' + T + 'px">';
+  for (const p of laid.pos) {
+    const cls = (p.corner ? 'corner ' : p.dbl ? 'double ' : 'horiz' + (p.dir === -1 ? ' rev' : '') + ' ') +
+      (replayEsUltima(st, p.c.tile) ? 'replayLast' : '');
+    html += tileDiv(chainTileFaces(p), p.px, p.py, p.w, p.h, cls, '[' + p.c.tile[0] + '|' + p.c.tile[1] + ']');
+  }
+  return html + '</div>';
+}
 function replayRender() {
   if (!replayState) return;
   const { replay, steps, idx, mySeat } = replayState;
@@ -1320,25 +1430,10 @@ function replayRender() {
   $('replayEndBtn').disabled = idx >= steps.length - 1;
   $('replayPlayBtn').textContent = replayState.playing ? '⏸ Pausa' : '▶ Reproducir';
   $('replaySpeedBtn').textContent = 'Velocidad ' + String(replayState.speed).replace('.', ',') + '×';
-  // Mesa: cadena en orden, o cruz por brazos (Quincena/Longana).
-  let board = '';
-  if (st.center) {
-    board += '<div class="replayArm"><b>Centro</b><span class="replayTiles">' + replayTileHtml(st.center, 'replayCenter') + '</span></div>';
-    st.arms.forEach((arm) => {
-      const label = replay.mode === 'longana'
-        ? 'Brazo de ' + (replay.names[arm.owner] || '') + (arm.abierto ? ' · abierto 🔓' : '')
-        : 'Brazo ' + ({ E: 'derecho', W: 'izquierdo', N: 'de arriba', S: 'de abajo' }[arm.dir] || arm.dir);
-      board += '<div class="replayArm"><b>' + escapeHtml(label) + '</b><span class="replayTiles">' +
-        (arm.tiles.length ? arm.tiles.map((it) => replayTileHtml(it.placed, st.tile && it.tile[0] === st.tile[0] && it.tile[1] === st.tile[1] ? 'replayLast' : '')).join('') : '<span class="replayEmpty">sin fichas</span>') +
-        '</span></div>';
-    });
-  } else if (st.chain.length) {
-    board = '<div class="replayChain">' + st.chain.map((it) =>
-      replayTileHtml(it.placed, st.tile && it.tile[0] === st.tile[0] && it.tile[1] === st.tile[1] ? 'replayLast' : '')).join('') + '</div>';
-  } else {
-    board = '<div class="replayEmpty replayBoardEmpty">Mesa vacía: todavía no ha salido la primera ficha.</div>';
-  }
-  $('replayBoard').innerHTML = board;
+  // Mesa de verdad, igual que en la partida: misma geometría que
+  // la cadena en vivo (salida al centro, extremo con extremo,
+  // dobles atravesados, giro paralelo) y cruz en Quincena/Longana.
+  $('replayBoard').innerHTML = replayBoardHtml(replay, st, mySeat);
   // Manos de todos en este momento: la clave pa' analizar al contrario.
   $('replayHands').innerHTML = '<h4>🂡 Fichas de cada quien en este momento</h4>' +
     '<p class="hint">Se ven ahora porque el partido ya terminó: así analizas cómo jugó el contrario.</p>' +
@@ -2046,34 +2141,21 @@ function aplicarDescolocacion(el) {
   const d = fichasDescolocadas.get(el.dataset.key);
   if (d) el.style.transform = 'translate(' + d.dx + 'px,' + d.dy + 'px) rotate(' + d.giro + 'deg)';
 }
-function layoutChain() {
-  const chain = $('chain'); if (!chain) return;
-  chain.innerHTML = '';
-  if (!lastChain.length) { chain.style.height = ''; anchorKey = null; fichasDescolocadas.clear(); return; }
-  const cs = getComputedStyle(document.documentElement);
-  const L = parseFloat(cs.getPropertyValue('--tileL')) || 64; // largo de ficha acostada
-  const T = parseFloat(cs.getPropertyValue('--tileT')) || 34; // grosor
-  const W = Math.max(chain.clientWidth || 320, L * 3);
-  const rowH = L + 10; // alto de fila: cabe el doble atravesado
-  // Ficha ancla: la primera que salió en esta mano. Si se entra a mitad de
-  // mano (recarga), se ancla la del medio para que la cadena nazca centrada.
-  if (lastChain.length === 1) anchorKey = tileKey(lastChain[0]);
-  let anchorIdx = lastChain.findIndex((c) => tileKey(c) === anchorKey);
-  if (anchorIdx < 0) { anchorIdx = Math.floor((lastChain.length - 1) / 2); anchorKey = tileKey(lastChain[anchorIdx]); }
-  const pos = new Array(lastChain.length);
-  const dims = lastChain.map((c) => {
+// Geometría ÚNICA de la cadena, compartida por la mesa en vivo y
+// por el reproductor (Renier, 2026-12-28: «Al reproducir la partida
+// las fichas no quedan bien colocadas como en la partida»): salida
+// anclada al centro, extremo con extremo sin huecos, dobles
+// atravesados centrados sobre la línea y giro de esquina cara a
+// cara con fila paralela pegada. Devuelve posiciones; quien pinta
+// decide el contenedor.
+function computeChainLayout(chainItems, W, L, T, anchorIdx) {
+  const pos = new Array(chainItems.length);
+  const dims = chainItems.map((c) => {
     const dbl = c.tile[0] === c.tile[1];
     return { c, dbl, w: dbl ? T : L, h: dbl ? L : T };
   });
-  // Ancla en el centro exacto de la mesa (centroY = 0 de referencia).
   const a = dims[anchorIdx];
   pos[anchorIdx] = { ...a, px: (W - a.w) / 2, cy: 0, dir: 1, corner: false };
-  // Cada brazo crece desde el ancla; al llegar al borde, la ficha que gira
-  // se pone de esquina cara a cara, como en la mesa real: perpendicular
-  // junto a la cara extrema de la anterior, con su mitad que casa contra
-  // esa cara, y la cadena sigue en fila paralela pegada (a un largo exacto
-  // de la anterior, también tras un doble). El brazo derecho baja y el
-  // izquierdo sube, así nunca se cruzan ni quedan huecos en los giros.
   function growArm(indices, armSign, rowStep, startCursor) {
     let outward = armSign, cursor = startCursor, cy = 0;
     let prev = pos[anchorIdx];
@@ -2083,20 +2165,15 @@ function layoutChain() {
       if (!fits) {
         const besideFits = !prev.corner && (outward === 1 ? prev.px + prev.w + T <= W : prev.px - T >= 0);
         if (besideFits) {
-          // Esquina cara a cara: la ficha que gira queda perpendicular junto
-          // a la cara extrema de la anterior; su mitad que casa (placed[0])
-          // queda contra esa cara, centrada sobre la línea de la fila.
           const px = outward === 1 ? prev.px + prev.w : prev.px - T;
           const top = rowStep === 1 ? prev.cy - T / 2 : prev.cy + T / 2 - L;
           pos[i] = { ...d, px, cy: top + L / 2, w: T, h: L, dir: armSign * outward, corner: true, flip: rowStep === -1 };
-          cy = prev.cy + rowStep * L; // fila siguiente pegada: a un largo
+          cy = prev.cy + rowStep * L;
           outward = -outward;
           cursor = outward === 1 ? px : px + T;
           prev = pos[i];
           return;
         }
-        // Sin sitio al lado (la anterior quedó a un grosor del borde):
-        // esquina por debajo, tocando la cara extrema de la anterior.
         const px = outward === 1 ? prev.px + prev.w - T : prev.px;
         const top = rowStep === 1 ? prev.cy + prev.h / 2 : prev.cy - prev.h / 2 - L;
         pos[i] = { ...d, px, cy: top + L / 2, w: T, h: L, dir: armSign * outward, corner: true, flip: rowStep === -1 };
@@ -2107,10 +2184,6 @@ function layoutChain() {
         return;
       }
       if (d.dbl && prev.corner) {
-        // Doble justo tras la esquina: va atravesado bajo la ficha de
-        // esquina, con su cara tocando la cara extrema de la esquina; la
-        // fila continúa desde su centro. (Si se centrara sobre la fila
-        // como un doble normal, se solaparía con la esquina.)
         const px = prev.px;
         cy = rowStep === 1 ? prev.cy + prev.h / 2 + L / 2 : prev.cy - prev.h / 2 - L / 2;
         pos[i] = { ...d, px, cy, dir: armSign * outward, corner: false };
@@ -2119,7 +2192,7 @@ function layoutChain() {
         return;
       }
       const px = outward === 1 ? cursor : cursor - d.w;
-      cursor = outward === 1 ? px + d.w : px; // unida extremo con extremo
+      cursor = outward === 1 ? px + d.w : px;
       pos[i] = { ...d, px, cy, dir: armSign * outward, corner: false };
       prev = pos[i];
     });
@@ -2128,27 +2201,39 @@ function layoutChain() {
   const leftIdx = []; for (let i = anchorIdx - 1; i >= 0; i--) leftIdx.push(i);
   growArm(rightIdx, 1, 1, (W + a.w) / 2);
   growArm(leftIdx, -1, -1, (W - a.w) / 2);
-  const minTop = Math.min(...pos.map((p) => p.cy - p.h / 2));
-  const maxBottom = Math.max(...pos.map((p) => p.cy + p.h / 2));
-  chain.style.height = (maxBottom - minTop) + 'px';
-  pos.forEach(({ c, dbl, px, cy, dir, h, corner, flip }) => {
-    const py = cy - h / 2 - minTop;
+  const minTop = Math.min(...pos.map((q) => q.cy - q.h / 2));
+  const maxBottom = Math.max(...pos.map((q) => q.cy + q.h / 2));
+  pos.forEach((q) => { q.py = q.cy - q.h / 2 - minTop; });
+  return { pos, height: maxBottom - minTop, anchorIdx };
+}
+// Caras tal como se leen en la mesa según la posición calculada.
+function chainTileFaces(p) {
+  const c = p.c;
+  if (p.corner) return [c.placed[0], c.placed[1]];
+  if (!p.dbl && p.dir === -1) return [c.placed[1], c.placed[0]];
+  return [c.placed[0], c.placed[1]];
+}
+function layoutChain() {
+  const chain = $('chain'); if (!chain) return;
+  chain.innerHTML = '';
+  if (!lastChain.length) { chain.style.height = ''; anchorKey = null; fichasDescolocadas.clear(); return; }
+  const cs = getComputedStyle(document.documentElement);
+  const L = parseFloat(cs.getPropertyValue('--tileL')) || 64;
+  const T = parseFloat(cs.getPropertyValue('--tileT')) || 34;
+  const W = Math.max(chain.clientWidth || 320, L * 3);
+  if (lastChain.length === 1) anchorKey = tileKey(lastChain[0]);
+  let anchorIdx = lastChain.findIndex((c) => tileKey(c) === anchorKey);
+  if (anchorIdx < 0) { anchorIdx = Math.floor((lastChain.length - 1) / 2); anchorKey = tileKey(lastChain[anchorIdx]); }
+  const laid = computeChainLayout(lastChain, W, L, T, anchorIdx);
+  chain.style.height = laid.height + 'px';
+  laid.pos.forEach((p) => {
     const t = document.createElement('div');
-    t.className = corner ? 'tile corner' : dbl ? 'tile double' : 'tile horiz' + (dir === -1 ? ' rev' : '');
-    t.style.left = px + 'px'; t.style.top = py + 'px';
-    t.dataset.key = tileKey(c);
-    t.setAttribute('aria-label', 'Ficha ' + c.placed[0] + '-' + c.placed[1]);
-    // En filas de regreso la ficha se lee al revés: la cara que toca a la
-    // anterior queda pegada a ella. La de esquina va vertical y SIEMPRE se
-    // dibuja placed[0] arriba y placed[1] abajo: en el brazo derecho su
-    // mitad de arriba (placed[0]) casa contra la cara extrema de la
-    // anterior, y en el brazo izquierdo es su mitad de abajo (placed[1])
-    // la que casa contra la anterior. (Antes el brazo izquierdo invertía
-    // las caras y la esquina mostraba el número equivocado: fallo de Renier
-    // «al girar o doblar, no corresponde con su número».)
-    t.innerHTML = corner
-      ? tileFacesHTML(c.placed[0], c.placed[1])
-      : (!dbl && dir === -1) ? tileFacesHTML(c.placed[1], c.placed[0]) : tileFacesHTML(c.placed[0], c.placed[1]);
+    t.className = p.corner ? 'tile corner' : p.dbl ? 'tile double' : 'tile horiz' + (p.dir === -1 ? ' rev' : '');
+    t.style.left = p.px + 'px'; t.style.top = p.py + 'px';
+    t.dataset.key = tileKey(p.c);
+    t.setAttribute('aria-label', 'Ficha ' + p.c.placed[0] + '-' + p.c.placed[1]);
+    const faces = chainTileFaces(p);
+    t.innerHTML = tileFacesHTML(faces[0], faces[1]);
     aplicarDescolocacion(t);
     chain.appendChild(t);
   });
@@ -2364,7 +2449,7 @@ function layoutLongana(m) {
   aplicarOndaPendiente();
 }
 
-window.addEventListener('resize', () => { if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else if (state && state.settings.mode === 'longana' && state.match) layoutLongana(state.match); else layoutChain(); });
+window.addEventListener('resize', () => { if (replayState && !$('replayBox').classList.contains('hidden')) replayRender(); if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else if (state && state.settings.mode === 'longana' && state.match) layoutLongana(state.match); else layoutChain(); });
 
 // Horizontal obligatorio en móvil: aviso en vertical y mesa girada por CSS si el contenedor no gira.
 function checkOrientation() {

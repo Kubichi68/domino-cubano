@@ -1292,6 +1292,10 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
 .replayHead h3{margin:4px 0;color:#0b2a63}
 #replayBoard{background:radial-gradient(ellipse at center,var(--tapete2),var(--tapete) 78%);border:3px solid rgba(255,255,255,.35);border-radius:14px;padding:12px;min-height:96px;color:#fff}
 .replayChain{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
+.replayMesa{position:relative;width:100%}
+.replayMesaTile{position:absolute;margin:0;box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.replayMesaTile .face{width:calc(var(--rT,34px) - 4px);height:calc(var(--rT,34px) - 4px)}
+.replayArmLabel{position:absolute;transform:translate(-50%,-50%);z-index:3}
 .replayArm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-top:1px solid rgba(255,255,255,.2)}
 .replayArm:first-child{border-top:0}
 .replayArm b{min-width:128px}
