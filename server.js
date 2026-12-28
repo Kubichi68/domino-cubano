@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-28-37';
+const BUILD = '2026-12-28-38';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -510,10 +510,257 @@ function liveMatchesSnapshot() {
       phase: room.phase,
       players: seated.map((p) => p.name),
       spectators: spectatorsOf(room).length,
+      campeonesThrone: room.settings.campeones && room.campeonesState && room.campeonesState.throne
+        ? { names: room.campeonesState.throne.names.slice(), streak: room.campeonesState.throne.streak } : null,
+      campeonesQueue: room.settings.campeones ? campeonesQueue(room).length : 0,
       createdAt: room.createdAt,
     });
   }
   return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+// Mesa de los Campeones completa (Renier, 2026-12-28, ideas que
+// trajo en foto): racha de victorias del que defiende el trono,
+// Reyes de la mesa (la pareja que más aguantó), marcador de
+// campeones (historial de parejas que han dominado), cola de
+// retadores esperando entrar y espectadores en directo con
+// reacciones y aplausos. Frase de la mesa: «Aquí no basta con
+// ganar una partida… ¡hay que defender el trono! 👑»
+// El trono y la cola viven en la sala; el historial y los Reyes
+// se guardan en disco (data/campeones.json) como las barajas de
+// frases. Límite honesto: en Render Free el disco es efímero al
+// redesplegar y el historial vuelve a empezar. Las máquinas no
+// entran al marcador ni a Reyes (como el ranking); la racha de
+// la mesa sí se muestra aunque defienda una máquina.
+const CAMPEONES_FRASE = 'Aquí no basta con ganar una partida… ¡hay que defender el trono! 👑';
+const CAMPEONES_REACCIONES = {
+  aplauso: '👏👏👏 ¡Aplausos de la grada!',
+  fuego: '🔥 ¡Qué clase de jugada!',
+  asombro: '😱 ¡Ñooo, eso no se lo esperaba nadie!',
+  fiesta: '🎉 ¡Se formó en la grada!',
+  trono: '👑 ¡Defiende el trono!',
+};
+const CAMPEONES_FILE = process.env.DOMINO_CAMPEONES_FILE || path.join(__dirname, 'data', 'campeones.json');
+let campeonesHistory = [];
+let campeonesArchive = [];
+function sanitizeCampeonesEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const names = (Array.isArray(raw.names) ? raw.names : []).map((n) => String(n || '').slice(0, 20)).filter(Boolean).slice(0, 2);
+  const streak = Math.max(0, Math.min(9999, Math.floor(Number(raw.streak) || 0)));
+  if (!names.length || streak < 1) return null;
+  return { names, streak, at: Number(raw.at) || null };
+}
+function sanitizeCampeonesArchiveEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+  const names = (v) => (Array.isArray(v) ? v : []).map((n) => String(n || '').slice(0, 20)).filter(Boolean).slice(0, 4);
+  const players = names(raw.players);
+  if (!id || !players.length) return null;
+  const num = (v, max) => Math.min(max || 1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const scores = {};
+  if (raw.scores && typeof raw.scores === 'object') {
+    for (const [k, v] of Object.entries(raw.scores).slice(0, 4)) if (/^\d+$/.test(k)) scores[k] = num(v);
+  }
+  return {
+    id, at: Number(raw.at) || null, mode: ['parejas', '1v1', 'solo'].includes(raw.mode) ? raw.mode : 'parejas',
+    players, winnerNames: names(raw.winnerNames), scores,
+    durationMs: num(raw.durationMs, 86400000), hands: num(raw.hands, 1000),
+    streak: num(raw.streak, 9999), legendaryScore: num(raw.legendaryScore, 1000),
+    reasons: (Array.isArray(raw.reasons) ? raw.reasons : []).map((r) => String(r).slice(0, 60)).slice(0, 5),
+    jugada: raw.jugada && typeof raw.jugada === 'object'
+      ? { name: String(raw.jugada.name || '').slice(0, 20), points: num(raw.jugada.points), hand: num(raw.jugada.hand, 1000), capicua: !!raw.jugada.capicua }
+      : null,
+    replay: sanitizeReplay(raw.replay),
+  };
+}
+function loadCampeonesHistory() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CAMPEONES_FILE, 'utf8'));
+    const hist = Array.isArray(data) ? data : data.history;
+    campeonesHistory = (Array.isArray(hist) ? hist : []).map(sanitizeCampeonesEntry).filter(Boolean).slice(-50);
+    campeonesArchive = (Array.isArray(data && data.archive) ? data.archive : [])
+      .map(sanitizeCampeonesArchiveEntry).filter(Boolean).slice(-30);
+  } catch (e) { campeonesHistory = []; campeonesArchive = []; }
+}
+function saveCampeonesHistory() {
+  try {
+    fs.mkdirSync(path.dirname(CAMPEONES_FILE), { recursive: true });
+    const tmp = CAMPEONES_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ history: campeonesHistory.slice(-50), archive: campeonesArchive.slice(-30) }));
+    fs.renameSync(tmp, CAMPEONES_FILE);
+  } catch (e) { /* disco no disponible: el historial sigue en memoria */ }
+}
+loadCampeonesHistory();
+function campeonesState(room) {
+  if (!room.campeonesState) room.campeonesState = { throne: null, queue: [] };
+  return room.campeonesState;
+}
+// Cola de retadores: solo humanos conectados sin asiento, en el
+// orden en que se apuntaron; quien se sienta, se desconecta o sale
+// de la sala deja de estar en la cola sin tocar nada.
+function campeonesQueue(room) {
+  const st = campeonesState(room);
+  const seen = new Set();
+  st.queue = st.queue.filter((id) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const p = room.players.get(id);
+    return !!(p && !p.bot && (p.seat === null || p.seat === undefined) && p.connected && p.ws && p.ws.readyState === 1);
+  });
+  return st.queue.map((id) => room.players.get(id));
+}
+function campeonesReyes() {
+  let best = null;
+  for (const h of campeonesHistory) if (!best || h.streak > best.streak) best = h;
+  for (const room of rooms.values()) {
+    const t = room.campeonesState && room.campeonesState.throne;
+    if (t && t.human && (!best || t.streak > best.streak)) best = { names: t.names, streak: t.streak, at: t.since };
+  }
+  return best ? { names: best.names.slice(), streak: best.streak } : null;
+}
+function campeonesArchiveMeta(e) {
+  const { replay, ...rest } = e;
+  return { ...rest, hasReplay: !!replay };
+}
+function campeonesJugadaDelDia() {
+  const conJugada = campeonesArchive.filter((e) => e.jugada && e.jugada.points > 0);
+  if (!conJugada.length) return null;
+  const hoy = canaryDateStr(Date.now());
+  const deHoy = conJugada.filter((e) => e.at && canaryDateStr(e.at) === hoy);
+  const pool = deHoy.length ? deHoy : conJugada.slice(-10);
+  const best = pool.reduce((b, e) => (e.jugada.points > (b ? b.jugada.points : -1) ? e : b), null);
+  return best ? { ...best.jugada, matchId: best.id, winnerNames: best.winnerNames.slice(), deHoy: !!deHoy.length } : null;
+}
+function campeonesArchivoPayload(forPlayer) {
+  const w = forPlayer && !forPlayer.bot ? walletOf(forPlayer) : null;
+  return {
+    legendarias: campeonesArchive.filter((e) => e.legendaryScore > 0)
+      .slice().sort((a, b) => b.legendaryScore - a.legendaryScore || (b.at || 0) - (a.at || 0))
+      .slice(0, 5).map(campeonesArchiveMeta),
+    ultimas: campeonesArchive.slice(-5).reverse().map(campeonesArchiveMeta),
+    jugadaDelDia: campeonesJugadaDelDia(),
+    favoritas: w ? ensureCampeonesFavoritas(w).slice() : [],
+  };
+}
+function campeonesPayload(room, forPlayer) {
+  const st = campeonesState(room);
+  const queue = campeonesQueue(room);
+  return {
+    archivo: campeonesArchivoPayload(forPlayer),
+    frase: CAMPEONES_FRASE,
+    throne: st.throne ? { names: st.throne.names.slice(), streak: st.throne.streak } : null,
+    reyes: campeonesReyes(),
+    history: campeonesHistory.slice(-10).reverse().map((h) => ({ names: h.names.slice(), streak: h.streak })),
+    queue: queue.map((p) => ({ id: p.id, name: p.name })),
+    youQueued: !!(forPlayer && queue.some((p) => p.id === forPlayer.id)),
+    youSeated: !!(forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined),
+  };
+}
+// Al terminar un partido de Campeones: si defiende el mismo bando,
+// la racha sube; si cae, su reinado pasa al marcador y el nuevo
+// campeón empieza su racha en 1. Una sola vez por partido.
+function recordCampeonesWin(room, marks) {
+  if (!room.settings.campeones || !room.match || room.match.campeonesCounted) return null;
+  room.match.campeonesCounted = true;
+  const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+  const winSeats = sides[marks.winnerSide] || [];
+  const names = winSeats.map((s) => (marks.names && marks.names[s]) || 'Jugador');
+  const human = winSeats.some((s) => { const p = participantAtSeat(room, s); return p && !p.bot; });
+  const key = names.slice().sort().join(' + ');
+  const st = campeonesState(room);
+  if (st.throne && st.throne.key === key) {
+    st.throne.streak += 1;
+    st.throne.human = st.throne.human || human;
+  } else {
+    if (st.throne && st.throne.human && st.throne.streak >= 1) {
+      campeonesHistory.push({ names: st.throne.names.slice(), streak: st.throne.streak, at: Date.now() });
+      campeonesHistory = campeonesHistory.slice(-50);
+      saveCampeonesHistory();
+    }
+    st.throne = { key, names, streak: 1, human, since: Date.now() };
+  }
+  marks.campeones = { throne: { names: st.throne.names.slice(), streak: st.throne.streak }, frase: CAMPEONES_FRASE };
+  archiveCampeonesMatch(room, marks, st.throne);
+  return st.throne;
+}
+// Archivo de Partidas de Campeones (Renier, 2026-12-28): cada
+// partido terminado queda guardado con quién ganó, puntuación,
+// duración y jugadores, y su grabación pa' reproducirlo. Las
+// legendarias se marcan solas por lo que pasó en la mesa:
+// pollona, zapato, Culillo, defender el trono 3+ veces o ganar
+// por 10 tantos o menos. La jugada del día sale de la mano con
+// más tantos de hoy (si hoy no hubo, de las últimas partidas).
+function archiveCampeonesMatch(room, marks, throne) {
+  const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+  const scores = marks.sideScores || {};
+  const winScore = Number(scores[marks.winnerSide]) || 0;
+  const otherScores = Object.entries(scores).filter(([k]) => String(k) !== String(marks.winnerSide)).map(([, v]) => Number(v) || 0);
+  const diff = winScore - Math.max(0, ...otherScores);
+  let legendaryScore = 0;
+  const reasons = [];
+  if (marks.pollonaSides && marks.pollonaSides.length) { legendaryScore += 50; reasons.push('🐔 Pollona'); }
+  if (marks.zapatoSides && marks.zapatoSides.length) { legendaryScore += 40; reasons.push('🥾 Zapato'); }
+  if (marks.culillo) { legendaryScore += 45; reasons.push('📈 Culillo'); }
+  if (throne && throne.streak >= 3) { legendaryScore += 10 * throne.streak; reasons.push('🔥 Defendió el trono ' + throne.streak + ' veces'); }
+  if (diff >= 0 && diff <= 10 && !marks.abandon) { legendaryScore += 25; reasons.push('😱 Ganada por ' + diff + ' tantos'); }
+  const best = marks.summary && marks.summary.bestHand;
+  const entry = sanitizeCampeonesArchiveEntry({
+    id: marks.matchId || ('camp-' + Date.now()),
+    at: Date.now(), mode: room.settings.mode,
+    players: (marks.names || []).slice(),
+    winnerNames: (sides[marks.winnerSide] || []).map((seat) => (marks.names || [])[seat] || 'Jugador'),
+    scores,
+    durationMs: room.match && room.match.startedAt ? Date.now() - room.match.startedAt : 0,
+    hands: marks.summary ? marks.summary.handsPlayed : 0,
+    streak: throne ? throne.streak : 0,
+    legendaryScore, reasons,
+    jugada: best ? {
+      name: (marks.names || [])[best.winnerSeat] || 'Jugador',
+      points: best.points, hand: best.hand,
+      capicua: !!(room.match && room.match.handHistory && room.match.handHistory.some((h) => h.hand === best.hand && h.capicua)),
+    } : null,
+    replay: marks.replay || null,
+  });
+  if (!entry) return null;
+  campeonesArchive = campeonesArchive.filter((e) => e.id !== entry.id);
+  campeonesArchive.push(entry);
+  campeonesArchive = campeonesArchive.slice(-30);
+  saveCampeonesHistory();
+  return entry;
+}
+// Partida favorita: cada jugador guarda las suyas en su cartera
+// (respaldo, código y unificar, como el resto de su jugador).
+function ensureCampeonesFavoritas(w) {
+  if (!w) return [];
+  const seen = new Set();
+  w.campeonesFavoritas = (Array.isArray(w.campeonesFavoritas) ? w.campeonesFavoritas : [])
+    .map((id) => String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80))
+    .filter((id) => id && !seen.has(id) && seen.add(id)).slice(0, 30);
+  return w.campeonesFavoritas;
+}
+// Sentar retadores de la cola en los asientos libres (en orden,
+// sin robar asientos reservados pa' un compañero invitado). Si un
+// asiento de perdedor lo ocupa una máquina y hay retador esperando,
+// la máquina le deja el sitio: la cola es pa' la gente.
+function seatCampeonesChallengers(room) {
+  if (!room.settings.campeones || room.phase !== 'lobby') return 0;
+  let seated = 0;
+  for (const p of campeonesQueue(room)) {
+    const n = seatCapacity(room);
+    let seat = -1;
+    for (let s = 0; s < n; s++) {
+      if (!playerAtSeat(room, s) && !pendingPartnerForSeat(room.code, s)) { seat = s; break; }
+    }
+    if (seat < 0) {
+      for (let s = 0; s < n; s++) {
+        const occ = playerAtSeat(room, s);
+        if (occ && occ.bot && !pendingPartnerForSeat(room.code, s)) { room.players.delete(occ.id); seat = s; break; }
+      }
+    }
+    if (seat < 0) break;
+    p.seat = seat; p.watching = false; seated += 1;
+  }
+  if (seated) campeonesQueue(room);
+  return seated;
 }
 function sendToPresence(entry, obj) {
   if (entry && entry.ws && entry.ws.readyState === 1) {
@@ -572,7 +819,7 @@ function broadcastPresence(force) {
   const signature = JSON.stringify([
     connected.map((x) => {const ow=x.pid?wallets.get(x.pid):null;return [x.id,x.name,x.status,x.busy,esSocioFundador(x.name),ow?cosmeticoEquipado(ow,'insignia'):null,ow?cosmeticoEquipado(ow,'placa'):null];}),
     challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
-    liveMatches.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.phase, x.players, x.spectators]),
+    liveMatches.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.phase, x.players, x.spectators, x.campeonesThrone, x.campeonesQueue]),
   ]);
   if (!force && signature === lastPresenceSignature) return;
   lastPresenceSignature = signature;
@@ -2003,6 +2250,7 @@ function mergeWallets(target, source, newName) {
   }
   target.socioFundadorGift = gift;
   target.socioAvisoVisto = !!(target.socioAvisoVisto || source.socioAvisoVisto);
+  target.campeonesFavoritas = [...new Set([...ensureCampeonesFavoritas(target), ...ensureCampeonesFavoritas(source)])].slice(0, 30);
   if (gift && gift.tapete && !target.tapetesOwned.includes(gift.tapete)) target.tapetesOwned.push(gift.tapete);
   if (!gift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
   target.framesOwned = [...new Set([...marcosOwned(target), ...marcosOwned(source)])];
@@ -2140,6 +2388,8 @@ function adoptBackup(pid, name, backup) {
   w.mergedPublicIds = backup.mergedPublicIds;
   w.socioFundadorGift = sanitizeSocioGift(backup.socioFundadorGift);
   w.socioAvisoVisto = !!backup.socioAvisoVisto;
+  w.campeonesFavoritas = Array.isArray(backup.campeonesFavoritas) ? backup.campeonesFavoritas : [];
+  ensureCampeonesFavoritas(w);
   ensureFriends(w);
   ensureMerged(w);
   return w;
@@ -2277,8 +2527,8 @@ function pullaPayload(w) {
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) }, fichas:{catalog:FICHAS_ESPECIALES,owned:cosmeticosEfectivos(w,'ficha'),selected:cosmeticoEquipado(w,'ficha')}, insignias:{catalog:INSIGNIAS_JUGADOR,owned:cosmeticosEfectivos(w,'insignia'),selected:cosmeticoEquipado(w,'insignia')}, placas:{catalog:PLACAS_NOMBRE,owned:cosmeticosEfectivos(w,'placa'),selected:cosmeticoEquipado(w,'placa')},
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w).map((r) => { const { replay, ...rest } = r; return { ...rest, hasReplay: !!replay }; }), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
-    friends: friendsPayload(w),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
+    friends: friendsPayload(w), campeonesFavoritas: ensureCampeonesFavoritas(w).slice(),
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto, campeonesFavoritas: ensureCampeonesFavoritas(w).slice() },
   };
 }
 function sendPulla(player) {
@@ -2991,6 +3241,7 @@ function publicState(room, forPlayer) {
         .map((inv) => ({ fromSeat: inv.fromSeat, toSeat: inv.toSeat, fromName: inv.fromName, toName: inv.toName, expiresAt: inv.expiresAt }))
       : [],
     youWatching: !!(forPlayer && forPlayer.watching && (forPlayer.seat === null || forPlayer.seat === undefined)),
+    campeones: room.settings.campeones ? campeonesPayload(room, forPlayer) : null,
   };
   if (m) {
     // Pase privado y pensar para los demás (Renier, 2026-12-25): la
@@ -3213,7 +3464,7 @@ function startMatch(room) {
   // todos los sentados vuelven a estar dentro del juego.
   for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; if (p.seat !== null && p.seat !== undefined) p.watching = false; }
   room.match = {
-    n, exited: [], salida: null,
+    n, exited: [], salida: null, startedAt: Date.now(),
     seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
     winsCounted: [], celebrated: [],
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
@@ -5846,6 +6097,7 @@ function endMatch(room, forced) {
     if (p && !p.bot) room.wins[p.name] = (room.wins[p.name] || 0) + gain;
   });
   if (!m.statsRecorded) { m.statsRecorded = true; recordMatchStats(room, marks); }
+  recordCampeonesWin(room, marks);
   marks.pullaAward = awardMatchPullas(room, marks, forced);
   // Ranking y respaldo al día para todos los humanos de la mesa,
   // también para quien perdió (su copia del aparato guarda la
@@ -6230,6 +6482,7 @@ wss.on('connection', (ws) => {
         if (room.settings.mode === 'tasajo' || room.settings.mode === 'quincena' || room.settings.campeones) {
           if (room.settings.serie !== 'libre') { room.settings.serie = 'libre'; resetSeries(room); }
         }
+        if (!room.settings.campeones && room.campeonesState) room.campeonesState.queue = [];
         if (!room.publicId) room.publicId = 'reto' + Math.random().toString(36).slice(2, 12);
         // Si la sala deja de ser Dos Pa' Dos, la invitación de
         // compañero ya no tiene sentido: caduca limpia.
@@ -6328,11 +6581,69 @@ wss.on('connection', (ws) => {
             if (!p.bot && p.seat !== null && p.seat !== undefined && !winSeats.includes(p.seat)) p.seat = null;
           }
           room.phase = 'lobby'; room.match = null;
+          seatCampeonesChallengers(room);
           pushState(room);
         } else {
           const r = startMatch(room);
           if (r.waiting) { room.phase = 'lobby'; room.match = null; pushState(room); }
         }
+        break;
+      }
+      case 'campeonesQueue': {
+        // Cola de retadores de la Mesa de los Campeones: quien está
+        // en la grada se apunta y entra en orden cuando un asiento
+        // quede libre (los perdedores salen a la grada y pueden
+        // volver a apuntarse al final).
+        if (!room.settings.campeones || me.bot) break;
+        const st = campeonesState(room);
+        if (msg.join) {
+          if (me.seat !== null && me.seat !== undefined) break;
+          if (!st.queue.includes(me.id)) st.queue.push(me.id);
+          seatCampeonesChallengers(room);
+        } else {
+          st.queue = st.queue.filter((id) => id !== me.id);
+        }
+        pushState(room);
+        break;
+      }
+      case 'campeonesReaction': {
+        // Espectadores en directo: reacciones y aplausos de la
+        // grada, solo lista blanca, solo sin asiento y con
+        // antispam; sale a toda la mesa como letrero y queda en
+        // el chat (reportable/bloqueable como un mensaje).
+        const texto = CAMPEONES_REACCIONES[String(msg.reaccion || '')];
+        if (!room.settings.campeones || !texto || me.bot) break;
+        if (me.seat !== null && me.seat !== undefined) break;
+        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        const now = Date.now();
+        if (me.lastCampeonesReactionAt && now - me.lastCampeonesReactionAt < 2000) break;
+        me.lastCampeonesReactionAt = now;
+        const gradaMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: texto, reaccion: 'grada-' + String(msg.reaccion), seat: null, at: now };
+        for (const p of room.players.values()) {
+          if (p.bot) continue;
+          if (p.blocked && p.blocked.has(me.id)) continue;
+          send(p, gradaMsg);
+        }
+        break;
+      }
+      case 'campeonesFavorite': {
+        if (!room.settings.campeones || me.bot) break;
+        const w = walletOf(me);
+        const id = String(msg.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+        if (!w || !id || !campeonesArchive.some((e) => e.id === id)) break;
+        const favs = ensureCampeonesFavoritas(w);
+        w.campeonesFavoritas = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id].slice(-30);
+        w.updatedAt = pullaNow();
+        saveWalletsSoon();
+        sendPulla(me);
+        pushState(room);
+        break;
+      }
+      case 'campeonesReplay': {
+        if (!room.settings.campeones || me.bot) break;
+        const entry = campeonesArchive.find((e) => e.id === String(msg.id || ''));
+        if (!entry || !entry.replay) { send(me, { type: 'chatNotice', text: 'Esa partida del archivo no trae grabación.' }); break; }
+        send(me, { type: 'campeonesReplay', id: entry.id, replay: entry.replay });
         break;
       }
       case 'chat': {
@@ -6566,4 +6877,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
