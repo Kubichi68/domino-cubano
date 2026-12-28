@@ -1313,3 +1313,10 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
 .miReplayBtn{flex:0 0 auto;padding:7px 10px;border-radius:999px;background:#2471a3;font-size:13px}
 .miRecentRow{flex-wrap:wrap}
 @media (max-width:560px){.replayArm b{min-width:0}.replayHandRow b{min-width:0}.replayControls button{flex:1 1 30%}}
+
+/* Espectadores (Renier, 2026-12-28): aviso discreto en la mesa y
+   botón Ver partida en la sala general, sin tapar la cadena. */
+.spectatorsBar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;text-align:center;padding:6px 10px;margin:4px 8px 0;font-size:13px;font-weight:700;color:#123;background:rgba(232,238,252,.92);border:1px solid #2471a3;border-radius:999px}
+.spectatorsBar button{flex:0 0 auto;padding:6px 12px;border-radius:999px;background:#2471a3;color:#fff;font-size:13px;white-space:nowrap}
+.presenceBtn.watchBtn{background:#6c3483}
+body.watching #myHandWrap .row{justify-content:center}

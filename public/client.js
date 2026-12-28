@@ -152,7 +152,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-32';
+const CLIENT_BUILD = '2026-12-28-33';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -675,7 +675,7 @@ $('socioAvisoBtn').onclick = () => { $('socioAvisoBox').classList.add('hidden');
 // con estado libre / en sala / en partida, sin fotos; los retos
 // libres esperando con botón «Entrar», y «Retar» junto a cada
 // conectado libre. Todo en vivo, sin recargar.
-let presenceData = { connected: [], challenges: [], friends: null };
+let presenceData = { connected: [], challenges: [], liveMatches: [], friends: null };
 // Amistades (Renier, 2026-12-27): solicitar desde conectados,
 // ranking y cara a cara; solicitudes recibidas y lista de amigos
 // con estado en vivo en la sala general. Sin fotos aquí: la foto
@@ -697,7 +697,7 @@ function friendControl(state, friendId, name) {
   chip.textContent = state === 'amigos' ? '✓ Amigos' : state === 'enviada' ? '✉️ Solicitud enviada' : '📩 Te pidió amistad';
   return chip;
 }
-const FRIEND_STATUS = { libre: '🟢 Libre', sala: '🪑 En sala', partida: '🎲 En partida', desconectado: '⚪ Desconectado' };
+const FRIEND_STATUS = { libre: '🟢 Libre', sala: '🪑 En sala', mirando: '👁️ Mirando una partida', partida: '🎲 En partida', desconectado: '⚪ Desconectado' };
 function renderFriends(data) {
   if (!data) return;
   presenceData.friends = data;
@@ -790,7 +790,7 @@ let challengeTimer = null;
 const MODE_LABELS = { parejas: 'Por parejas', '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena', longana: 'La Longana' };
 const PACE_LABELS = { clasica: 'Clásica', expres: 'Exprés', minuto: '1 minuto por turno' };
 function renderPresence(msg) {
-  presenceData = { connected: msg.connected || [], challenges: msg.challenges || [], friends: msg.friends || presenceData.friends };
+  presenceData = { connected: msg.connected || [], challenges: msg.challenges || [], liveMatches: msg.liveMatches || [], friends: msg.friends || presenceData.friends };
   if (msg.friends) renderFriends(msg.friends);
   const count = $('connectedCount');
   if (count) count.textContent = String(presenceData.connected.length);
@@ -803,7 +803,7 @@ function renderPresence(msg) {
     for (const person of presenceData.connected) {
       const row = document.createElement('div');
       row.className = 'presenceRow';
-      const status = person.status === 'libre' ? '🟢 Libre' : person.status === 'sala' ? '🪑 En sala' : '🎲 En partida';
+      const status = person.status === 'libre' ? '🟢 Libre' : person.status === 'sala' ? '🪑 En sala' : person.status === 'mirando' ? '👁️ Mirando una partida' : '🎲 En partida';
       const left = document.createElement('span');
       left.className = 'presenceName';
       left.innerHTML = placaNameHTML(person.name,person.plate) + (person.me ? ' (tú)' : '') +
@@ -853,6 +853,41 @@ function renderPresence(msg) {
       };
       row.appendChild(btn);
       open.appendChild(row);
+    }
+  }
+  // Partidas en curso (Renier, 2026-12-28): entrar a ver una que se
+  // esté jugando, sin sentarse. Solo salas públicas (reto libre);
+  // las de código siguen privadas. El espectador ve la cadena y los
+  // dorsos con las fichas restantes, nunca manos ajenas.
+  const live = $('liveMatchesList');
+  if (live) {
+    live.innerHTML = '';
+    if (!presenceData.liveMatches.length) {
+      live.innerHTML = '<p class="hint">Ahora mismo no hay partidas públicas en curso para mirar. Cuando una sala de reto libre empiece a jugar, saldrá aquí.</p>';
+    }
+    for (const partida of presenceData.liveMatches) {
+      const row = document.createElement('div');
+      row.className = 'presenceRow';
+      const left = document.createElement('span');
+      left.className = 'presenceName';
+      const tantos = partida.target ? ' · a ' + partida.target + ' tantos' : ' · sin tantos';
+      const campeones = partida.campeones ? ' · Mesa de los Campeones' : '';
+      const mirando = partida.spectators ? ' · 👁️ ' + partida.spectators + (partida.spectators === 1 ? ' mirando' : ' mirando') : '';
+      left.innerHTML = '<b>' + escapeHtml((partida.players || []).join(' · ')) + '</b><br>' +
+        '<span class="presenceStatus">' + escapeHtml(MODE_LABELS[partida.mode] || partida.mode) +
+        tantos + ' · ' + escapeHtml(PACE_LABELS[partida.pace] || partida.pace) + campeones + mirando + '</span>';
+      row.appendChild(left);
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'presenceBtn watchBtn'; btn.textContent = '👁️ Ver partida';
+      btn.onclick = () => {
+        const n = myName(); if (!n) return;
+        withNormas(() => {
+          intentoJoin = { origen: 'manual', codigo: '' };
+          send({ type: 'watchPublic', challengeId: partida.id, ...identityPayload(), name: n });
+        });
+      };
+      row.appendChild(btn);
+      live.appendChild(row);
     }
   }
 }
@@ -2251,13 +2286,20 @@ function render() {
   $('lobby').classList.toggle('hidden', !inLobby);
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
+  renderSpectatorsBar();
   renderReaccionesMesa();
   // La Pulla: mi mano luce sobre mi soporte elegido.
   const mine = me();
   const handName = $('myHandName');
   // Foto de perfil solo en la sala (Renier, 2026-12-23: «solo en la sala»):
-  // en la mesa, «Tu mano» sin foto, como antes.
-  if (handName) handName.textContent = 'Tu mano';
+  // en la mesa, «Tu mano» sin foto, como antes. El espectador no
+  // tiene mano: mira la cadena y los dorsos, sin botones de jugar.
+  const watching = !!state.youWatching;
+  document.body.classList.toggle('watching', watching);
+  if (handName) handName.textContent = watching ? '👁️ Mirando la partida' : 'Tu mano';
+  for (const id of ['sortBtn', 'rotateBtn']) { const b = $(id); if (b) b.classList.toggle('hidden', watching); }
+  const sortAlwaysLabel = document.querySelector('.sortAlwaysLabel');
+  if (sortAlwaysLabel) sortAlwaysLabel.classList.toggle('hidden', watching);
   const hand = $('myHand');
   hand.className = 'rack-' + ((mine && mine.rack) || 'madera') + (((mine && mine.tileStyle) || (pulla && pulla.fichas && pulla.fichas.selected)) ? ' ficha-' + ((mine && mine.tileStyle) || pulla.fichas.selected) : '');
   maybeAutoPulla();
@@ -2273,6 +2315,28 @@ function lobbyToast(texto) {
   el.classList.remove('hidden');
   clearTimeout(lobbyToastTimer);
   lobbyToastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+// Aviso discreto en la mesa (Renier, 2026-12-28): «👁️ X está
+// mirando», sin tapar la cadena ni capturar la mesa. Quien mira ve
+// su aviso y el botón pa' salir cuando quiera, sin abandono.
+function renderSpectatorsBar() {
+  const bar = $('spectatorsBar'); if (!bar || !state) return;
+  const specs = state.spectators || [];
+  const watching = !!state.youWatching;
+  if (state.phase === 'lobby' || (!specs.length && !watching)) {
+    bar.classList.add('hidden'); bar.innerHTML = ''; return;
+  }
+  const otros = specs.filter((p) => p.id !== state.you);
+  let texto = '';
+  if (watching) texto = '👁️ Estás mirando la partida · ves la cadena y los dorsos, sin manos ajenas';
+  else if (specs.length === 1) texto = '👁️ ' + specs[0].name + ' está mirando';
+  else texto = '👁️ ' + specs.map((p) => p.name).join(', ') + ' están mirando';
+  if (watching && otros.length) texto += ' · también miran: ' + otros.map((p) => p.name).join(', ');
+  bar.innerHTML = '<span>' + escapeHtml(texto) + '</span>' +
+    (watching ? ' <button id="watchExitBtn" type="button">🏠 Salir de la grada</button>' : '');
+  bar.classList.remove('hidden');
+  const exit = $('watchExitBtn');
+  if (exit) exit.onclick = goSalaGeneral;
 }
 function renderLobby() {
   $('roomCode').textContent = state.code;
@@ -3133,7 +3197,7 @@ function renderTable() {
   $('turnInfo').textContent = state.phase === 'salida' && m.tasajo && m.tasajo.salida
     ? (m.tasajo.salida.draws
       ? 'Discutiendo la salida: ' + m.tasajo.salida.draws.map((d) => seatName(d.seat) + ' sacó ' + d.tile[0] + '-' + d.tile[1]).join(' · ') + (m.tasajo.salida.winner !== null && m.tasajo.salida.winner !== undefined ? ' → sale ' + seatName(m.tasajo.salida.winner) : ' → ¡empate!')
-      : 'Elige una ficha para discutir la salida')
+      : (mine && state.youWatching ? 'Discutiendo la salida…' : 'Elige una ficha para discutir la salida'))
     : picking
     ? pickTurnText(m, mine)
     : state.phase === 'saleTu' ? '«Sale tú»: el bando ganador elige quién sale…' :
@@ -3202,7 +3266,7 @@ function renderTable() {
   if (!myTurn) tasajoRobos = 0;
   db.textContent = tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'Carga tu Tasajo y Roba Fichas';
   db.classList.add('hidden'); // el robo ahora se elige en el saco, a la vista
-  pb.classList.toggle('hidden', !!(myTurn && myMoves.length));
+  pb.classList.toggle('hidden', !!state.youWatching || !!(myTurn && myMoves.length));
   pb.disabled = true;
   pb.textContent = (mine && m.passingSeat === mine.seat) ? 'Pasando…' : 'Pasar';
   // Letrero breve del pase: «¡Me paso!» con el nombre de quien pasa,
@@ -3928,7 +3992,7 @@ function renderTable() {
     exit.className = 'alt resultExitBtn'; exit.textContent = '🏠 Sala general';
     exit.title = 'Volver a la sala general para jugar otra mesa sin salir de la app';
     exit.onclick = goSalaGeneral;
-    if (!serie || serie.canRematch !== false) btns.appendChild(rem);
+    if (!state.youWatching && (!serie || serie.canRematch !== false)) btns.appendChild(rem);
     btns.append(copy, exit);
     if (replayBtn) btns.appendChild(replayBtn);
     rb.appendChild(btns);
