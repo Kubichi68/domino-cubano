@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-28-31';
+const BUILD = '2026-12-28-32';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -1021,6 +1021,168 @@ function ensureStreaks(w) {
 // su id). Empieza vacío en esta versión, sin inventar el pasado.
 // Viaja en la cartera y en la copia de respaldo del aparato,
 // saneado al restaurar como el resto de estadísticas.
+
+// Reproductor de partidas (Renier, 2026-12-28: «A las partidas se
+// puede poner un reproductor, para después que termine, uno poder
+// reproducirla», como el ajedrez: Atrás/Adelante, «para cuando uno
+// quiera ver sus errores» y «analizar como jugó el contrario»).
+// Se graba data a data: manos iniciales de TODOS, cada jugada,
+// pase toc toc, robo, cambio de dobles y conteo. Durante la partida
+// la grabación no viaja a nadie (las manos ajenas siguen secretas);
+// solo se entrega al terminar, en el resumen y en Últimos
+// resultados, pa' analizar con todo virado. Solo partidos nuevos
+// desde esta versión: los de antes no tienen grabación.
+function replayTileOk(t) {
+  return Array.isArray(t) && t.length === 2 && t.every((v) => Number.isInteger(v) && v >= 0 && v <= 9);
+}
+function replayTiles(raw, max) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const t of raw.slice(0, max || 55)) {
+    if (!replayTileOk(t)) return null;
+    out.push([t[0], t[1]]);
+  }
+  return out;
+}
+function sanitizeReplay(raw) {
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
+  const modes = ['parejas', '1v1', 'solo', 'tasajo', 'quincena', 'longana'];
+  if (!modes.includes(raw.mode)) return null;
+  if (!Array.isArray(raw.names) || raw.names.length < 2 || raw.names.length > 4) return null;
+  const names = raw.names.map((n) => String(n || 'Jugador').trim().slice(0, 60) || 'Jugador');
+  if (!Array.isArray(raw.hands) || raw.hands.length > 60) return null;
+  const num = (v, max) => Math.min(max || 1000000, Math.max(0, Math.floor(Number(v) || 0)));
+  const seatOk = (v) => Number.isInteger(v) && v >= 0 && v < names.length;
+  const scoresOk = (o) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(o).slice(0, 8)) {
+      if (!/^\d+$/.test(k)) return null;
+      out[k] = num(v);
+    }
+    return out;
+  };
+  const hands = [];
+  let totalEvents = 0;
+  for (const h of raw.hands) {
+    if (!h || typeof h !== 'object' || !Array.isArray(h.init) || h.init.length !== names.length) return null;
+    const init = h.init.map((hand) => replayTiles(hand, 20));
+    if (init.some((x) => !x)) return null;
+    const sleep = replayTiles(h.sleep || [], 55);
+    if (!sleep) return null;
+    if (!Array.isArray(h.events) || h.events.length > 400) return null;
+    totalEvents += h.events.length;
+    if (totalEvents > 4000) return null;
+    const events = [];
+    for (const e of h.events) {
+      if (!e || typeof e !== 'object' || !seatOk(e.seat)) return null;
+      if (e.t === 'play') {
+        if (!replayTileOk(e.tile) || !replayTileOk(e.placed)) return null;
+        if (!['L', 'R', 'C', 'E', 'W', 'N', 'S'].includes(e.end)) return null;
+        const ev = { t: 'play', seat: e.seat, tile: e.tile.slice(), end: e.end, placed: e.placed.slice() };
+        if (e.arm !== undefined && e.arm !== null) { if (!seatOk(e.arm)) return null; ev.arm = e.arm; }
+        if (e.score !== undefined) ev.score = num(e.score, 1000);
+        if (e.sum !== undefined) ev.sum = num(e.sum, 1000);
+        events.push(ev);
+      } else if (e.t === 'pass' || e.t === 'exit' || e.t === 'abandon') {
+        events.push({ t: e.t, seat: e.seat });
+      } else if (e.t === 'draw') {
+        if (!replayTileOk(e.tile)) return null;
+        events.push({ t: 'draw', seat: e.seat, tile: e.tile.slice() });
+      } else if (e.t === 'steal') {
+        if (!replayTileOk(e.tile) || !seatOk(e.victim)) return null;
+        events.push({ t: 'steal', seat: e.seat, victim: e.victim, tile: e.tile.slice() });
+      } else if (e.t === 'swap') {
+        const out = replayTiles(e.out, 10); const inn = replayTiles(e.in, 10);
+        if (!out || !inn) return null;
+        events.push({ t: 'swap', seat: e.seat, out, in: inn });
+      } else return null;
+    }
+    let end = null;
+    if (h.end !== null && h.end !== undefined) {
+      const x = h.end;
+      if (!x || typeof x !== 'object') return null;
+      const finalHands = Array.isArray(x.finalHands) && x.finalHands.length === names.length
+        ? x.finalHands.map((hand) => replayTiles(hand, 20)) : null;
+      if (!finalHands || finalHands.some((y) => !y)) return null;
+      const running = scoresOk(x.running || {});
+      if (!running) return null;
+      end = {
+        winSide: x.winSide === null || x.winSide === undefined ? null : num(x.winSide, 10),
+        points: num(x.points), kind: String(x.kind || '').slice(0, 40),
+        capicua: !!x.capicua, tranque: !!x.tranque, dataDoble: !!x.dataDoble,
+        winnerSeat: seatOk(x.winnerSeat) ? x.winnerSeat : null,
+        passes: num(x.passes, 1000), running,
+        individual: Array.isArray(x.individual) ? x.individual.slice(0, names.length).map((v) => num(v)) : [],
+        finalHands,
+      };
+    }
+    hands.push({
+      hand: num(h.hand, 1000) || hands.length + 1,
+      leader: seatOk(h.leader) ? h.leader : null,
+      init, sleep, scores: scoresOk(h.scores || {}) || {}, events, end,
+    });
+  }
+  let final = null;
+  if (raw.final && typeof raw.final === 'object') {
+    const f = raw.final;
+    final = {
+      winnerSide: f.winnerSide === null || f.winnerSide === undefined ? null : String(f.winnerSide).slice(0, 4),
+      sideScores: scoresOk(f.sideScores || {}) || {},
+      placements: Array.isArray(f.placements) ? f.placements.filter(seatOk).slice(0, 4) : [],
+      loserSeat: seatOk(f.loserSeat) ? f.loserSeat : null,
+      abandonSeat: seatOk(f.abandonSeat) ? f.abandonSeat : null,
+    };
+  }
+  const out = {
+    v: 1, mode: raw.mode,
+    target: [100, 150, 200].includes(Number(raw.target)) ? Number(raw.target) : 150,
+    names, hands, final,
+  };
+  try { if (JSON.stringify(out).length > 250000) return null; } catch (e) { return null; }
+  return out;
+}
+function replayCloneTiles(list) { return (list || []).map((t) => t.slice()); }
+function replayStartHand(room) {
+  const m = room.match;
+  if (!m || !m.replay) return;
+  m.replay.names = (m.seatNames || m.replay.names || []).slice();
+  m.replayHand = {
+    hand: m.handNumber, leader: null,
+    init: m.hands.map(replayCloneTiles),
+    sleep: replayCloneTiles(m.sleeping),
+    scores: sideScores(room), events: [], end: null,
+  };
+  m.replay.hands.push(m.replayHand);
+}
+function replayEvent(room, ev) {
+  const m = room.match;
+  if (!m || !m.replayHand || !ev) return;
+  if (m.replayHand.events.length >= 400) return;
+  m.replayHand.events.push(ev);
+}
+function replayHandEnd(room) {
+  const m = room.match;
+  if (!m || !m.replayHand) return;
+  const hist = m.handHistory[m.handHistory.length - 1] || {};
+  m.replayHand.end = {
+    winSide: hist.winSide === undefined ? null : hist.winSide,
+    points: hist.points || 0, kind: hist.kind || '',
+    capicua: !!hist.capicua, tranque: !!hist.tranque, dataDoble: !!hist.dataDoble,
+    winnerSeat: hist.winnerSeat === undefined ? null : hist.winnerSeat,
+    passes: hist.passes || 0, running: hist.running || sideScores(room),
+    individual: hist.individual || m.hands.map(G.handPoints),
+    finalHands: m.hands.map(replayCloneTiles),
+  };
+}
+function replayFinish(room, final) {
+  const m = room.match;
+  if (!m || !m.replay) return null;
+  m.replay.names = (m.seatNames || m.replay.names || []).slice();
+  m.replay.final = final || null;
+  return sanitizeReplay(m.replay);
+}
+
 function sanitizeRecentResults(raw) {
   const num = (v) => Math.min(1000000, Math.max(0, Math.floor(Number(v) || 0)));
   const out = []; const seen = new Set();
@@ -1039,6 +1201,8 @@ function sanitizeRecentResults(raw) {
       won: !!r.won,
       mode: ['parejas', '1v1', 'solo'].includes(r.mode) ? r.mode : '1v1',
       target: [100, 150, 200].includes(Number(r.target)) ? Number(r.target) : 150,
+      seat: Number.isInteger(r.seat) && r.seat >= 0 && r.seat <= 3 ? r.seat : null,
+      replay: sanitizeReplay(r.replay),
     });
     if (out.length >= 10) break;
   }
@@ -1843,7 +2007,7 @@ function pullaPayload(w) {
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) }, fichas:{catalog:FICHAS_ESPECIALES,owned:cosmeticosEfectivos(w,'ficha'),selected:cosmeticoEquipado(w,'ficha')}, insignias:{catalog:INSIGNIAS_JUGADOR,owned:cosmeticosEfectivos(w,'insignia'),selected:cosmeticoEquipado(w,'insignia')}, placas:{catalog:PLACAS_NOMBRE,owned:cosmeticosEfectivos(w,'placa'),selected:cosmeticoEquipado(w,'placa')},
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
-    stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
+    stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w).map((r) => { const { replay, ...rest } = r; return { ...rest, hasReplay: !!replay }; }), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
     friends: friendsPayload(w),
     backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
   };
@@ -2036,6 +2200,7 @@ function recordMatchStats(room, marks) {
             myScore: Number(scores[side]) || 0,
             rivalScore: wonSide ? Math.max(0, ...otherScores) : (Number(scores[winnerSide]) || 0),
             won: wonSide, mode, target: [100, 150, 200].includes(Number(room.settings.target)) ? Number(room.settings.target) : 150,
+            seat: p.seat, replay: sanitizeReplay(marks.replay),
           });
           w.recentResults = recent.slice(0, 10);
         }
@@ -2872,6 +3037,11 @@ function startMatch(room) {
     // ganó la última mano de la pareja ganadora). En el primer partido de
     // la sala no hay ganador anterior y manda el doble más alto.
     rematchLeader: room.prevWinnerSeat !== null && room.prevWinnerSeat !== undefined && playerAtSeat(room, room.prevWinnerSeat) ? room.prevWinnerSeat : null,
+    replay: null, replayHand: null,
+  };
+  room.match.replay = {
+    v: 1, mode: room.settings.mode, target: room.settings.target,
+    names: room.match.seatNames.slice(), hands: [], final: null,
   };
   startPicking(room, null);
   return {};
@@ -2985,6 +3155,7 @@ function resolveAbandon(room, seat) {
   if (p && p.connected) { clearAbandonWatch(room, seat); pushState(room); return; } // volvió a tiempo
   clearAllAbandon(room);
   m.abandonSeat = seat;
+  replayEvent(room, { t: 'abandon', seat });
   if (isTasajo(room)) {
     // En Carga Tasajo el que abandona es el perdedor; los que siguen
     // sentados ganan su puesto (menos fichas en mano, mejor puesto).
@@ -3089,6 +3260,7 @@ function voluntaryAbandon(room, seat, reason) {
   if (isTasajo(room) && m.exited.includes(seat)) return false;
   clearIdle(room);
   clearAbandonWatch(room, seat);
+  replayEvent(room, { t: 'abandon', seat });
   if (!m.abandonedSeats) m.abandonedSeats = [];
   m.abandonedSeats.push(seat);
   m.abandonSeat = seat;
@@ -3327,6 +3499,7 @@ function finishPicking(room) {
   clearPickTimers(m);
   m.sleeping = m.deck.filter((_, i) => m.taken[i] === null);
   m.deck = []; m.taken = []; m.scatter = []; m.pickQueues = [];
+  replayStartHand(room);
   if (isTasajo(room)) return tasajoSalida(room);
   // Cambio de 5+ dobles por dormidas, tras la elección (bots de una vez).
   m.swapOffer = m.hands.map((h, s) => (!isAbandonedSeat(room, s) && h.filter(G.isDouble).length >= 5 ? s : -1)).filter((s) => s >= 0);
@@ -3405,6 +3578,7 @@ function finishPicking(room) {
     m.lastEvent = { type: 'newHand', seat: m.leader, handNumber: m.handNumber, dataDoble: m.dataDoble };
   }
   m.turn = m.leader;
+  if (m.replayHand) m.replayHand.leader = m.leader;
   const polloAnnounced = maybeAnnouncePollo(room);
   maybeAnnounceStartJoke(room, polloAnnounced ? SIGN_LONG_MS : 0);
   room.phase = 'playing';
@@ -3584,6 +3758,7 @@ function tasajoSalida(room) {
   m.sleeping = G.shuffle(m.sleeping);
   if (!m.sleeping.length) {
     m.leader = 0; m.turn = 0; m.forcedTile = null; m.salida = null;
+    if (m.replayHand) m.replayHand.leader = 0;
     room.phase = 'playing';
     pushState(room);
     scheduleTurn(room);
@@ -3664,6 +3839,7 @@ function tasajoSalidaReveal(room) {
     return true;
   }
   m.leader = winners[0].seat; m.turn = m.leader; m.forcedTile = null;
+  if (m.replayHand) m.replayHand.leader = m.leader;
   m.salida.winner = m.leader;
   m.lastEvent = { type: 'salida', seat: m.leader, draws };
   pushState(room);
@@ -3708,6 +3884,7 @@ function tasajoCountWin(room, seat) {
 function tasajoExit(room, seat, reason) {
   const m = room.match;
   if (!m.exited.includes(seat)) m.exited.push(seat);
+  replayEvent(room, { t: 'exit', seat });
   const place = m.exited.length - 1;
   m.lastEvent = { type: 'tasajoExit', seat, reason, place: m.exited.length };
   const remaining = activeSeats(room);
@@ -3784,6 +3961,7 @@ function endTasajo(room, loserSeat) {
   const placements = m.exited.slice();
   const winnerSeats = placements.slice();
   m.result = { tasajo: true, placements, loserSeat, winnerSeats, names: m.seatNames || [], abandonSeat: m.abandonSeat !== undefined ? m.abandonSeat : null };
+  m.result.replay = replayFinish(room, { placements, loserSeat, abandonSeat: m.result.abandonSeat });
   room.prevWinnerSeat = placements[0] !== undefined ? placements[0] : null;
   room.phase = 'matchEnd';
   // Quien quedó libre ya contó su victoria al salir; aquí solo se
@@ -3818,7 +3996,9 @@ function tasajoDraw(room, seat, idx) {
   if (!isTasajo(room) || room.phase !== 'playing' || m.turn !== seat) return false;
   if (tasajoCanPlay(room, seat) || !m.sleeping.length) return false;
   const i = Number.isInteger(idx) && idx >= 0 && idx < m.sleeping.length ? idx : 0;
-  m.hands[seat].push(m.sleeping.splice(i, 1)[0]);
+  const drawnTile = m.sleeping.splice(i, 1)[0];
+  m.hands[seat].push(drawnTile);
+  replayEvent(room, { t: 'draw', seat, tile: drawnTile.slice() });
   m.lastEvent = { type: 'draw', seat, count: m.hands[seat].length, boneyard: m.sleeping.length };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
@@ -3836,6 +4016,7 @@ function tasajoSteal(room, seat, idx) {
   const i = Number.isInteger(idx) && idx >= 0 && idx < m.hands[victim].length ? idx : Math.floor(Math.random() * m.hands[victim].length);
   const tile = m.hands[victim].splice(i, 1)[0];
   m.hands[seat].push(tile);
+  replayEvent(room, { t: 'steal', seat, victim, tile: tile.slice() });
   m.lastEvent = { type: 'steal', seat, victim, count: m.hands[seat].length };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   if (!m.hands[victim].length) {
@@ -3882,6 +4063,7 @@ function doSwap(room, seat) {
   const rest = hand.filter((t) => !G.isDouble(t));
   const draw = m.sleeping.splice(0, doubles.length);
   m.hands[seat] = rest.concat(draw);
+  replayEvent(room, { t: 'swap', seat, out: replayCloneTiles(doubles), in: replayCloneTiles(draw) });
   m.sleeping = G.shuffle(m.sleeping.concat(doubles));
   m.swapOffer = m.swapOffer.filter((s) => s !== seat);
   m.lastEvent = { type: 'swap', seat, count: doubles.length };
@@ -4384,6 +4566,7 @@ function autoPass(room, seat) {
     if (arm && !arm.abierto) { arm.abierto = true; brazoAbierto = seat; }
     else if (arm) brazoAbierto = seat;
   }
+  replayEvent(room, { t: 'pass', seat });
   m.lastEvent = { type: 'pass', seat, auto: true, joke, passJokeLevel: m.passJokeLevel, passJokeSeq: m.passJokeCount, cagandoSeat: m.cagandoSeat, cagandoSeq: m.cagandoCount || 0, brazoAbierto };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
@@ -4738,6 +4921,7 @@ function playTile(room, seat, idx, end, auto = false) {
     if (m.qReachedSeat === null && m.scores[seat] >= room.settings.target) m.qReachedSeat = seat;
     m.qSum = sum;
     m.qLast = { seat, sum, score, pegado };
+    replayEvent(room, { t: 'play', seat, tile: tile.slice(), end: resQ.armDir, placed: resQ.placed.slice(), score, sum });
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
     m.lastEvent = { type: 'play', seat, tile, end: resQ.armDir, auto, quincena: { sum, score, pegado } };
     const blockedQ = !pegado && isBlockedActive(room);
@@ -4763,6 +4947,7 @@ function playTile(room, seat, idx, end, auto = false) {
       m.ends = lCenterValues(m.lBoard);
       m.forcedTile = null; m.swapOffer = [];
       triggerPlayJokes(room, seat, tile, { opening: true, end: 'C', movesBefore, newHead: tile[1], headAlreadyOnTable: false });
+      replayEvent(room, { t: 'play', seat, tile: tile.slice(), end: 'C', placed: tile.slice() });
       m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
       m.lastEvent = { type: 'play', seat, tile, end: 'C', auto, longana: { centro: true } };
       broadcast(room, { type: 'sound', sound: 'ficha' });
@@ -4781,6 +4966,7 @@ function playTile(room, seat, idx, end, auto = false) {
     const headsAfter = m.lBoard.arms.flatMap((a) => lArmHeads(m.lBoard, a));
     triggerPlayJokes(room, seat, tile, { opening: false, end: resL.armDir, movesBefore, headNum: resL.head, endsAfter: headsAfter, newHead: resL.placed[1], headAlreadyOnTable: headsBefore.includes(resL.placed[1]) });
     m.chain.push({ tile: tile.slice(), end: resL.armDir, placed: resL.placed, arm: resL.owner });
+    replayEvent(room, { t: 'play', seat, tile: tile.slice(), end: resL.armDir, placed: resL.placed.slice(), arm: resL.owner });
     m.ends = headsAfter;
     m.forcedTile = null; m.swapOffer = [];
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
@@ -4804,6 +4990,7 @@ function playTile(room, seat, idx, end, auto = false) {
     triggerPlayJokes(room, seat, tile, { opening: openingPlay, end: end || 'L', movesBefore });
     m.endOwners = openingPlay ? [seat, seat] : ((end || 'L') === 'L' ? [seat, (m.endOwners || [null, null])[1]] : [(m.endOwners || [null, null])[0], seat]);
     m.chain = resT.chain; m.ends = resT.ends; m.forcedTile = null; m.swapOffer = [];
+    replayEvent(room, { t: 'play', seat, tile: tile.slice(), end: end || 'L', placed: (resT.chain.find((c) => G.tileId(c.tile) === G.tileId(tile)) || { placed: tile }).placed.slice() });
     m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
     m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
     broadcast(room, { type: 'sound', sound: 'ficha' });
@@ -4875,6 +5062,7 @@ function playTile(room, seat, idx, end, auto = false) {
   m.endOwners = openingPlay ? [seat, seat] : ((end || 'L') === 'L' ? [seat, (m.endOwners || [null, null])[1]] : [(m.endOwners || [null, null])[0], seat]);
   m.chain = res.chain; m.ends = res.ends; m.forcedTile = null;
   m.swapOffer = [];
+  replayEvent(room, { t: 'play', seat, tile: tile.slice(), end: end || 'L', placed: (res.chain.find((c) => G.tileId(c.tile) === G.tileId(tile)) || { placed: tile }).placed.slice() });
   m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
   m.lastEvent = { type: 'play', seat, tile, end: end || 'L', auto };
   const blockedNow = hand.length > 0 && isBlockedActive(room);
@@ -4939,6 +5127,7 @@ function endHand(room, outcome) {
         const wasDataDoble = m.dataDoble;
         m.dataDoble = true;
         m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', longana: true, dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room), individual });
+        replayHandEnd(room);
         m.conclusionesCount = (m.conclusionesCount || 0) + 1;
         const endJokes = [{ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS }];
         queueEndJokes(room, endJokes);
@@ -4985,6 +5174,7 @@ function endHand(room, outcome) {
       tranque: pegadoSeat === null, dataDoble: wasDataDoble, winnerSeat,
       passes: m.handPasses, running: sideScores(room), individual,
     });
+    replayHandEnd(room);
     m.lastEvent = {
       type: 'handEnd', kind, longana: true, winnerSeat, points, individual,
       tranque: pegadoSeat === null, dataDoble: wasDataDoble, endJokes,
@@ -5021,6 +5211,7 @@ function endHand(room, outcome) {
       kind, winnerSeat: nextLeader, passes: m.handPasses, running: sideScores(room),
       quincenaHandScores: (m.qHandScores || []).slice(),
     });
+    replayHandEnd(room);
     m.lastEvent = {
       type: 'handEnd', kind, quincena: true, winnerSeat: nextLeader,
       points: (m.qHandScores || [])[nextLeader] || 0,
@@ -5087,6 +5278,7 @@ function endHand(room, outcome) {
   if (scored.tie) {
     m.dataDoble = true;
     m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room) });
+    replayHandEnd(room);
     // Broma de Renier (2026-12-22): al trancarse o cerrarse el
     // dominó, «Se trancó el dominó, saque usted sus propias
     // conclusiones» (también en el empate por cierre/tranque).
@@ -5189,6 +5381,7 @@ function endHand(room, outcome) {
   queueEndJokes(room, scored.endJokes);
   const ss = sideScores(room);
   m.handHistory.push({ hand: m.handNumber, winSide: Number(scored.winSide), points: scored.points, kind: scored.kind, capicua: !!scored.capicua, tranque: !!scored.tranque, dataDoble: wasDataDoble, winnerSeat: scored.winnerSeat, passes: m.handPasses, running: ss });
+  replayHandEnd(room);
   m.lastEvent = { type: 'handEnd', ...scored };
   if (Object.values(ss).some((v) => v >= room.settings.target)) return endMatch(room);
   room.phase = 'handEnd';
@@ -5345,6 +5538,10 @@ function endMatch(room, forced) {
     bestHand: best ? { hand: best.hand, points: best.points, winnerSeat: best.winnerSeat, winSide: best.winSide } : null,
     finalScores: marks.sideScores,
   };
+  marks.replay = replayFinish(room, {
+    winnerSide: marks.winnerSide, sideScores: marks.sideScores,
+    abandonSeat: marks.abandon ? marks.abandon.seat : null,
+  });
   m.result = marks;
   // Para la revancha: sale el ganador de este partido (quien ganó la
   // última mano, que es del bando ganador).
@@ -5967,4 +6164,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
