@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-28-33';
+const BUILD = '2026-12-28-35';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -321,6 +321,11 @@ const CANCEL_VOTE_MS = Number(process.env.DOMINO_CANCEL_VOTE_MS) > 0 ? Number(pr
 // Reto directo a un conectado libre (Renier, 2026-12-25): tiempo
 // para aceptar o rechazar antes de que caduque limpio.
 const CHALLENGE_MS = Number(process.env.DOMINO_CHALLENGE_MS) > 0 ? Number(process.env.DOMINO_CHALLENGE_MS) : 30000;
+// Elegir compañero en Dos Pa' Dos (Renier, 2026-12-28: «Puedes
+// elegir pareja, y si no tienes aleatorio»): tiempo para aceptar
+// o rechazar la invitación de compañero antes de que caduque y
+// el asiento de enfrente vuelva a quedar libre pa' quien entre.
+const PARTNER_MS = Number(process.env.DOMINO_PARTNER_MS) > 0 ? Number(process.env.DOMINO_PARTNER_MS) : 30000;
 // Nombres cubanos de las máquinas (Renier, 2026-12-22): en cada
 // partida se eligen al azar sin repetir en la mesa, para que no sea
 // siempre Jorge el que se sienta.
@@ -371,6 +376,7 @@ let nextPlayerId = 1;
 // sin exponer el código de la sala.
 const presence = new Map(); // identidad interna -> presencia
 const pendingChallenges = new Map();
+const pendingPartnerInvites = new Map();
 let lastPresenceSignature = '';
 function presenceKeyFor(msg, player, ws) {
   const pid = sanitizePid(msg && msg.pid) || (player && player.pid) || null;
@@ -418,6 +424,7 @@ function connectedSnapshot() {
   const byKey = new Map();
   const busy = new Set();
   for (const ch of pendingChallenges.values()) { busy.add(ch.fromKey); busy.add(ch.toKey); }
+  for (const inv of pendingPartnerInvites.values()) { busy.add(inv.fromKey); busy.add(inv.toKey); }
   for (const entry of presence.values()) {
     if (!entry.name || !entry.ws || entry.ws.readyState !== 1) continue;
     byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, pid: entry.pid || null, status: 'libre', busy: busy.has(entry.key), entry, player: null, room: null });
@@ -450,7 +457,7 @@ function openChallengesSnapshot() {
     if (!room.settings.publicChallenge || room.phase !== 'lobby') continue;
     const capacity = seatCapacity(room);
     const seated = seatedPlayers(room);
-    const freeSeats = capacity - seated.length;
+    const freeSeats = capacity - seated.length - [...pendingPartnerInvites.values()].filter((inv) => inv.roomCode === room.code).length;
     const seatedHumans = seated.filter((p) => !p.bot && p.connected && p.ws && p.ws.readyState === 1);
     if (freeSeats <= 0 || !seatedHumans.length) continue;
     const host = room.players.get(room.hostId);
@@ -467,12 +474,14 @@ function openChallengesSnapshot() {
   return out.sort((a, b) => a.createdAt - b.createdAt);
 }
 // Espectadores (Renier, 2026-12-28: «Que uno pueda entrar a ver una
-// partida que se este jugando»): en la sala general se listan las
+// partida que se este jugando» y «Recuerda que ésto es también para
+// la mesa de los campeones»): en la sala general se listan las
 // partidas en curso de las salas que nacieron como reto libre
-// público, con botón «👁️ Ver partida». Las salas por código siguen
-// privadas y no se listan: quien tenga el código ya podía entrar a
-// la grada como siempre. Solo viajan nombres, modalidad, marcador y
-// cuántos miran: nunca el código de la sala ni manos de nadie.
+// público y también las de la Mesa de los Campeones aunque no sean
+// reto libre, con botón «👁️ Ver partida». Las demás salas por código
+// siguen privadas y no se listan: quien tenga el código ya podía
+// entrar a la grada como siempre. Solo viajan nombres, modalidad,
+// marcador y cuántos miran: nunca el código ni manos de nadie.
 const SPECTATOR_MAX = 30;
 function spectatorsOf(room) {
   return [...room.players.values()].filter((p) => !p.bot && p.watching
@@ -488,7 +497,7 @@ function isMatchParticipant(room, p) {
 function liveMatchesSnapshot() {
   const out = [];
   for (const room of rooms.values()) {
-    if (!room.settings.publicChallenge || !ACTIVE_PHASES.includes(room.phase)) continue;
+    if (!(room.settings.publicChallenge || room.settings.campeones) || !ACTIVE_PHASES.includes(room.phase)) continue;
     const seated = seatedPlayers(room);
     const seatedHumans = seated.filter((p) => !p.bot && p.connected && p.ws && p.ws.readyState === 1);
     if (!seated.length || !seatedHumans.length) continue;
@@ -543,9 +552,19 @@ function expireInvalidChallenges() {
 function broadcastPresence(force) {
   // Solo la sala general pinta conectados/retos: si nadie está
   // ahí y no hay reto esperando, no se gasta mesa en calcularlo.
-  const recipients = [...presence.values()].filter((e) => e.home && e.ws && e.ws.readyState === 1);
-  if (!recipients.length && !pendingChallenges.size) return;
+  // Excepción (elegir compañero, 2026-12-28): quien está sentado
+  // en una sala Dos Pa' Dos en espera también recibe la lista de
+  // conectados libres pa' invitar a su compañero de enfrente.
+  const recipients = [...presence.values()].filter((e) => {
+    if (!e.ws || e.ws.readyState !== 1) return false;
+    if (e.home) return true;
+    const r = e.roomCode ? rooms.get(e.roomCode) : null;
+    const pl = r && e.playerId ? r.players.get(e.playerId) : null;
+    return !!(r && r.phase === 'lobby' && r.settings.mode === 'parejas' && pl && !pl.bot && pl.seat !== null && pl.seat !== undefined);
+  });
+  if (!recipients.length && !pendingChallenges.size && !pendingPartnerInvites.size) return;
   expireInvalidChallenges();
+  expireInvalidPartnerInvites();
   if (!recipients.length) return;
   const connected = connectedSnapshot();
   const challenges = openChallengesSnapshot();
@@ -561,6 +580,14 @@ function broadcastPresence(force) {
     const mine = connected.find((x) => x.key === entry.key);
     const iAmFree = !!(mine && mine.status === 'libre' && entry.name);
     const myWallet = entry.pid ? wallets.get(entry.pid) || null : null;
+    // Elegir compañero: puedo invitar si estoy sentado en Dos Pa'
+    // Dos en espera, mi asiento de enfrente está libre y no tengo
+    // ya una invitación esperando respuesta.
+    const myRoom = entry.roomCode ? rooms.get(entry.roomCode) : null;
+    const myPlayer = myRoom && entry.playerId ? myRoom.players.get(entry.playerId) : null;
+    const iCanInvitePartner = !!(myRoom && myRoom.phase === 'lobby' && myRoom.settings.mode === 'parejas'
+      && myPlayer && !myPlayer.bot && myPlayer.seat !== null && myPlayer.seat !== undefined
+      && !(playerAtSeat(myRoom, partnerSeatOf(myPlayer.seat)) && !playerAtSeat(myRoom, partnerSeatOf(myPlayer.seat)).bot) && !pendingPartnerFor(entry.key));
     sendToPresence(entry, {
       type: 'presence', build: BUILD,
       connected: connected.map((x) => {
@@ -571,6 +598,12 @@ function broadcastPresence(force) {
           socioFundador: esSocioFundador(x.name), badge: otherWallet?cosmeticoEquipado(otherWallet,'insignia'):null, plate: otherWallet?cosmeticoEquipado(otherWallet,'placa'):null,
           me: x.key === entry.key,
           canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
+          // Compañero elegible: conectado libre, sin invitación ni
+          // reto esperando, y sin bloqueo en ningún sentido. Las
+          // máquinas nunca salen en conectados, así que nunca se
+          // pueden elegir de compañero por esta vía.
+          canPartner: iCanInvitePartner && x.key !== entry.key && x.status === 'libre' && !x.busy
+            && !partnerBlockedBetween(entry.pid, x.pid),
           // Amistades: solo el id público opaco y mi estado con esa
           // persona; nunca su pid, su token ni su foto.
           friendId: otherWallet ? ensurePublicId(otherWallet) : null,
@@ -591,7 +624,7 @@ function createDirectChallenge(entry, targetId) {
   const target = snap.find((x) => x.id === String(targetId || ''));
   if (!from || from.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Solo puedes retar desde la sala general, estando libre.' }); return; }
   if (!target || target.key === entry.key || target.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Ese jugador ya no está libre para retar.' }); broadcastPresence(true); return; }
-  if (pendingChallengeFor(entry.key) || pendingChallengeFor(target.key)) {
+  if (pendingChallengeFor(entry.key) || pendingChallengeFor(target.key) || pendingPartnerFor(entry.key) || pendingPartnerFor(target.key)) {
     sendToPresence(entry, { type: 'challengeNotice', text: 'Ya hay un reto esperando respuesta. Espera a que se resuelva.' });
     return;
   }
@@ -665,6 +698,198 @@ function replyDirectChallenge(entry, challengeId, accept) {
   }
   sendToPresence(fromEntry, { type: 'challengeNotice', text: ch.toName + ' aceptó tu reto. ¡A la mesa!' });
   pushState(room);
+}
+
+// ---------- Elegir compañero en Dos Pa' Dos ----------
+// Renier (2026-12-28): «Y que se tenga la opción de elegir tú
+// compañero jugando por parejas» y «Puedes elegir pareja, y si no
+// tienes aleatorio». Sentado en una sala Dos Pa' Dos en espera,
+// con el asiento de enfrente libre, puedes invitar a un conectado
+// libre (amigo o no: los amigos salen primero en la lista). Si
+// acepta, se sienta enfrente de ti: misma pareja. Mientras la
+// invitación espera (30 s) ese asiento queda reservado y nadie
+// se lo roba; si rechaza o caduca, vuelve a quedar libre. Si no
+// eliges a nadie, todo sigue como hasta ahora: tu compañero será
+// quien entre a la sala (aleatorio) o una máquina si el anfitrión
+// activó rellenar. Bloqueados en cualquier sentido no se pueden
+// invitar, y las máquinas nunca salen en conectados.
+function partnerSeatOf(seat) { return (Number(seat) + 2) % 4; }
+function pendingPartnerFor(key) {
+  for (const inv of pendingPartnerInvites.values()) if (inv.fromKey === key || inv.toKey === key) return inv;
+  return null;
+}
+function pendingPartnerForSeat(roomCode, seat) {
+  for (const inv of pendingPartnerInvites.values()) if (inv.roomCode === roomCode && inv.toSeat === seat) return inv;
+  return null;
+}
+function partnerBlockedBetween(pidA, pidB) {
+  const a = pidA ? wallets.get(pidA) : null;
+  const b = pidB ? wallets.get(pidB) : null;
+  if (a && b) {
+    ensureFriends(a); ensureFriends(b);
+    if (findFriendEntry(a.blockedFriends, b.pid, ensurePublicId(b))) return true;
+    if (findFriendEntry(b.blockedFriends, a.pid, ensurePublicId(a))) return true;
+  }
+  return false;
+}
+function finishPartnerInvite(inv, notice, opts) {
+  if (!pendingPartnerInvites.has(inv.id)) return;
+  clearTimeout(inv.timer);
+  pendingPartnerInvites.delete(inv.id);
+  const from = presence.get(inv.fromKey);
+  const to = presence.get(inv.toKey);
+  if (notice && notice.from) sendToPresence(from, { type: 'partnerNotice', id: inv.id, text: notice.from });
+  if (notice && notice.to) sendToPresence(to, { type: 'partnerNotice', id: inv.id, text: notice.to });
+  sendToPresence(from, { type: 'partnerDone', id: inv.id });
+  sendToPresence(to, { type: 'partnerDone', id: inv.id });
+  const room = rooms.get(inv.roomCode);
+  if (room && room.phase === 'lobby' && !(opts && opts.noPush)) pushState(room);
+}
+function cancelPartnerInvitesForRoom(room, text) {
+  for (const inv of [...pendingPartnerInvites.values()]) {
+    if (inv.roomCode !== room.code) continue;
+    finishPartnerInvite(inv, {
+      from: text || ('La invitación a ' + inv.toName + ' caducó.'),
+      to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+    }, { noPush: true });
+  }
+}
+function expireInvalidPartnerInvites() {
+  if (!pendingPartnerInvites.size) return;
+  const snap = new Map(connectedSnapshot().map((x) => [x.key, x]));
+  for (const inv of [...pendingPartnerInvites.values()]) {
+    const room = rooms.get(inv.roomCode);
+    const fromPlayer = room ? room.players.get(inv.fromPlayerId) : null;
+    const occupant = room ? playerAtSeat(room, inv.toSeat) : null;
+    const to = snap.get(inv.toKey);
+    const valid = !!(room && room.phase === 'lobby' && room.settings.mode === 'parejas'
+      && fromPlayer && !fromPlayer.bot && fromPlayer.connected && fromPlayer.seat === inv.fromSeat
+      && !(occupant && !occupant.bot)
+      && to && to.status === 'libre'
+      && !partnerBlockedBetween(fromPlayer.pid, to.pid));
+    if (!valid) {
+      finishPartnerInvite(inv, {
+        from: 'La invitación a ' + inv.toName + ' caducó: ya no se puede sentar de tu compañero.',
+        to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+      });
+    }
+  }
+}
+function createPartnerInvite(entry, room, me, targetId) {
+  const aviso = (text) => sendToPresence(entry, { type: 'partnerNotice', text });
+  if (!entry || !room || !me || me.bot) return;
+  if (room.phase !== 'lobby' || room.settings.mode !== 'parejas' || me.seat === null || me.seat === undefined) {
+    aviso('Solo puedes elegir compañero sentado en una sala Dos Pa\' Dos en espera.');
+    return;
+  }
+  const toSeat = partnerSeatOf(me.seat);
+  const occupant = playerAtSeat(room, toSeat);
+  if (occupant && !occupant.bot) {
+    aviso('Tu asiento de enfrente ya está ocupado: ' + occupant.name + ' ya es tu compañero.');
+    return;
+  }
+  if (pendingPartnerFor(entry.key) || pendingChallengeFor(entry.key)) {
+    aviso('Ya hay una invitación esperando respuesta. Espera a que se resuelva.');
+    return;
+  }
+  const snap = connectedSnapshot();
+  const target = snap.find((x) => x.id === String(targetId || ''));
+  if (!target || target.key === entry.key || target.status !== 'libre' || target.busy
+    || pendingPartnerFor(target.key) || pendingChallengeFor(target.key)) {
+    aviso('Ese jugador ya no está libre para invitarlo de compañero.');
+    broadcastPresence(true);
+    return;
+  }
+  const myWallet = me.pid ? wallets.get(me.pid) : null;
+  const targetWallet = target.pid ? wallets.get(target.pid) : null;
+  if (myWallet && targetWallet) {
+    ensureFriends(myWallet);
+    if (findFriendEntry(myWallet.blockedFriends, targetWallet.pid, ensurePublicId(targetWallet))) {
+      aviso('Tienes bloqueado a ' + target.name + ': desbloquéalo en 👥 Mis amigos para invitarlo de compañero.');
+      return;
+    }
+  }
+  if (partnerBlockedBetween(me.pid, target.pid)) {
+    aviso('No se pudo invitar a ' + target.name + ' de compañero ahora mismo.');
+    return;
+  }
+  const targetEntry = target.entry || presence.get(target.key);
+  if (!targetEntry || !targetEntry.ws || targetEntry.ws.readyState !== 1) {
+    aviso('Ese jugador ya no está conectado.');
+    broadcastPresence(true);
+    return;
+  }
+  const inv = {
+    id: 'c' + Math.random().toString(36).slice(2, 12),
+    fromKey: entry.key, toKey: target.key,
+    fromName: me.name, toName: target.name,
+    roomCode: room.code, fromPlayerId: me.id,
+    fromSeat: me.seat, toSeat,
+    expiresAt: Date.now() + PARTNER_MS, timer: null,
+  };
+  inv.timer = setTimeout(() => {
+    finishPartnerInvite(inv, {
+      from: inv.toName + ' no respondió a tu invitación de compañero: tu pareja queda aleatoria si no eliges a otro.',
+      to: 'La invitación de compañero de ' + inv.fromName + ' caducó sin respuesta.',
+    });
+    broadcastPresence(true);
+  }, PARTNER_MS);
+  if (inv.timer.unref) inv.timer.unref();
+  pendingPartnerInvites.set(inv.id, inv);
+  sendToPresence(entry, { type: 'partnerSent', id: inv.id, toName: inv.toName, expiresAt: inv.expiresAt });
+  // Al invitado no le viaja el código de la sala: solo quién lo
+  // invita y pa' qué. Si acepta, ya entra como uno más de la mesa.
+  sendToPresence(targetEntry, { type: 'partnerInvite', id: inv.id, fromName: inv.fromName, expiresAt: inv.expiresAt });
+  pushState(room);
+  broadcastPresence(true);
+}
+function replyPartnerInvite(entry, inviteId, accept) {
+  const inv = pendingPartnerInvites.get(String(inviteId || ''));
+  if (!inv || !entry || inv.toKey !== entry.key) return;
+  if (!accept) {
+    finishPartnerInvite(inv, {
+      from: inv.toName + ' rechazó ser tu compañero. Puedes elegir a otro o dejarlo aleatorio.',
+      to: 'Rechazaste ser compañero de ' + inv.fromName + '.',
+    });
+    broadcastPresence(true);
+    return;
+  }
+  const room = rooms.get(inv.roomCode);
+  const fromPlayer = room ? room.players.get(inv.fromPlayerId) : null;
+  const occupant = room ? playerAtSeat(room, inv.toSeat) : null;
+  const snap = new Map(connectedSnapshot().map((x) => [x.key, x]));
+  const to = snap.get(inv.toKey);
+  const valid = !!(room && room.phase === 'lobby' && room.settings.mode === 'parejas'
+    && fromPlayer && !fromPlayer.bot && fromPlayer.connected && fromPlayer.seat === inv.fromSeat
+    && !(occupant && !occupant.bot)
+    && to && to.status === 'libre'
+    && !partnerBlockedBetween(fromPlayer.pid, to.pid));
+  if (!valid) {
+    // Nadie roba un asiento ocupado: si el de enfrente ya se
+    // sentó otro, la invitación caduca y cada quien en su sitio.
+    finishPartnerInvite(inv, {
+      from: 'La invitación a ' + inv.toName + ' caducó: tu asiento de enfrente ya no está libre.',
+      to: 'La invitación de compañero de ' + inv.fromName + ' caducó: ese asiento ya no está libre.',
+    });
+    broadcastPresence(true);
+    return;
+  }
+  clearTimeout(inv.timer);
+  pendingPartnerInvites.delete(inv.id);
+  if (occupant && occupant.bot) room.players.delete(occupant.id);
+  const player = playerFromPresence(entry, inv.toSeat);
+  room.players.set(player.id, player);
+  entry.roomCode = room.code; entry.playerId = player.id; entry.home = false;
+  if (entry.ws && entry.ws._setDominoContext) entry.ws._setDominoContext(player, room);
+  send(player, { type: 'joined', code: room.code, token: player.token, id: player.id });
+  sendPulla(player);
+  const fromEntry = presence.get(inv.fromKey);
+  sendToPresence(fromEntry, { type: 'partnerDone', id: inv.id });
+  sendToPresence(entry, { type: 'partnerDone', id: inv.id });
+  sendToPresence(fromEntry, { type: 'partnerNotice', text: '🤝 ' + inv.toName + ' aceptó: ya es tu compañero, sentado enfrente de ti.' });
+  sendToPresence(entry, { type: 'partnerNotice', text: '🤝 Ya estás sentado de compañero de ' + inv.fromName + '. ¡A la mesa!' });
+  pushState(room);
+  broadcastPresence(true);
 }
 
 // ---------- La Pulla: moneda de la casa (Renier, 2026-12-21) ----------
@@ -2690,6 +2915,7 @@ function removeBots(room) {
 
 // Cierre de sala sin humanos: se paran sus relojes y se borra.
 function deleteRoom(room) {
+  cancelPartnerInvitesForRoom(room, 'La sala se cerró: la invitación de compañero caducó.');
   clearTimeout(room.tasajoTimer);
   const m = room.match;
   if (m) {
@@ -2758,6 +2984,12 @@ function publicState(room, forPlayer) {
     players, wins: room.wins, serie: serieInfo(room), you: forPlayer ? forPlayer.id : null,
     // Aviso discreto en la mesa: quién está mirando (solo nombre).
     spectators: spectatorsOf(room).map((p) => ({ id: p.id, name: p.name })),
+    // Compañero elegido esperando respuesta: el asiento de
+    // enfrente queda reservado pa' el invitado mientras tanto.
+    partnerInvites: room.phase === 'lobby'
+      ? [...pendingPartnerInvites.values()].filter((inv) => inv.roomCode === room.code)
+        .map((inv) => ({ fromSeat: inv.fromSeat, toSeat: inv.toSeat, fromName: inv.fromName, toName: inv.toName, expiresAt: inv.expiresAt }))
+      : [],
     youWatching: !!(forPlayer && forPlayer.watching && (forPlayer.seat === null || forPlayer.seat === undefined)),
   };
   if (m) {
@@ -5677,7 +5909,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'invitePartner', 'partnerReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
@@ -5834,15 +6066,23 @@ wss.on('connection', (ws) => {
       else replyDirectChallenge(entry, msg.id, !!msg.accept);
       return;
     }
+    if (msg.type === 'partnerReply') {
+      // Respuesta del invitado a ser compañero: está libre en la
+      // sala general, sin sala propia todavía.
+      const entry = registerPresence(ws, msg, me, room);
+      replyPartnerInvite(entry, msg.id, !!msg.accept);
+      return;
+    }
     if (msg.type === 'watchPublic') {
-      // Entrar a ver una partida en curso (Renier, 2026-12-28): solo
-      // salas que nacieron como reto libre público y están jugando.
+      // Entrar a ver una partida en curso (Renier, 2026-12-28): salas
+      // que nacieron como reto libre público o Mesa de los Campeones
+      // (aunque no sea reto libre) y están jugando.
       // El espectador entra sin asiento: ve la cadena y los dorsos
       // con las fichas restantes, nunca manos ajenas, y sale cuando
       // quiera sin que cuente abandono. En la mesa sale el aviso
       // discreto «👁️ X está mirando».
       const targetRoom = [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''));
-      if (!targetRoom || !targetRoom.settings.publicChallenge) {
+      if (!targetRoom || !(targetRoom.settings.publicChallenge || targetRoom.settings.campeones)) {
         ws.send(JSON.stringify({ type: 'error', message: 'Esa partida ya no está en curso.' }));
         broadcastPresence(true);
         return;
@@ -5935,10 +6175,13 @@ wss.on('connection', (ws) => {
       }
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
-      // Asiento libre si la partida no empezó.
+      // Asiento libre si la partida no empezó. Sin elegir
+      // compañero, el emparejamiento sigue como hasta ahora:
+      // se sienta quien entre, en el primer asiento libre que
+      // no esté reservado pa' un compañero invitado esperando.
       if (room.phase === 'lobby') {
         const n = seatCapacity(room);
-        for (let s = 0; s < n; s++) if (!playerAtSeat(room, s)) { me.seat = s; break; }
+        for (let s = 0; s < n; s++) if (!playerAtSeat(room, s) && !pendingPartnerForSeat(room.code, s)) { me.seat = s; break; }
       }
       if (me.seat === null || me.seat === undefined) me.watching = room.phase !== 'lobby';
       room.players.set(me.id, me);
@@ -5980,6 +6223,9 @@ wss.on('connection', (ws) => {
           if (room.settings.serie !== 'libre') { room.settings.serie = 'libre'; resetSeries(room); }
         }
         if (!room.publicId) room.publicId = 'reto' + Math.random().toString(36).slice(2, 12);
+        // Si la sala deja de ser Dos Pa' Dos, la invitación de
+        // compañero ya no tiene sentido: caduca limpia.
+        if (room.settings.mode !== 'parejas') cancelPartnerInvitesForRoom(room, 'La sala ya no es Dos Pa\' Dos: la invitación de compañero caducó.');
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCapacity(room);
           for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
@@ -5992,14 +6238,39 @@ wss.on('connection', (ws) => {
         if (!Number.isInteger(seat) || seat < 0 || seat >= seatCapacity(room)) break;
         const occupant = playerAtSeat(room, seat);
         if (occupant && occupant.id !== me.id && !occupant.bot) break;
+        // Asiento reservado pa' un compañero invitado: no se roba.
+        const reserva = pendingPartnerForSeat(room.code, seat);
+        if (reserva && reserva.fromPlayerId !== me.id) {
+          send(me, { type: 'partnerNotice', text: 'Ese asiento está reservado pa\' ' + reserva.toName + ', compañero invitado de ' + reserva.fromName + '. Espera su respuesta.' });
+          break;
+        }
         if (occupant && occupant.bot) room.players.delete(occupant.id);
+        // Si yo tenía una invitación esperando y me cambio de
+        // asiento, caduca: mi compañero iba enfrente de donde estaba.
+        for (const inv of [...pendingPartnerInvites.values()]) {
+          if (inv.roomCode === room.code && inv.fromPlayerId === me.id && seat !== inv.fromSeat) {
+            finishPartnerInvite(inv, {
+              from: 'Te cambiaste de asiento: la invitación a ' + inv.toName + ' caducó.',
+              to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+            }, { noPush: true });
+          }
+        }
         me.seat = seat; me.watching = false;
         pushState(room);
         tasajoCountdownCheck(room);
         break;
       }
+      case 'invitePartner': {
+        const entry = registerPresence(ws, msg, me, room);
+        createPartnerInvite(entry, room, me, msg.targetId);
+        break;
+      }
       case 'start': {
         if (!isHost) break;
+        // Al empezar, cualquier invitación de compañero esperando
+        // caduca: la mesa arranca con los sentados (y máquinas si
+        // el anfitrión rellenó), como hasta ahora.
+        cancelPartnerInvitesForRoom(room, 'La partida empezó: la invitación de compañero caducó.');
         const r = startMatch(room);
         if (r.waiting) send(me, { type: 'waiting', missing: r.missing });
         else if (r.error) send(me, { type: 'error', message: r.error });
@@ -6287,4 +6558,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
