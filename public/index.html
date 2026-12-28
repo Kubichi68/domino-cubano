@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-28-31">
+<link rel="stylesheet" href="style.css?v=2026-12-28-32">
 </head>
 <body>
 <header>
@@ -91,7 +91,7 @@
     </ul>
     <h4 class="miRecentTitle">Últimos resultados</h4>
     <ul id="miRecentResults" class="miRecentResults"></ul>
-    <p id="miRecentHint" class="hint">Todavía no hay resultados guardados: se guardan solos al terminar cada partido de tantos, desde esta versión.</p>
+    <p id="miRecentHint" class="hint">Todavía no hay resultados guardados: se guardan solos al terminar cada partido de tantos, desde esta versión. Los partidos nuevos traen ▶ Reproducir partida pa' ver tus errores y analizar cómo jugó el contrario.</p>
     <p class="hint">Solo partidos de tantos contra tu gente. La racha, la última partida, los últimos resultados y los tantos acumulados cuentan desde esta versión (empiezan en 0).</p>
     <div class="playerCodeBox">
       <p class="playerCodeLine">Tu código: <code id="playerCode">DC-····-····-····-····</code>
@@ -388,9 +388,33 @@
   </div>
 </div>
 
+<div id="replayBox" class="hidden" role="dialog" aria-modal="true" aria-label="Reproductor de la partida">
+  <div class="card replayCard">
+    <div class="replayHead">
+      <h3 id="replayTitle">▶ Reproductor</h3>
+      <button id="replayCloseBtn" type="button" class="alt">✕ Salir</button>
+    </div>
+    <p id="replayMeta" class="hint"></p>
+    <div id="replayBoard" aria-live="polite"></div>
+    <p id="replayText" aria-live="polite"></p>
+    <div id="replayHands"></div>
+    <p id="replayProgress" class="hint"></p>
+    <input id="replayRange" type="range" min="0" max="0" step="1" value="0" aria-label="Ir a una jugada">
+    <div class="replayControls" role="group" aria-label="Controles del reproductor">
+      <button id="replayStartBtn" type="button" class="alt">⏮ Inicio</button>
+      <button id="replayBackBtn" type="button">◀ Atrás</button>
+      <button id="replayPlayBtn" type="button">▶ Reproducir</button>
+      <button id="replayFwdBtn" type="button">Adelante ▶</button>
+      <button id="replayEndBtn" type="button" class="alt">Final ⏭</button>
+      <button id="replaySpeedBtn" type="button" class="alt">Velocidad 1×</button>
+    </div>
+    <p class="hint">Como en el ajedrez: Atrás/Adelante jugada a jugada. Solo partidos jugados desde esta versión; los de antes no tienen grabación.</p>
+  </div>
+</div>
+
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-28-31"></script>
+<script src="client.js?v=2026-12-28-32"></script>
 </body>
 </html>

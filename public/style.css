@@ -1280,3 +1280,36 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
   .armLabel{font-size:11px;padding:1px 7px;max-width:104px}
   .armChoiceBtn{min-height:44px;font-size:14px;padding:8px 12px}
 }
+
+
+/* Reproductor de partidas (Renier, 2026-12-28): como el ajedrez,
+   Atrás/Adelante, con las fichas de todos a la vista al terminar
+   pa' ver errores y analizar cómo jugó el contrario. */
+#replayBox{position:fixed;inset:0;background:rgba(0,10,40,.72);z-index:90;overflow:auto}
+#replayBox.hidden{display:none}
+.replayCard{max-width:860px}
+.replayHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.replayHead h3{margin:4px 0;color:#0b2a63}
+#replayBoard{background:radial-gradient(ellipse at center,var(--tapete2),var(--tapete) 78%);border:3px solid rgba(255,255,255,.35);border-radius:14px;padding:12px;min-height:96px;color:#fff}
+.replayChain{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center}
+.replayArm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-top:1px solid rgba(255,255,255,.2)}
+.replayArm:first-child{border-top:0}
+.replayArm b{min-width:128px}
+.replayTiles{display:flex;flex-wrap:wrap;gap:3px;align-items:center;flex:1}
+.replayTile{box-shadow:0 2px 5px rgba(0,0,0,.35)}
+.replayLast{outline:3px solid gold;outline-offset:1px}
+.replayCenter{outline:3px solid #fff;outline-offset:1px}
+.replayEmpty{opacity:.85;font-style:italic}
+.replayBoardEmpty{text-align:center;padding:22px 8px}
+#replayText{font-size:19px;font-weight:800;color:#0b2a63;text-align:center;margin:12px 4px}
+#replayHands h4{margin:10px 0 2px;color:#0b2a63}
+.replayHandRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 4px;border-top:1px solid #dbe4f5}
+.replayHandRow b{min-width:96px}
+.replayHandRow.replayTurn{background:#fff7d6;border-radius:8px}
+.replayPts{font-weight:800;color:#0b2a63;white-space:nowrap}
+#replayRange{width:100%;accent-color:#c0392b}
+.replayControls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.replayControls button{flex:1 1 auto;min-height:52px;font-size:17px}
+.miReplayBtn{flex:0 0 auto;padding:7px 10px;border-radius:999px;background:#2471a3;font-size:13px}
+.miRecentRow{flex-wrap:wrap}
+@media (max-width:560px){.replayArm b{min-width:0}.replayHandRow b{min-width:0}.replayControls button{flex:1 1 30%}}

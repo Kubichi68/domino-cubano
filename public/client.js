@@ -152,7 +152,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-31';
+const CLIENT_BUILD = '2026-12-28-32';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -985,21 +985,287 @@ function renderMiDomino() {
   if (ultima) $('miLastMatch').textContent = ultima;
   // Últimos resultados (desde esta versión, automático al terminar):
   // rival, marcador, GANADA/PERDIDA y fecha, máximo 10.
-  const recent = (pulla && Array.isArray(pulla.recentResults)) ? pulla.recentResults : [];
+  const recent = (pulla && pulla.backup && Array.isArray(pulla.backup.recentResults))
+    ? pulla.backup.recentResults
+    : (pulla && Array.isArray(pulla.recentResults)) ? pulla.recentResults : [];
   const list = $('miRecentResults');
   if (list) {
-    list.innerHTML = recent.map((r) => {
+    list.innerHTML = recent.map((r, ri) => {
       const fecha = Number.isFinite(Date.parse(r.at || ''))
         ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(new Date(r.at)) : '';
       return '<li class="miRecentRow"><span class="miRecentRival">vs ' + escapeHtml(r.rival || 'Rival') +
         ' <b>' + (Number(r.myScore) || 0) + '–' + (Number(r.rivalScore) || 0) + '</b>' +
         (fecha ? ' <span class="miDominoSub">' + fecha + '</span>' : '') + '</span>' +
-        '<span class="miRecentBadge ' + (r.won ? 'ganada' : 'perdida') + '">' + (r.won ? 'GANADA' : 'PERDIDA') + '</span></li>';
+        '<span class="miRecentBadge ' + (r.won ? 'ganada' : 'perdida') + '">' + (r.won ? 'GANADA' : 'PERDIDA') + '</span>' +
+        (r.replay ? '<button type="button" class="miReplayBtn" data-replay="' + ri + '" title="Reproducir esta partida jugada a jugada, con las fichas del contrario a la vista">▶ Reproducir partida</button>' : '') +
+        '</li>';
     }).join('');
+    list.querySelectorAll('.miReplayBtn').forEach((b) => {
+      b.onclick = () => { const r = recent[Number(b.dataset.replay)]; if (r && r.replay) openReplay(r.replay, r.seat); };
+    });
     const hint = $('miRecentHint');
     if (hint) hint.classList.toggle('hidden', recent.length > 0);
   }
 }
+// Reproductor de partidas (Renier, 2026-12-28, como su ajedrez:
+// Opciones/Chat/Analizar/Atrás/Adelante): «para cuando uno quiera
+// ver sus errores» y «analizar como jugó el contrario». Solo al
+// terminar: en cada paso se ven las fichas que tenía CADA quien en
+// ese momento (también el contrario), la cadena/brazos, pases toc
+// toc y conteo de cada data. Controles Atrás/Adelante, reproducir/
+// pausa, velocidad, inicio/final y salir. Solo partidos nuevos
+// desde esta versión: los anteriores no tienen grabación.
+let replayState = null;
+function replayModeName(mode) {
+  return { parejas: "Dos Pa' Dos", '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena', longana: 'La Longana' }[mode] || mode;
+}
+function replayClone(x) { return JSON.parse(JSON.stringify(x)); }
+function replayRemoveTile(hand, tile) {
+  const i = hand.findIndex((t) => (t[0] === tile[0] && t[1] === tile[1]) || (t[0] === tile[1] && t[1] === tile[0]));
+  if (i >= 0) hand.splice(i, 1);
+}
+function replaySideLabel(replay, side) {
+  if (side === null || side === undefined) return 'Empate';
+  const seats = replay.mode === 'parejas' ? [Number(side), Number(side) + 2] : [Number(side)];
+  return seats.map((s) => replay.names[s] || ('Asiento ' + s)).join(' + ');
+}
+function replayScoresText(replay, scores) {
+  if (!scores || !Object.keys(scores).length) return '';
+  return Object.keys(scores).map((sd) => replaySideLabel(replay, sd) + ' ' + scores[sd]).join(' · ');
+}
+function replayBuildSteps(replay) {
+  const steps = [];
+  const names = replay.names;
+  replay.hands.forEach((h) => {
+    const hands = replayClone(h.init);
+    let chain = [];
+    let center = null;
+    let arms = [];
+    let scores = replayClone(h.scores || {});
+    const snap = (text, extra) => steps.push({
+      hand: h.hand, text, hands: replayClone(hands), chain: replayClone(chain),
+      center: center ? center.slice() : null, arms: replayClone(arms),
+      scores: replayClone(scores), ...(extra || {}),
+    });
+    snap('Data ' + h.hand + ': manos repartidas. ' +
+      (h.leader !== null && h.leader !== undefined ? 'Sale ' + names[h.leader] + '.' : '') +
+      ' Se ven las fichas de todos pa\' analizar.', { start: true });
+    h.events.forEach((e) => {
+      const name = names[e.seat] || ('Asiento ' + e.seat);
+      if (e.t === 'play') {
+        replayRemoveTile(hands[e.seat], e.tile);
+        let donde = '';
+        if (replay.mode === 'quincena') {
+          if (!center) {
+            center = e.tile.slice();
+            arms = e.tile[0] === e.tile[1]
+              ? ['E', 'W', 'N', 'S'].map((dir) => ({ dir, owner: null, open: e.tile[0], tiles: [], abierto: false }))
+              : [{ dir: 'W', owner: null, open: e.tile[0], tiles: [], abierto: false }, { dir: 'E', owner: null, open: e.tile[1], tiles: [], abierto: false }];
+            donde = ' al centro de la cruz';
+          } else {
+            const arm = arms.find((a) => a.dir === e.end) || arms[0];
+            if (arm) { arm.tiles.push({ tile: e.tile, placed: e.placed, by: e.seat }); arm.open = e.placed[1]; }
+            donde = ' por el brazo ' + ({ E: 'derecho', W: 'izquierdo', N: 'de arriba', S: 'de abajo' }[e.end] || e.end);
+          }
+          if (e.score) {
+            scores[e.seat] = (scores[e.seat] || 0) + e.score;
+            donde += ' y anota +' + e.score + ' (suma ' + (e.sum || 0) + ')';
+          }
+        } else if (replay.mode === 'longana') {
+          if (!center || e.end === 'C') {
+            center = e.tile.slice();
+            arms = names.map((_, owner) => ({ dir: '', owner, open: null, tiles: [], abierto: false }));
+            donde = ' al centro de la cruz';
+          } else {
+            const arm = arms.find((a) => a.owner === e.arm) || arms[e.seat];
+            if (arm) {
+              arm.tiles.push({ tile: e.tile, placed: e.placed, by: e.seat });
+              arm.open = e.placed[1];
+              if (arm.owner === e.seat) arm.abierto = false;
+            }
+            donde = e.arm === e.seat ? ' en su brazo' : ' en el brazo abierto de ' + (names[e.arm] || '');
+          }
+        } else {
+          const item = { tile: e.tile, placed: e.placed, end: e.end, by: e.seat };
+          if (!chain.length) { chain = [item]; donde = ' de salida'; }
+          else if (e.end === 'L') { chain.unshift(item); donde = ' por la izquierda'; }
+          else { chain.push(item); donde = ' por la derecha'; }
+        }
+        snap(name + ' juega [' + e.tile[0] + '|' + e.tile[1] + ']' + donde + '.', { seat: e.seat, tile: e.tile });
+      } else if (e.t === 'pass') {
+        if (replay.mode === 'longana') {
+          const arm = arms.find((a) => a.owner === e.seat);
+          if (arm) arm.abierto = true;
+        }
+        snap('👊 ' + name + ' se pasa: toc toc.' + (replay.mode === 'longana' ? ' Su brazo queda abierto.' : ''), { seat: e.seat, pass: true });
+      } else if (e.t === 'draw') {
+        hands[e.seat].push(e.tile.slice());
+        snap(name + ' roba del saco y carga [' + e.tile[0] + '|' + e.tile[1] + '].', { seat: e.seat });
+      } else if (e.t === 'steal') {
+        replayRemoveTile(hands[e.victim], e.tile);
+        hands[e.seat].push(e.tile.slice());
+        snap(name + ' le roba a ciegas a ' + (names[e.victim] || '') + ': [' + e.tile[0] + '|' + e.tile[1] + '].', { seat: e.seat });
+      } else if (e.t === 'swap') {
+        (e.out || []).forEach((t) => replayRemoveTile(hands[e.seat], t));
+        (e.in || []).forEach((t) => hands[e.seat].push(t.slice()));
+        snap(name + ' cambia sus ' + (e.out || []).length + ' dobles por las dormidas.', { seat: e.seat });
+      } else if (e.t === 'exit') {
+        snap('🏆 ' + name + ' se pegó y queda libre.', { seat: e.seat });
+      } else if (e.t === 'abandon') {
+        snap('🚪 ' + name + ' abandona la mesa.', { seat: e.seat });
+      }
+    });
+    if (h.end) {
+      const end = h.end;
+      const finalHands = replayClone(end.finalHands || hands);
+      for (let i = 0; i < hands.length; i++) hands[i] = finalHands[i] || [];
+      if (end.running && Object.keys(end.running).length) scores = replayClone(end.running);
+      const nota = end.kind === 'tie' ? 'Data empatada: la siguiente cuenta doble.'
+        : end.capicua ? '¡Capicúa ×2!'
+        : end.tranque ? 'Data por tranque/cierre.'
+        : end.kind === 'domino' || /Pegado/.test(end.kind || '') ? 'Se pegó.'
+        : '';
+      snap('🧮 Conteo data ' + h.hand + ': ' +
+        names.map((n, i) => n + ' se viró con ' + ((end.individual || [])[i] || 0)).join(' · ') + '. ' +
+        (end.winSide === null ? 'Nadie suma.' : replaySideLabel(replay, end.winSide) + ' anota +' + end.points + '.') +
+        (nota ? ' ' + nota : ''), { count: true, individual: end.individual || [] });
+    }
+  });
+  const f = replay.final || {};
+  const last = steps[steps.length - 1];
+  steps.push({
+    hand: last ? last.hand : 0,
+    text: f.placements && f.placements.length
+      ? '🏆 Fin: ' + f.placements.map((s, i) => (i + 1) + '. ' + names[s]).join(' · ') +
+        (f.loserSeat !== null && f.loserSeat !== undefined ? ' · Último: ' + names[f.loserSeat] + ' cargó el tasajo.' : '')
+      : '🏆 Fin del partido: ganó ' + replaySideLabel(replay, f.winnerSide) +
+        (f.sideScores ? ' (' + replayScoresText(replay, f.sideScores) + ').' : '.'),
+    hands: last ? replayClone(last.hands) : names.map(() => []),
+    chain: last ? replayClone(last.chain) : [],
+    center: last ? last.center : null,
+    arms: last ? replayClone(last.arms) : [],
+    scores: f.sideScores && Object.keys(f.sideScores).length ? replayClone(f.sideScores) : (last ? replayClone(last.scores) : {}),
+    final: true,
+  });
+  return steps;
+}
+function replayTileHtml(tile, cls) {
+  return '<span class="tile mini replayTile ' + (cls || '') + '" title="[' + tile[0] + '|' + tile[1] + ']">' +
+    tileFacesHTML(tile[0], tile[1]) + '</span>';
+}
+function replayRender() {
+  if (!replayState) return;
+  const { replay, steps, idx, mySeat } = replayState;
+  const st = steps[idx];
+  $('replayTitle').textContent = '▶ Reproductor · ' + replayModeName(replay.mode) + ' a ' + replay.target;
+  $('replayMeta').textContent = replay.names.join(' · ') +
+    (st.scores && Object.keys(st.scores).length ? ' — ' + replayScoresText(replay, st.scores) : '');
+  $('replayText').textContent = st.text;
+  $('replayProgress').textContent = 'Data ' + st.hand + ' · Jugada ' + idx + ' de ' + (steps.length - 1);
+  const range = $('replayRange');
+  range.max = String(steps.length - 1); range.value = String(idx);
+  $('replayBackBtn').disabled = idx <= 0;
+  $('replayFwdBtn').disabled = idx >= steps.length - 1;
+  $('replayStartBtn').disabled = idx <= 0;
+  $('replayEndBtn').disabled = idx >= steps.length - 1;
+  $('replayPlayBtn').textContent = replayState.playing ? '⏸ Pausa' : '▶ Reproducir';
+  $('replaySpeedBtn').textContent = 'Velocidad ' + String(replayState.speed).replace('.', ',') + '×';
+  // Mesa: cadena en orden, o cruz por brazos (Quincena/Longana).
+  let board = '';
+  if (st.center) {
+    board += '<div class="replayArm"><b>Centro</b><span class="replayTiles">' + replayTileHtml(st.center, 'replayCenter') + '</span></div>';
+    st.arms.forEach((arm) => {
+      const label = replay.mode === 'longana'
+        ? 'Brazo de ' + (replay.names[arm.owner] || '') + (arm.abierto ? ' · abierto 🔓' : '')
+        : 'Brazo ' + ({ E: 'derecho', W: 'izquierdo', N: 'de arriba', S: 'de abajo' }[arm.dir] || arm.dir);
+      board += '<div class="replayArm"><b>' + escapeHtml(label) + '</b><span class="replayTiles">' +
+        (arm.tiles.length ? arm.tiles.map((it) => replayTileHtml(it.placed, st.tile && it.tile[0] === st.tile[0] && it.tile[1] === st.tile[1] ? 'replayLast' : '')).join('') : '<span class="replayEmpty">sin fichas</span>') +
+        '</span></div>';
+    });
+  } else if (st.chain.length) {
+    board = '<div class="replayChain">' + st.chain.map((it) =>
+      replayTileHtml(it.placed, st.tile && it.tile[0] === st.tile[0] && it.tile[1] === st.tile[1] ? 'replayLast' : '')).join('') + '</div>';
+  } else {
+    board = '<div class="replayEmpty replayBoardEmpty">Mesa vacía: todavía no ha salido la primera ficha.</div>';
+  }
+  $('replayBoard').innerHTML = board;
+  // Manos de todos en este momento: la clave pa' analizar al contrario.
+  $('replayHands').innerHTML = '<h4>🂡 Fichas de cada quien en este momento</h4>' +
+    '<p class="hint">Se ven ahora porque el partido ya terminó: así analizas cómo jugó el contrario.</p>' +
+    replay.names.map((n, seat) => {
+      const hand = st.hands[seat] || [];
+      const pts = hand.reduce((s, t) => s + t[0] + t[1], 0);
+      const yo = mySeat !== null && mySeat !== undefined && Number(mySeat) === seat;
+      return '<div class="replayHandRow' + (st.seat === seat ? ' replayTurn' : '') + '">' +
+        '<b>' + escapeHtml(n) + (yo ? ' (tú)' : '') + '</b>' +
+        '<span class="replayTiles">' + (hand.length ? hand.map((t) => replayTileHtml(t)).join('') : '<span class="replayEmpty">sin fichas ¡dominó!</span>') + '</span>' +
+        '<span class="replayPts">' + hand.length + ' fichas · ' + pts + ' tantos</span></div>';
+    }).join('');
+}
+function replayStopTimer() {
+  if (replayState && replayState.timer) { clearInterval(replayState.timer); replayState.timer = null; }
+  if (replayState) replayState.playing = false;
+}
+function replayGo(idx) {
+  if (!replayState) return;
+  replayState.idx = Math.max(0, Math.min(replayState.steps.length - 1, idx));
+  if (replayState.idx >= replayState.steps.length - 1) replayStopTimer();
+  replayRender();
+}
+function replayTogglePlay() {
+  if (!replayState) return;
+  if (replayState.playing) { replayStopTimer(); replayRender(); return; }
+  if (replayState.idx >= replayState.steps.length - 1) replayState.idx = 0;
+  replayState.playing = true;
+  const tick = () => {
+    if (!replayState || !replayState.playing) return;
+    if (replayState.idx >= replayState.steps.length - 1) { replayStopTimer(); replayRender(); return; }
+    replayState.idx += 1;
+    if (replayState.idx >= replayState.steps.length - 1) replayStopTimer();
+    replayRender();
+  };
+  replayState.timer = setInterval(tick, Math.round(1400 / replayState.speed));
+  replayRender();
+}
+function openReplay(replay, mySeat) {
+  if (!replay || !Array.isArray(replay.hands) || !replay.hands.length) return;
+  replayStopTimer();
+  replayState = {
+    replay, steps: replayBuildSteps(replay), idx: 0,
+    playing: false, timer: null, speed: 1,
+    mySeat: mySeat === undefined ? null : mySeat,
+  };
+  $('replayBox').classList.remove('hidden');
+  replayRender();
+  $('replayBox').scrollTop = 0;
+}
+function closeReplay() {
+  replayStopTimer();
+  replayState = null;
+  $('replayBox').classList.add('hidden');
+}
+$('replayCloseBtn').onclick = closeReplay;
+$('replayBackBtn').onclick = () => { replayStopTimer(); replayGo(replayState.idx - 1); };
+$('replayFwdBtn').onclick = () => { replayStopTimer(); replayGo(replayState.idx + 1); };
+$('replayStartBtn').onclick = () => { replayStopTimer(); replayGo(0); };
+$('replayEndBtn').onclick = () => { replayStopTimer(); replayGo(replayState.steps.length - 1); };
+$('replayPlayBtn').onclick = replayTogglePlay;
+$('replaySpeedBtn').onclick = () => {
+  if (!replayState) return;
+  const speeds = [0.5, 1, 1.5, 2, 3];
+  const i = speeds.indexOf(replayState.speed);
+  replayState.speed = speeds[(i + 1) % speeds.length];
+  if (replayState.playing) { replayStopTimer(); replayTogglePlay(); } else replayRender();
+};
+$('replayRange').oninput = (ev) => { replayStopTimer(); replayGo(Number(ev.target.value)); };
+document.addEventListener('keydown', (ev) => {
+  if (!replayState || $('replayBox').classList.contains('hidden')) return;
+  if (ev.key === 'ArrowLeft') { replayStopTimer(); replayGo(replayState.idx - 1); }
+  else if (ev.key === 'ArrowRight') { replayStopTimer(); replayGo(replayState.idx + 1); }
+  else if (ev.key === 'Escape') closeReplay();
+  else if (ev.key === ' ') { ev.preventDefault(); replayTogglePlay(); }
+});
+
 // Accesos rápidos del inicio (Mi perfil / Estadísticas / Ranking):
 // scroll suave a cada tarjeta, sin salir de la sala general.
 document.querySelectorAll('.quickBtn[data-goto]').forEach((b) => {
@@ -3648,12 +3914,23 @@ function renderTable() {
     const copy = document.createElement('button');
     copy.className = 'alt'; copy.textContent = '📋 Copiar resumen';
     copy.onclick = () => copySummary(m, copy);
+    let replayBtn = null;
+    if (m.result && m.result.replay) {
+      replayBtn = document.createElement('button');
+      replayBtn.className = 'alt replayOpenBtn';
+      replayBtn.textContent = '▶ Reproducir partida';
+      replayBtn.title = 'Ver la partida jugada a jugada, con las fichas del contrario a la vista pa\' analizar';
+      const mineSeat = mine && mine.seat !== null && mine.seat !== undefined ? mine.seat
+        : (mine && mine.freedSeat !== null && mine.freedSeat !== undefined ? mine.freedSeat : null);
+      replayBtn.onclick = () => openReplay(m.result.replay, mineSeat);
+    }
     const exit = document.createElement('button');
     exit.className = 'alt resultExitBtn'; exit.textContent = '🏠 Sala general';
     exit.title = 'Volver a la sala general para jugar otra mesa sin salir de la app';
     exit.onclick = goSalaGeneral;
     if (!serie || serie.canRematch !== false) btns.appendChild(rem);
     btns.append(copy, exit);
+    if (replayBtn) btns.appendChild(replayBtn);
     rb.appendChild(btns);
     const reacHtml = reaccionesHtml(m.result);
     if (reacHtml) {
