@@ -1333,3 +1333,25 @@ body.watching #myHandWrap .row{justify-content:center}
 .presenceBtn.partnerRandomBtn{background:#5b729e;margin-top:8px}
 .seat.reserved{border-style:solid;border-color:#d9a514;background:linear-gradient(180deg,#fff6d8,#ffeec2);cursor:default}
 .partnerCard h3{color:#0b2a63}
+/* Mesa de los Campeones: trono, racha, Reyes, marcador, cola y grada */
+.campeonesPanel{margin:10px 0;padding:12px 14px;border:3px solid #d9a514;border-radius:16px;background:linear-gradient(180deg,#fff8e1,#ffecb3);color:#3e2723;text-align:center}
+.campeonesPanel p{margin:4px 0}
+.campeonesFrase{font-weight:900;font-size:clamp(15px,4vw,19px);color:#7a1f1f}
+.campeonesTrono{font-size:15px}
+.campeonesReyes{font-size:14px}
+.campeonesHistorial{text-align:left;margin:8px auto;max-width:420px;font-size:14px}
+.campeonesHistorial ul{margin:4px 0 0;padding-left:20px}
+.campeonesCola{font-size:14px;font-weight:700}
+.campeonesBtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}
+.campeonesBtns button{flex:0 0 auto;padding:8px 14px;border-radius:999px;border:2px solid #d9a514;background:#fff;color:#3e2723;font-weight:800;font-size:14px;cursor:pointer}
+.campeonesQueueBtn{background:#7a1f1f!important;color:#fff!important;border-color:#7a1f1f!important}
+.campeonesCompacto{margin:4px 8px 0;padding:6px 10px;border-width:2px;font-size:13px}
+.campeonesCompacto .campeonesFrase{font-size:13px}
+.campeonesCompacto p{margin:2px 0}
+.campeonesJugada{font-size:14px}
+.campeonesArchivo{text-align:left;margin:8px auto;max-width:520px;font-size:14px}
+.campeonesArchivo ul{margin:4px 0 0;padding-left:18px}
+.campeonesArchivo li{margin:6px 0}
+.campeonesArchivoMeta{font-size:12px;opacity:.85}
+.campeonesArchivoBtns{display:inline-flex;gap:6px;margin-left:8px;vertical-align:middle}
+.campeonesArchivoBtns button{padding:4px 10px;border-radius:999px;border:2px solid #d9a514;background:#fff;color:#3e2723;font-weight:800;font-size:12px;cursor:pointer}

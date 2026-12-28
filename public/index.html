@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-28-37">
+<link rel="stylesheet" href="style.css?v=2026-12-28-38">
 </head>
 <body>
 <header>
@@ -164,6 +164,7 @@
     <p id="waitText">Esperando a tu rival… comparte el enlace de la sala</p>
   </div>
   <div id="seats"></div>
+  <div id="campeonesPanelLobby" class="campeonesPanel hidden" aria-live="polite"></div>
   <div id="partnerPanel" class="partnerPanel hidden" aria-live="polite">
     <h3>🤝 Elige tu compañero</h3>
     <p id="partnerHint" class="hint"></p>
@@ -214,6 +215,7 @@
     <button id="salaGeneralBtn" type="button" title="Volver a la sala general para jugar otra mesa sin salir de la app">🏠 Sala general</button>
   </div>
   <div id="spectatorsBar" class="spectatorsBar hidden" aria-live="polite"></div>
+  <div id="campeonesPanelTable" class="campeonesPanel campeonesCompacto hidden" aria-live="polite"></div>
   <div id="opponents"></div>
   <div id="board">
     <div class="mesaDecor" aria-hidden="true">
@@ -432,6 +434,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-28-37"></script>
+<script src="client.js?v=2026-12-28-38"></script>
 </body>
 </html>

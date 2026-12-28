@@ -153,7 +153,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-37';
+const CLIENT_BUILD = '2026-12-28-38';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -280,6 +280,7 @@ function connect() {
     }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
+    if (msg.type === 'campeonesReplay' && msg.replay) openReplay(msg.replay, null);
     if (msg.type === 'chatNotice') { addChat('🛡️ ' + msg.text); if (!$('home').classList.contains('hidden')) pullaToast(msg.text); }
     if (msg.type === 'matchCancelled') pullaToast('🤝 Partida cancelada de mutuo acuerdo: no cuenta. Todos a la sala.');
     if (msg.type === 'roomClosed') { exitToHome(); $('homeErr').textContent = (msg.byName || 'El anfitrión') + ' canceló la sala. Puedes crear otra o entrar con un código.'; }
@@ -879,9 +880,11 @@ function renderPresence(msg) {
       const tantos = partida.target ? ' · a ' + partida.target + ' tantos' : ' · sin tantos';
       const campeones = partida.campeones ? ' · Mesa de los Campeones' : '';
       const mirando = partida.spectators ? ' · 👁️ ' + partida.spectators + (partida.spectators === 1 ? ' mirando' : ' mirando') : '';
+      const trono = partida.campeonesThrone ? ' · 👑 ' + partida.campeonesThrone.names.join(' + ') + ' · 🔥 racha ' + partida.campeonesThrone.streak : '';
+      const cola = partida.campeonesQueue ? ' · ⚔️ ' + partida.campeonesQueue + ' en cola' : '';
       left.innerHTML = '<b>' + escapeHtml((partida.players || []).join(' · ')) + '</b><br>' +
         '<span class="presenceStatus">' + escapeHtml(MODE_LABELS[partida.mode] || partida.mode) +
-        tantos + ' · ' + escapeHtml(PACE_LABELS[partida.pace] || partida.pace) + campeones + mirando + '</span>';
+        tantos + ' · ' + escapeHtml(PACE_LABELS[partida.pace] || partida.pace) + campeones + mirando + escapeHtml(trono + cola) + '</span>';
       row.appendChild(left);
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'presenceBtn watchBtn'; btn.textContent = '👁️ Ver partida';
@@ -2517,6 +2520,7 @@ function render() {
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
   renderSpectatorsBar();
+  renderCampeonesPanel();
   renderReaccionesMesa();
   // La Pulla: mi mano luce sobre mi soporte elegido.
   const mine = me();
@@ -2567,6 +2571,119 @@ function renderSpectatorsBar() {
   bar.classList.remove('hidden');
   const exit = $('watchExitBtn');
   if (exit) exit.onclick = goSalaGeneral;
+}
+// Mesa de los Campeones (Renier, 2026-12-28): trono con racha de
+// victorias, Reyes de la mesa, marcador de campeones, cola de
+// retadores y aplausos de la grada, con su frase en pantalla.
+// En la sala de espera el panel va entero; en la mesa, compacto
+// pa' no tapar la cadena, y los botones de la grada solo pa'
+// quien mira sin asiento.
+const CAMPEONES_REACCIONES_GRADA = [
+  ['aplauso', '👏 Aplauso'],
+  ['fuego', '🔥'],
+  ['asombro', '😱'],
+  ['fiesta', '🎉'],
+  ['trono', '👑 ¡Defiende el trono!'],
+];
+function campeonesPanelHTML(compacto) {
+  const c = state && state.campeones;
+  if (!c) return '';
+  const trono = c.throne
+    ? '👑 <b>' + escapeHtml(c.throne.names.join(' + ')) + '</b> defiende el trono · 🔥 Racha: <b>' +
+      c.throne.streak + (c.throne.streak === 1 ? ' victoria seguida' : ' victorias seguidas') + '</b>'
+    : '👑 El trono está libre: el que gane se queda.';
+  let html = '<p class="campeonesFrase">«' + escapeHtml(c.frase || '') + '»</p>' +
+    '<p class="campeonesTrono">' + trono + '</p>';
+  if (!compacto) {
+    if (c.reyes) {
+      html += '<p class="campeonesReyes">🏆 Reyes de la mesa: <b>' + escapeHtml(c.reyes.names.join(' + ')) +
+        '</b> · aguantaron ' + c.reyes.streak + (c.reyes.streak === 1 ? ' partida' : ' partidas') + '</p>';
+    }
+    if ((c.history || []).length) {
+      html += '<div class="campeonesHistorial"><b>📜 Marcador de campeones</b><ul>' +
+        c.history.slice(0, 5).map((h) => '<li>👑 ' + escapeHtml(h.names.join(' + ')) + ' · ' +
+          h.streak + (h.streak === 1 ? ' victoria' : ' victorias') + ' defendiendo</li>').join('') +
+        '</ul></div>';
+    }
+  }
+  // Archivo de Partidas (Renier, 2026-12-28): legendarias de
+  // Campeones con estadísticas de repetición (quién ganó,
+  // puntuación, duración y jugadores), ⭐ favorita de cada quien
+  // y «La jugada del día». En la mesa solo la jugada del día, pa'
+  // no tapar la cadena; el archivo entero va en la sala.
+  const arch = c.archivo || {};
+  const jugada = arch.jugadaDelDia;
+  if (jugada) {
+    html += '<p class="campeonesJugada">🌟 <b>La jugada del día:</b> ' + escapeHtml(jugada.name) +
+      ' se llevó ' + jugada.points + ' tantos en la data ' + jugada.hand +
+      (jugada.capicua ? ' ¡con capicúa!' : '') + (jugada.deHoy ? '' : ' (de las últimas partidas)') + '</p>';
+  }
+  if (!compacto) {
+    const fmtDur = (ms) => {
+      const seg = Math.round((Number(ms) || 0) / 1000);
+      if (!seg) return 'duración sin registrar';
+      return seg < 60 ? seg + ' s' : Math.floor(seg / 60) + ' min ' + (seg % 60) + ' s';
+    };
+    const favs = arch.favoritas || [];
+    const filaArchivo = (e, legendaria) => {
+      const fav = favs.includes(e.id);
+      const marcador = Object.values(e.scores || {}).join(' – ');
+      return '<li>' + (legendaria ? '🏆 ' : '') + '<b>' + escapeHtml((e.winnerNames || []).join(' + ')) + '</b> ganó ' +
+        escapeHtml(marcador) + ' · ' + escapeHtml((e.players || []).join(' · ')) +
+        '<br><span class="campeonesArchivoMeta">' + fmtDur(e.durationMs) + ' · ' + (e.hands || 0) + ' datas' +
+        (e.streak ? ' · 🔥 racha ' + e.streak : '') +
+        ((e.reasons || []).length ? ' · ' + escapeHtml(e.reasons.join(' · ')) : '') + '</span>' +
+        '<span class="campeonesArchivoBtns">' +
+        (e.hasReplay ? '<button type="button" class="campeonesReplayBtn" data-id="' + escapeHtml(e.id) + '">▶ Reproducir</button>' : '') +
+        '<button type="button" class="campeonesFavBtn" data-id="' + escapeHtml(e.id) + '" aria-pressed="' + fav + '">' +
+        (fav ? '⭐ Favorita' : '☆ Favorita') + '</button></span></li>';
+    };
+    if ((arch.legendarias || []).length) {
+      html += '<div class="campeonesArchivo"><b>🏆 Partidas legendarias</b><ul>' +
+        arch.legendarias.map((e) => filaArchivo(e, true)).join('') + '</ul></div>';
+    }
+    if ((arch.ultimas || []).length) {
+      html += '<div class="campeonesArchivo"><b>📚 Archivo de Partidas</b><ul>' +
+        arch.ultimas.map((e) => filaArchivo(e, false)).join('') + '</ul></div>';
+    } else {
+      html += '<p class="campeonesArchivoMeta">📚 Archivo de Partidas: todavía vacío; se llena solo al terminar partidos de Campeones.</p>';
+    }
+  }
+  const cola = c.queue || [];
+  html += '<p class="campeonesCola">⚔️ Cola de retadores: ' +
+    (cola.length ? cola.map((q, i) => (i + 1) + '. ' + escapeHtml(q.name)).join(' · ') : 'nadie esperando todavía') + '</p>';
+  if (!c.youSeated) {
+    html += '<div class="campeonesBtns">' +
+      (c.youQueued
+        ? '<button type="button" class="campeonesQueueBtn" data-join="0">🚪 Salir de la cola</button>'
+        : '<button type="button" class="campeonesQueueBtn" data-join="1">⚔️ Apuntarme de retador</button>') +
+      CAMPEONES_REACCIONES_GRADA.map(([id, txt]) =>
+        '<button type="button" class="campeonesGradaBtn" data-reaccion="' + id + '">' + txt + '</button>').join('') +
+      '</div>';
+  }
+  return html;
+}
+function renderCampeonesPanel() {
+  const enLobby = state && state.phase === 'lobby';
+  for (const [id, compacto] of [['campeonesPanelLobby', false], ['campeonesPanelTable', true]]) {
+    const el = $(id); if (!el) continue;
+    const visible = !!(state && state.campeones) && (id === 'campeonesPanelLobby' ? enLobby : !enLobby);
+    el.classList.toggle('hidden', !visible);
+    el.innerHTML = visible ? campeonesPanelHTML(compacto) : '';
+    if (!visible) continue;
+    el.querySelectorAll('.campeonesQueueBtn').forEach((b) => {
+      b.onclick = () => { send({ type: 'campeonesQueue', join: b.dataset.join === '1' }); uiSound('button'); };
+    });
+    el.querySelectorAll('.campeonesGradaBtn').forEach((b) => {
+      b.onclick = () => { send({ type: 'campeonesReaction', reaccion: b.dataset.reaccion }); uiSound('msgOut'); };
+    });
+    el.querySelectorAll('.campeonesReplayBtn').forEach((b) => {
+      b.onclick = () => { send({ type: 'campeonesReplay', id: b.dataset.id }); uiSound('button'); };
+    });
+    el.querySelectorAll('.campeonesFavBtn').forEach((b) => {
+      b.onclick = () => { send({ type: 'campeonesFavorite', id: b.dataset.id }); uiSound('button'); };
+    });
+  }
 }
 function renderLobby() {
   $('roomCode').textContent = state.code;
