@@ -100,6 +100,7 @@ let pulla = null; // cartera que manda el servidor
 let pullaAutoShown = false;
 const RACK_NAMES = { madera: 'Soporte de madera', zinc: 'Soporte de zinc', plata: 'Soporte de plata', oro: 'Soporte de oro', marmol: 'Mármol nacarado con laurel' };
 let ws, state = null, myId = null, handOrder = [], flipped = {}, selectedTile = null, rotateMode = false, audioCtx = null;
+let pendingSettings = null; // ajuste tocado sin socket vivo: se reenvía al reincorporarse, no se pierde en silencio
 // Elección de lado pendiente (ficha que casa por las dos cabezas):
 // se guarda para que ningún render la borre. Antes renderHand()
 // escondía los botones «aquí» en cada estado nuevo (una broma, un
@@ -152,7 +153,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-35';
+const CLIENT_BUILD = '2026-12-28-36';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -250,7 +251,7 @@ function connect() {
     }
     // Latido del servidor: responder y dar la conexión por viva.
     if (msg.type === 'ping') { send({ type: 'pong' }); return; }
-    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } send({ type: 'setTapete', tapete: myTapete }); }
+    if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } send({ type: 'setTapete', tapete: myTapete }); if (pendingSettings) { const ps = pendingSettings; pendingSettings = null; send(ps); } }
     if (msg.type === 'state') {
       state = msg;
       roomTapete = msg.hostTapete && msg.hostTapete.id !== myTapete ? msg.hostTapete.id : (msg.hostTapete ? msg.hostTapete.id : null);
@@ -1751,9 +1752,39 @@ $('copyRoomCodeBtn').onclick = () => {
   btn.textContent = '¡Código copiado!';
   setTimeout(() => { btn.textContent = 'Copiar código'; }, 2000);
 };
-$('startBtn').onclick = () => send({ type: 'start' });
+// Empezar reenvía primero el ajuste tal como se ve en pantalla
+// (Renier, 2026-12-28: «Rellenar con máquinas» marcado y el botón
+// «Faltan 3 jugadores» apagado): si el toque del ajuste se perdió
+// por una reconexión, el servidor lo recibe ahora, en orden, antes
+// del arranque, y las máquinas rellenan.
+$('startBtn').onclick = () => { sendSettings(); send({ type: 'start' }); };
 function sendSettings() {
-  send({ type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked), serie: $('serieSel') ? $('serieSel').value : 'libre' });
+  const payload = { type: 'settings', mode: $('modeSel').value, target: Number($('targetSel').value), pace: $('paceSel').value, campeones: $('campeonesChk').checked, fillBots: $('botsChk').checked, sinMaquinas: $('sinMaquinasChk').checked, players: Number($('jugadoresSel').value), publicChallenge: !!($('publicChallengeLobbyChk') && $('publicChallengeLobbyChk').checked), serie: $('serieSel') ? $('serieSel').value : 'libre' };
+  if (ws && ws.readyState === 1) send(payload);
+  else { pendingSettings = payload; connect(); }
+}
+// Al marcar «Rellenar con máquinas» el botón se enciende al momento,
+// sin esperar el eco del servidor: lo que se ve marcado manda.
+function refreshStartBtnFromChecks() {
+  if (!state || state.phase !== 'lobby') return;
+  const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
+  const n = state.settings.mode === '1v1' ? 2 : (state.settings.mode === 'quincena' || state.settings.mode === 'longana') ? ([2, 3, 4].includes(state.settings.players) ? state.settings.players : 2) : 4;
+  const fill = $('botsChk').checked && !$('sinMaquinasChk').checked;
+  const waiting = state.settings.mode === 'tasajo'
+    ? (!fill && seatedHumans < 2)
+    : (state.settings.mode === 'quincena' || state.settings.mode === 'longana')
+      ? (!fill && seatedHumans < n)
+      : !fill && seatedHumans < n;
+  const startBtn = $('startBtn');
+  const faltan = Math.max(0, (state.settings.mode === 'tasajo' ? 2 : n) - seatedHumans);
+  startBtn.disabled = waiting;
+  startBtn.classList.toggle('ready', !waiting);
+  startBtn.textContent = waiting
+    ? (seatedHumans <= 0 ? 'Esperando jugadores…'
+      : faltan === 1 ? 'Falta 1 jugador'
+      : 'Faltan ' + faltan + ' jugadores')
+    : (fill && faltan > 0 ? '¡Comenzar partida! (con máquinas)' : '¡Comenzar partida!');
+  $('waitBox').classList.toggle('hidden', !waiting);
 }
 for (const id of ['targetSel', 'paceSel', 'jugadoresSel', 'publicChallengeLobbyChk', 'serieSel']) $(id).onchange = sendSettings;
 $('campeonesChk').onchange = () => { if ($('campeonesChk').checked && $('serieSel')) $('serieSel').value = 'libre'; sendSettings(); };
@@ -1789,8 +1820,8 @@ $('modeSel').onchange = () => {
   if (esLongana) { $('jugadoresSel').value = '4'; $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
   sendSettings();
 };
-$('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; sendSettings(); };
-$('botsChk').onchange = () => { if ($('botsChk').checked) $('sinMaquinasChk').checked = false; sendSettings(); };
+$('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; refreshStartBtnFromChecks(); sendSettings(); };
+$('botsChk').onchange = () => { if ($('botsChk').checked) $('sinMaquinasChk').checked = false; refreshStartBtnFromChecks(); sendSettings(); };
 $('chatSend').onclick = sendChat;
 $('chatInput').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
 function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); uiSound('msgOut'); $('chatInput').value = ''; } }
@@ -2540,7 +2571,7 @@ function renderLobby() {
     ? (!state.settings.fillBots && seatedHumans < 2)
     : (state.settings.mode === 'quincena' || state.settings.mode === 'longana')
       ? (!state.settings.fillBots && seatedHumans < n)
-      : !!state.settings.sinMaquinas && seatedHumans < n;
+      : !state.settings.fillBots && seatedHumans < n;
   $('waitBox').classList.toggle('hidden', !waiting);
   if (waiting) {
     $('waitText').textContent = state.settings.mode === 'quincena'
