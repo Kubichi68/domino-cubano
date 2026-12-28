@@ -1116,8 +1116,17 @@ body[data-tapete="leyenda"] #board{background:linear-gradient(rgba(3,14,40,.30),
 body[data-tapete="rincon-cubano"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
 body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-rincon-cubano.jpg') center/100% 100% no-repeat}
 .tapetePreview-rincon-cubano{background:url('assets/tapete-rincon-cubano.jpg') center/cover}
+body[data-tapete="verde-capitolio"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="verde-capitolio"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-verde-capitolio.jpg') center/100% 100% no-repeat}
+.tapetePreview-verde-capitolio{background:url('assets/tapete-verde-capitolio.jpg') center/cover}
+body[data-tapete="bandera-azul"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="bandera-azul"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-bandera-azul.jpg') center/100% 100% no-repeat}
+.tapetePreview-bandera-azul{background:url('assets/tapete-bandera-azul.jpg') center/cover}
+body[data-tapete="atardecer-morro"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-atardecer-morro.jpg') center/100% 100% no-repeat}
+.tapetePreview-atardecer-morro{background:url('assets/tapete-atardecer-morro.jpg') center/cover}
 @media (orientation:landscape) and (max-height:520px){
-  body[data-tapete="cuba-tropical"] #board,body[data-tapete="la-habana"] #board,body[data-tapete="leyenda"] #board,body[data-tapete="rincon-cubano"] #board{min-height:150px}
+  body[data-tapete="cuba-tropical"] #board,body[data-tapete="la-habana"] #board,body[data-tapete="leyenda"] #board,body[data-tapete="rincon-cubano"] #board,body[data-tapete="verde-capitolio"] #board,body[data-tapete="bandera-azul"] #board,body[data-tapete="atardecer-morro"] #board{min-height:150px}
 }
 .tapeteBtn.bloqueado{opacity:.85}
 
@@ -1149,7 +1158,7 @@ body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40
 .shopHint{margin:0 0 4px}
 .rackCard .rackState{display:block;margin:4px 0}
 @media (orientation:landscape) and (max-height:520px){
-  .tapetes{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+  .tapetes{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
   .tapetes button{font-size:12px;padding:4px 5px}
   .tapetes button::before{width:11px;height:11px}
   .tiendaCard{margin:2vh auto}
@@ -1230,3 +1239,44 @@ body[data-tapete="rincon-cubano"] #board{background:linear-gradient(rgba(3,14,40
 .edicionTesterSello.hidden{display:none}
 .rackPreview{position:relative}
 .edicionTesterSelloTienda{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:800;letter-spacing:.03em;color:#3a2a00;background:linear-gradient(135deg,#ffe082,#d9a514);border:1px solid #fff3c4;border-radius:999px;padding:2px 9px;box-shadow:0 2px 6px rgba(0,0,0,.4);white-space:nowrap}
+
+/* Tienda por secciones (Renier, 2026-12-27): Tapetes, Avatares,
+   Fichas, Stickers, Insignias, Efectos, Placas, Sonidos. */
+.shopNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.shopNavBtn{border:2px solid #d9a514;background:linear-gradient(160deg,#123a7d,#0b2a63);color:#fff;border-radius:12px;padding:12px 4px;font-weight:800;font-size:14px;cursor:pointer}
+.shopNavBtn:active{transform:scale(.97)}
+.shopSection{scroll-margin-top:10px}
+.fichaPreview{display:flex;justify-content:center;padding:6px}
+.fichaPreview .tile{width:36px;height:64px}
+#myHand.ficha-madera .tile,.fichaPreview.ficha-madera .tile{background:linear-gradient(150deg,#c98d54,#9a622f 60%,#7c4c20);border-color:#5e3a16;color:#2b1806}
+#myHand.ficha-negra-dorada .tile,.fichaPreview.ficha-negra-dorada .tile{background:linear-gradient(150deg,#2b2b33,#0c0c10 60%,#1d1d24);border-color:#d9a514;color:#ffd54d}
+#myHand.ficha-marmol .tile,.fichaPreview.ficha-marmol .tile{background:linear-gradient(150deg,#ffffff,#f3ead9 45%,#e7dcc4 70%,#fff8ec);border-color:#d9a514;color:#123}
+#myHand.ficha-cristal .tile,.fichaPreview.ficha-cristal .tile{background:linear-gradient(150deg,rgba(190,235,255,.95),rgba(90,170,235,.75) 55%,rgba(35,95,180,.9));border-color:#bfe9ff;color:#062a52}
+#myHand.ficha-negra-dorada .pip,.fichaPreview.ficha-negra-dorada .pip{background:radial-gradient(circle at 35% 30%,#ffe9a8,#d9a514 55%,#8a5f00)}
+#myHand.ficha-madera .pip,.fichaPreview.ficha-madera .pip{background:radial-gradient(circle at 35% 30%,#5e3a16,#2b1806 60%,#160b02)}
+.insigniaTag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px;background:linear-gradient(135deg,#123a7d,#0b2a63);color:#ffd54d;border:1px solid #d9a514}
+.insigniaPreview,.placaPreview{padding:14px 4px;font-size:17px}
+.placaName{font-weight:900}
+.placa-neon{color:#19d3ff;text-shadow:0 0 6px rgba(25,211,255,.85),0 0 14px rgba(25,211,255,.5)}
+.placa-dorada{color:#b8860b;text-shadow:0 1px 0 #ffe9a8}
+.placa-bandera{background:linear-gradient(90deg,#002a8f 0 40%,#cf142b 40% 60%,#002a8f 60%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.placa-fuego{color:#e33d00;text-shadow:0 0 8px rgba(255,120,0,.8)}
+.seatName .placaName{font-size:17px}
+@media (max-width:600px){.shopNav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.shopNavBtn:active{transform:none}}
+
+/* La Longana: nombre del dueño al final de cada brazo de la cruz;
+   el brazo abierto por un pase va en dorado con «abierto». */
+.armLabel{position:absolute;transform:translate(-50%,-50%);z-index:6;max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(10,40,24,.82);color:#fff;border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:800;pointer-events:none}
+.armLabel.mio{background:rgba(0,42,143,.88)}
+.armLabel.abierto{background:gold;color:#123;border-color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+.brazoAbiertoBadge{background:gold;color:#123}
+/* Elección de brazo en La Longana: botones grandes con nombre,
+   sobre el tapete y sin tapar la mano. */
+#armChoice{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:32;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:96%}
+#armChoice.hidden{display:none}
+.armChoiceBtn{background:gold;color:#123;min-height:52px;padding:10px 16px;font-size:16px;font-weight:900;border:3px solid #fff;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;touch-action:manipulation;animation:endPulse .6s ease-in-out infinite alternate}
+@media (orientation:landscape) and (max-height:520px){
+  .armLabel{font-size:11px;padding:1px 7px;max-width:104px}
+  .armChoiceBtn{min-height:44px;font-size:14px;padding:8px 12px}
+}

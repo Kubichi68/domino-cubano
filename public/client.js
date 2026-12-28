@@ -2,8 +2,8 @@
 const $ = (id) => document.getElementById(id);
 
 // Tapete de la bandera cubana: azul por defecto, se recuerda la elección.
-const TAPETES_PREMIUM = { 'cuba-tropical': 100, 'la-habana': 150, leyenda: 200, 'rincon-cubano': 250 };
-const TAPETE_NOMBRES = { 'cuba-tropical': 'Cuba Tropical', 'la-habana': 'La Habana', leyenda: 'Leyenda', 'rincon-cubano': 'Rincón Cubano' };
+const TAPETES_PREMIUM = { 'cuba-tropical': 100, 'la-habana': 150, leyenda: 200, 'rincon-cubano': 250, 'verde-capitolio': 300, 'bandera-azul': 350, 'atardecer-morro': 400 };
+const TAPETE_NOMBRES = { 'cuba-tropical': 'Cuba Tropical', 'la-habana': 'La Habana', leyenda: 'Leyenda', 'rincon-cubano': 'Rincón Cubano', 'verde-capitolio': 'Verde Capitolio', 'bandera-azul': 'Bandera Azul', 'atardecer-morro': 'Atardecer del Morro' };
 function tapeteOwned(id) {
   return !(id in TAPETES_PREMIUM) || ((typeof pulla !== 'undefined' && pulla && pulla.tapetes && pulla.tapetes.owned) || []).includes(id);
 }
@@ -152,7 +152,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-27-27';
+const CLIENT_BUILD = '2026-12-28-31';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -548,22 +548,28 @@ $('tiendaPullaBtn').onclick = () => { closeTienda(); openPulla(); };
 // conectados de la sala general (nunca en la mesa ni en el
 // ranking, como la foto), 500 Pullas una vez y UN tapete premium
 // A ELEGIR por el socio («Que ellos elijan el tapete que
-// deseen»): aviso al entrar con las 4 opciones y su miniatura,
+// deseen»): aviso al entrar con las 7 opciones y su miniatura,
 // elección en dos toques (tocar + confirmar) porque es una sola
 // vez y la valida el servidor. Si cierra sin elegir, la elección
 // queda en Tienda/Tu Pulla con el botón «Elige tu tapete de
 // regalo». Quien trae el Cuba Tropical provisional del BUILD -19
 // sin elegir puede confirmarlo o cambiarlo una vez por otro.
 function socioBadgeHTML() { return '<span class="socioBadge">⭐ Socio Fundador</span>'; }
+const INSIGNIA_LABELS={veterano:'🎖️ Veterano',maestro:'♟️ Maestro',campeon:'🏆 Campeón',leyenda:'👑 Leyenda'};
+function insigniaHTML(id){return id&&INSIGNIA_LABELS[id]?'<span class="insigniaTag insignia-'+id+'">'+INSIGNIA_LABELS[id]+'</span>':'';}
+function placaNameHTML(name,plate){const p=['neon','dorada','bandera','fuego'].includes(plate)?plate:null;return '<b class="placaName'+(p?' placa-'+p:'')+'">'+escapeHtml(name)+'</b>';}
 const SOCIO_TAPETES = [
   { id: 'cuba-tropical', name: 'Cuba Tropical', price: 100, desc: 'Bandera cubana y paisaje caribeño.' },
   { id: 'la-habana', name: 'La Habana', price: 150, desc: 'Almendrón rojo, Capitolio y palmeras.' },
   { id: 'leyenda', name: 'Leyenda del Dominó', price: 200, desc: 'Elegante, negro y dorado con laurel.' },
   { id: 'rincon-cubano', name: 'Rincón Cubano', price: 250, desc: 'Palmeras, guitarra, sombrero y bandera.' },
+  { id: 'verde-capitolio', name: 'Verde Capitolio', price: 300, desc: 'Tapete verde, palmeras y el Capitolio.' },
+  { id: 'bandera-azul', name: 'Bandera Azul', price: 350, desc: 'Azul bandera con estrella y franjas.' },
+  { id: 'atardecer-morro', name: 'Atardecer del Morro', price: 400, desc: 'Atardecer, palmera y el Morro.' },
 ];
 function socioOpciones() {
   const delServidor = pulla && pulla.socioRegalo && pulla.socioRegalo.opciones;
-  return Array.isArray(delServidor) && delServidor.length === 4 ? delServidor : SOCIO_TAPETES;
+  return Array.isArray(delServidor) && delServidor.length === SOCIO_TAPETES.length ? delServidor : SOCIO_TAPETES;
 }
 function socioTapeteNombre(id) {
   const t = socioOpciones().find((x) => x.id === id) || SOCIO_TAPETES.find((x) => x.id === id);
@@ -620,9 +626,9 @@ function openSocioAviso(preseleccion) {
   const nombre = pulla.name || 'socio';
   let texto;
   if (regalo.pendienteEleccion && regalo.tapete) {
-    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Ya tienes tus 500 Pullas y el ' + socioTapeteNombre(regalo.tapete) + ' provisional: ahora elige el tapete que desees de regalo, uno de estos 4, pa\' siempre. Puedes quedarte el ' + socioTapeteNombre(regalo.tapete) + ' o cambiarlo una vez por otro. Es una sola elección, socio.';
+    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Ya tienes tus 500 Pullas y el ' + socioTapeteNombre(regalo.tapete) + ' provisional: ahora elige el tapete que desees de regalo, uno de estos 7, pa\' siempre. Puedes quedarte el ' + socioTapeteNombre(regalo.tapete) + ' o cambiarlo una vez por otro. Es una sola elección, socio.';
   } else if (regalo.pendienteEleccion) {
-    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Como agradecimiento, 500 Pullas ya son tuyas y eliges el tapete que desees de regalo: uno de estos 4, desbloqueado pa\' siempre. Es una sola elección, socio.';
+    texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Como agradecimiento, 500 Pullas ya son tuyas y eliges el tapete que desees de regalo: uno de estos 7, desbloqueado pa\' siempre. Es una sola elección, socio.';
   } else {
     texto = 'Gracias por ser Socio Fundador, ' + nombre + '. Gracias a ti estamos en prueba: tu ojo y tus partidas hicieron esta mesa. Tu tapete de regalo, el ' + socioTapeteNombre(regalo.tapete) + ', y tus 500 Pullas ya son tuyos. ¡A jugar, socio!';
   }
@@ -781,7 +787,7 @@ function renderFriends(data) {
 }
 let challengeInvite = null;
 let challengeTimer = null;
-const MODE_LABELS = { parejas: 'Por parejas', '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena' };
+const MODE_LABELS = { parejas: 'Por parejas', '1v1': '1 contra 1', solo: "Sólo pa' sólo", tasajo: 'Carga Tasajo', quincena: 'La Quincena', longana: 'La Longana' };
 const PACE_LABELS = { clasica: 'Clásica', expres: 'Exprés', minuto: '1 minuto por turno' };
 function renderPresence(msg) {
   presenceData = { connected: msg.connected || [], challenges: msg.challenges || [], friends: msg.friends || presenceData.friends };
@@ -800,8 +806,8 @@ function renderPresence(msg) {
       const status = person.status === 'libre' ? '🟢 Libre' : person.status === 'sala' ? '🪑 En sala' : '🎲 En partida';
       const left = document.createElement('span');
       left.className = 'presenceName';
-      left.innerHTML = '<b>' + escapeHtml(person.name) + '</b>' + (person.me ? ' (tú)' : '') +
-        (person.socioFundador ? ' ' + socioBadgeHTML() : '') +
+      left.innerHTML = placaNameHTML(person.name,person.plate) + (person.me ? ' (tú)' : '') +
+        (person.badge ? ' ' + insigniaHTML(person.badge) : '') + (person.socioFundador ? ' ' + socioBadgeHTML() : '') +
         ' <span class="presenceStatus">' + status + (person.busy ? ' · reto esperando' : '') + '</span>';
       row.appendChild(left);
       if (person.canChallenge) {
@@ -1119,9 +1125,13 @@ function applyMergeResult(msg) {
 function renderShop(shop) {
   if (!shop || !pulla) return;
   shop.innerHTML = '';
-  const section = (title, hint) => {
+  const nav=document.createElement('div');nav.className='shopNav';
+  [['tapetes','🎨 Tapetes'],['avatares','🖼️ Avatares'],['fichas','▮ Fichas'],['stickers','😎 Stickers'],['insignias','🏆 Insignias'],['efectos','✨ Efectos'],['placas','🔤 Placas'],['sonidos','🔊 Sonidos']].forEach(([slug,label])=>{const b=document.createElement('button');b.type='button';b.className='shopNavBtn';b.textContent=label;b.onclick=()=>{const t=shop.querySelector('[data-shop-section="'+slug+'"]');if(t)t.scrollIntoView({behavior:'smooth',block:'start'});};nav.appendChild(b);});
+  shop.appendChild(nav);
+  const note=document.createElement('p');note.className='hint shopHint';note.textContent='Todo cosmético, sin ventajas para ganar partidas: tus Pullas sirven para presumir y personalizar.';shop.appendChild(note);
+  const section = (title, hint, slug) => {
     const h = document.createElement('h4');
-    h.className = 'shopSection'; h.textContent = title;
+    h.className = 'shopSection'; h.textContent = title; if(slug)h.dataset.shopSection=slug;
     shop.appendChild(h);
     if (hint) {
       const p = document.createElement('p');
@@ -1137,14 +1147,14 @@ function renderShop(shop) {
     '<button class="rackBtn ' + cls + '" ' + dataAttr + '="' + id + '"' + (pulla.balance < price ? ' disabled' : '') +
     '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' P</button>';
   // Tapetes coleccionables por Pullas.
-  const tapGrid = section('🇨🇺 Tapetes coleccionables', 'El tapete que elijas se ve en tu mesa para toda la sala.');
+  const tapGrid = section('🎨 Tapetes coleccionables', 'El tapete que elijas se ve en tu mesa para toda la sala.','tapetes');
   // Socio Fundador con la elección pendiente: botón claro aquí
   // (Tienda y Tu Pulla pintan la misma tienda) pa' elegir su
   // tapete de regalo cuando quiera, si cerró el aviso sin elegir.
   if (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion) {
     const banner = document.createElement('div');
     banner.className = 'socioElegirBanner';
-    banner.innerHTML = '<p>⭐ <b>Socio Fundador:</b> tienes un tapete premium de regalo por elegir, el que desees de los 4, con su sello ⭐ Edición Tester en la mesa. Es una sola elección y queda tuyo pa\' siempre.</p>' +
+    banner.innerHTML = '<p>⭐ <b>Socio Fundador:</b> tienes un tapete premium de regalo por elegir, el que desees de los 7, con su sello ⭐ Edición Tester en la mesa. Es una sola elección y queda tuyo pa\' siempre.</p>' +
       '<button type="button" class="socioElegirBtn">⭐ Elige tu tapete de regalo</button>';
     tapGrid.parentNode.insertBefore(banner, tapGrid);
     banner.querySelector('.socioElegirBtn').onclick = () => openSocioAviso();
@@ -1166,7 +1176,7 @@ function renderShop(shop) {
   });
   // Marcos de avatar por Pullas: compra una vez, se equipa uno y
   // los demás lo ven en tu foto de la sala de espera.
-  const marcoGrid = section('🖼️ Marcos de avatar', 'Tu marco se ve en tu foto de la sala y en Mi Dominó, pa\' que tu gente se antoje.');
+  const marcoGrid = section('🖼️ Avatares · Marcos de avatar', 'Tu marco se ve en tu foto de la sala y en Mi Dominó, pa\' que tu gente se antoje.','avatares');
   const marcosOwned = (pulla.marcos && pulla.marcos.owned) || [];
   const marcoSel = (pulla.marcos && pulla.marcos.selected) || null;
   const miNombre = ($('name').value || localStorage.getItem('dominoName') || 'Jugador').trim() || 'Jugador';
@@ -1185,19 +1195,8 @@ function renderShop(shop) {
           : priceBtn('buyMarco', 'data-marco', mk.id, mk.price)));
     marcoGrid.appendChild(d);
   });
-  // Frases premium por Pullas: compra una vez.
-  const fraseGrid = section('💬 Frases premium', 'Pa\' picar al rival al terminar el partido. Se compran una vez y quedan tuyas.');
-  const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
-  Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
-    const txt = (REACCIONES_FINAL.flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
-    const d = document.createElement('div');
-    d.className = 'rackCard fraseCard';
-    const has = frasesOwned.includes(id);
-    d.innerHTML = '<b>' + escapeHtml(txt) + '</b><p>Frase premium de fin de partida.</p>' +
-      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Desbloqueada ✓') + '</span>'
-        : priceBtn('buyFrase', 'data-phrase', id, price));
-    fraseGrid.appendChild(d);
-  });
+  const cosmeticoGrid=(title,hint,slug,kind,data,preview)=>{const grid=section(title,hint,slug);const owned=(data&&data.owned)||[];const sel=(data&&data.selected)||null;((data&&data.catalog)||[]).forEach((it)=>{const d=document.createElement('div');d.className='rackCard cosmeticoCard'+(sel===it.id?' using':'');const has=owned.includes(it.id);d.innerHTML=preview(it)+'<b>'+escapeHtml(it.name)+'</b><p>'+escapeHtml(it.desc)+'</p>'+(has?(sel===it.id?'<span class="rackState">'+(pulla.founder?'👑 Fundador · precio de socio · ':'')+'Puesto ✓</span><button class="rackBtn useCosmetico" data-kind="'+kind+'" data-id="ninguno">Quitar</button>':'<span class="rackState">'+(pulla.founder?'👑 Fundador · precio de socio':'Comprado ✓')+'</span><button class="rackBtn useCosmetico" data-kind="'+kind+'" data-id="'+it.id+'">Ponérmelo</button>'):priceBtn('buyCosmetico','data-kind',kind,it.price).replace('data-kind="'+kind+'"','data-kind="'+kind+'" data-id="'+it.id+'"'));grid.appendChild(d);});return grid;};
+  cosmeticoGrid('▮ Fichas especiales','Solo en tu mano: la cadena se lee igual pa\' toda la mesa.','fichas','ficha',pulla.fichas,(it)=>'<div class="fichaPreview ficha-'+it.id+'"><span class="tile mini">'+tileFacesHTML(9,6)+'</span></div>');
   // Soportes de fichas por Pullas.
   const rackGrid = section('🏆 Soportes de fichas', 'Tu soporte se ve bajo tus fichas y tu gente lo ve en la mesa. El de madera es el de la casa.');
   const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
@@ -1213,6 +1212,27 @@ function renderShop(shop) {
         : priceBtn('buy', 'data-rack', r.id, r.price));
     rackGrid.appendChild(d);
   });
+  // Frases premium por Pullas: compra una vez.
+  const fraseGrid = section('😎 Stickers y frases premium', 'Tus 18 stickers con tu cara ya van en el chat y las celebraciones, incluidos. Paquetes nuevos: próximamente. Y frases pa\' picar al rival al terminar el partido.','stickers');
+  const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
+  Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
+    const txt = (REACCIONES_FINAL.flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
+    const d = document.createElement('div');
+    d.className = 'rackCard fraseCard';
+    const has = frasesOwned.includes(id);
+    d.innerHTML = '<b>' + escapeHtml(txt) + '</b><p>Frase premium de fin de partida.</p>' +
+      (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : 'Desbloqueada ✓') + '</span>'
+        : priceBtn('buyFrase', 'data-phrase', id, price));
+    fraseGrid.appendChild(d);
+  });
+  cosmeticoGrid('🏆 Insignias de jugador','Se ven junto a tu nombre en la sala de espera y en conectados.','insignias','insignia',pulla.insignias,(it)=>'<div class="insigniaPreview">'+insigniaHTML(it.id)+'</div>');
+  const efectoGrid=section('✨ Efectos de celebración','Lo que ya tienes incluido y lo que viene.','efectos');
+  [['🎆 Celebraciones de la mesa','Pollona, zapato, Culillo y victoria con sus imágenes y sonidos.','Incluido ✓'],['🪙 Lluvia de Pullas','Moneda girando y lluvia al ganar Pullas; se apaga en Tu Pulla.','Incluido ✓'],['✨ Efectos nuevos','Fuegos artificiales, explosión dorada y confeti por Pullas.','Próximamente']].forEach(([t,d,st])=>{const el=document.createElement('div');el.className='rackCard';el.innerHTML='<b>'+t+'</b><p>'+d+'</p><span class="rackState">'+st+'</span>';efectoGrid.appendChild(el);});
+  cosmeticoGrid('🔤 Placas de nombre','Cómo aparece tu nombre en las salas, pa\' que se antojen.','placas','placa',pulla.placas,(it)=>'<div class="placaPreview">'+placaNameHTML(miNombre,it.id)+'</div>');
+  const sonidoGrid=section('🔊 Sonidos','Tus sonidos de verdad ya suenan en la mesa.','sonidos');
+  [['🎵 Sonidos de ficha','Tu golpe de ficha, tranque, toc toc y dar agua.','Incluido ✓'],['🔊 Paquetes de sonidos','Victoria, derrota, cierre y celebraciones personalizadas por Pullas.','Próximamente']].forEach(([t,d,st])=>{const el=document.createElement('div');el.className='rackCard';el.innerHTML='<b>'+t+'</b><p>'+d+'</p><span class="rackState">'+st+'</span>';sonidoGrid.appendChild(el);});
+  shop.querySelectorAll('.buyCosmetico').forEach((b)=>{b.onclick=()=>send({type:'buyCosmetico',kind:b.dataset.kind,id:b.dataset.id,...identityPayload()});});
+  shop.querySelectorAll('.useCosmetico').forEach((b)=>{b.onclick=()=>send({type:'selectCosmetico',kind:b.dataset.kind,id:b.dataset.id,...identityPayload()});});
   shop.querySelectorAll('.buyTapete').forEach((b) => { b.onclick = () => send({ type: 'buyTapete', tapete: b.dataset.tapete, ...identityPayload() }); });
   shop.querySelectorAll('.socioGiftBtn').forEach((b) => { b.onclick = () => openSocioAviso(b.dataset.tapete); });
   shop.querySelectorAll('.buyMarco').forEach((b) => { b.onclick = () => send({ type: 'buyMarco', marco: b.dataset.marco, ...identityPayload() }); });
@@ -1238,7 +1258,7 @@ function closeTienda() { $('tiendaBox').classList.add('hidden'); }
 function socioAvisoHTML() {
   const r = pulla && pulla.socioRegalo;
   if (r && r.pendienteEleccion && r.tapete) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tienes el ' + escapeHtml(socioTapeteNombre(r.tapete)) + ' provisional y 500 Pullas: elige tu tapete de regalo abajo, puedes quedártelo o cambiarlo una vez por otro.';
-  if (r && r.pendienteEleccion) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tus 500 Pullas ya están en tu cartera y tienes un tapete premium de regalo por elegir abajo: el que desees de los 4.';
+  if (r && r.pendienteEleccion) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tus 500 Pullas ya están en tu cartera y tienes un tapete premium de regalo por elegir abajo: el que desees de los 7.';
   if (r && r.elegido) return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio. Tu tapete de regalo es el ' + escapeHtml(socioTapeteNombre(r.tapete)) + ', desbloqueado pa\' siempre, y tus 500 Pullas ya están en tu cartera.';
   return '⭐ <b>Socio Fundador</b><br>Gracias por probar esta mesa desde el principio.';
 }
@@ -1327,6 +1347,7 @@ $('modeSel').onchange = () => {
   if ($('modeSel').value === '1v1') { $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
   const esTasajo = $('modeSel').value === 'tasajo';
   const esQuincena = $('modeSel').value === 'quincena';
+  const esLongana = $('modeSel').value === 'longana';
   $('tasajoSack').classList.toggle('hidden', !esTasajo);
   // Carga Tasajo es Exprés sí o sí (20 s) y La Quincena es
   // 1 minuto por turno sí o sí: ritmo fijo de cada modalidad.
@@ -1334,9 +1355,11 @@ $('modeSel').onchange = () => {
   if (esTasajo) $('paceSel').value = 'expres';
   if (esQuincena) $('paceSel').value = 'minuto';
   if (!esTasajo && !esQuincena && $('paceSel').value === 'minuto') $('paceSel').value = 'clasica';
-  $('targetSel').disabled = esTasajo;
-  $('campeonesChk').disabled = esTasajo || esQuincena;
-  if (esTasajo || esQuincena) $('campeonesChk').checked = false;
+  // La Longana es a 100 tantos sí o sí (dictado de Renier).
+  $('targetSel').disabled = esTasajo || esLongana;
+  if (esLongana) $('targetSel').value = '100';
+  $('campeonesChk').disabled = esTasajo || esQuincena || esLongana;
+  if (esTasajo || esQuincena || esLongana) $('campeonesChk').checked = false;
   // La serie es de los modos de tantos: en Tasajo/Quincena, libre.
   if ($('serieSel')) { $('serieSel').disabled = esTasajo || esQuincena; if (esTasajo || esQuincena) $('serieSel').value = 'libre'; }
   // La Quincena: a 150 tantos por defecto, con opción de 200.
@@ -1344,8 +1367,11 @@ $('modeSel').onchange = () => {
   // La Quincena (Renier, 2026-12-22): mesa de 2 por defecto y sin
   // máquinas, para jugar mano a mano; el anfitrión puede subir a
   // 3 o 4 jugadores o activar rellenar con máquinas hasta ese número.
-  $('jugadoresBox').classList.toggle('hidden', !esQuincena);
+  $('jugadoresBox').classList.toggle('hidden', !esQuincena && !esLongana);
   if (esQuincena) { $('jugadoresSel').value = '2'; $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
+  // La Longana: cruz de 4 por defecto; el anfitrión puede bajar a
+  // 2 o 3, o activar rellenar con máquinas hasta ese número.
+  if (esLongana) { $('jugadoresSel').value = '4'; $('sinMaquinasChk').checked = true; $('botsChk').checked = false; }
   sendSettings();
 };
 $('sinMaquinasChk').onchange = () => { if ($('sinMaquinasChk').checked) $('botsChk').checked = false; sendSettings(); };
@@ -1762,7 +1788,137 @@ function layoutQuincena(m) {
   aplicarOndaPendiente();
 }
 
-window.addEventListener('resize', () => { if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else layoutChain(); });
+
+// La Longana en pantalla: el centro de la cruz y el brazo de cada
+// jugador apuntando a su lado (el mío siempre abajo, hacia mí; el
+// siguiente a la derecha, como gira la mesa). Dobles atravesados
+// sobre su brazo, sin ramas. Si un brazo llega al borde del tapete
+// gira en esquina y sigue pegado, pa' que la cruz quepa en el móvil
+// en horizontal (390 de alto) y en vertical sin tapar mi mano. El
+// nombre de cada dueño va al final de su brazo y el brazo abierto
+// por un pase se marca en dorado con «abierto».
+function longanaRelDir(owner, mineSeat, n) {
+  const base = mineSeat === null || mineSeat === undefined ? 0 : mineSeat;
+  const offset = ((owner - base) % n + n) % n;
+  const dirs = n === 2 ? ['S', 'N'] : n === 3 ? ['S', 'E', 'N'] : ['S', 'E', 'N', 'W'];
+  return dirs[offset];
+}
+function longanaHeads(board, arm) {
+  if (arm.tiles.length) return [arm.open];
+  return board.center[0] === board.center[1] ? [board.center[0]] : board.center.slice();
+}
+function layoutLongana(m) {
+  const chain = $('chain'); if (!chain) return;
+  chain.innerHTML = '';
+  const board = m.longana && m.longana.board;
+  if (!board) { chain.style.height = ''; return; }
+  const mine = me();
+  const mineSeat = mine && mine.seat !== null && mine.seat !== undefined ? mine.seat : null;
+  const n = board.arms.length;
+  const W = Math.max(chain.clientWidth || 360, 320);
+  const girado = document.body.classList.contains('girado');
+  const altoPantalla = girado ? window.innerWidth : window.innerHeight;
+  const horizontal = altoPantalla <= 520;
+  const totalFichas = board.arms.reduce((s2, a) => s2 + a.tiles.length, 1);
+  let L = horizontal ? 46 : 54;
+  if (totalFichas > 22) L = Math.min(L, 40);
+  if (totalFichas > 32) L = Math.min(L, 34);
+  const T = Math.round(L * 0.53);
+  const cx = W / 2;
+  const maxHalf = horizontal ? 104 : 168;
+  const dirs = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
+  const placedTiles = [];
+  const rects = [];
+  const center = board.center;
+  const centerDbl = center[0] === center[1];
+  const centerW = centerDbl ? T : L, centerH = centerDbl ? L : T;
+  placedTiles.push({ tile: center, placed: center, x: cx, y: 0, horiz: !centerDbl, dbl: centerDbl, dir: 'E' });
+  rects.push({ x1: cx - centerW / 2, x2: cx + centerW / 2, y1: -centerH / 2, y2: centerH / 2 });
+  const labels = [];
+  for (const arm of board.arms) {
+    let dir = longanaRelDir(arm.owner, mineSeat, n);
+    // Cursor: borde del centro en la dirección del brazo.
+    let ex = cx + dirs[dir][0] * (centerW / 2);
+    let ey = dirs[dir][1] * (centerH / 2);
+    if (dir === 'N' || dir === 'S') ex = cx;
+    if (dir === 'E' || dir === 'W') ey = 0;
+    for (const item of arm.tiles) {
+      const dbl = item.tile[0] === item.tile[1];
+      // Direcciones a probar: seguir derecho; si no cabe o choca,
+      // girar en esquina (primero hacia el lado con más sitio).
+      const giros = dir === 'E' ? ['S', 'N'] : dir === 'W' ? ['N', 'S'] : dir === 'N' ? ['E', 'W'] : ['W', 'E'];
+      let elegido = null;
+      for (const cand of [dir, ...giros]) {
+        const horiz = (cand === 'E' || cand === 'W') ? !dbl : dbl;
+        const w = horiz ? L : T, h = horiz ? T : L;
+        // Al girar, la ficha se pega a la cara extrema de la anterior:
+        // su centro se desplaza medio grosor en la dirección vieja.
+        const gx = cand === dir ? ex : ex + dirs[dir][0] * (T / 2);
+        const gy = cand === dir ? ey : ey + dirs[dir][1] * (T / 2);
+        const x = gx + dirs[cand][0] * (w / 2);
+        const y = gy + dirs[cand][1] * (h / 2);
+        const r = { x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 };
+        const dentro = r.x1 >= 2 && r.x2 <= W - 2 && r.y1 >= -maxHalf && r.y2 <= maxHalf;
+        const choca = rects.some((o) => r.x1 < o.x2 - 1 && r.x2 > o.x1 + 1 && r.y1 < o.y2 - 1 && r.y2 > o.y1 + 1);
+        if (dentro && !choca) { elegido = { cand, horiz, w, h, x, y, r }; break; }
+        if (!elegido && dentro) elegido = { cand, horiz, w, h, x, y, r };
+      }
+      if (!elegido) {
+        const horiz = (dir === 'E' || dir === 'W') ? !dbl : dbl;
+        const w = horiz ? L : T, h = horiz ? T : L;
+        const x = Math.max(w / 2 + 2, Math.min(W - w / 2 - 2, ex + dirs[dir][0] * (w / 2)));
+        const y = Math.max(-maxHalf + h / 2, Math.min(maxHalf - h / 2, ey + dirs[dir][1] * (h / 2)));
+        elegido = { cand: dir, horiz, w, h, x, y, r: { x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 } };
+      }
+      dir = elegido.cand;
+      placedTiles.push({ tile: item.tile, placed: item.placed, x: elegido.x, y: elegido.y, horiz: elegido.horiz, dbl, dir, arm: arm.owner });
+      rects.push(elegido.r);
+      ex = elegido.x + dirs[dir][0] * (elegido.w / 2);
+      ey = elegido.y + dirs[dir][1] * (elegido.h / 2);
+      if (dir === 'E' || dir === 'W') ey = elegido.y;
+      if (dir === 'N' || dir === 'S') ex = elegido.x;
+    }
+    labels.push({ arm, dir, x: ex, y: ey });
+  }
+  const minTop = Math.min(-maxHalf, ...placedTiles.map((t) => t.y - (t.horiz ? T : L) / 2));
+  const maxBottom = Math.max(maxHalf, ...placedTiles.map((t) => t.y + (t.horiz ? T : L) / 2));
+  chain.style.height = (maxBottom - minTop) + 'px';
+  chain.style.setProperty('--qL', L + 'px');
+  chain.style.setProperty('--qT', T + 'px');
+  for (const t of placedTiles) {
+    const w = t.horiz ? L : T;
+    const h = t.horiz ? T : L;
+    const el = document.createElement('div');
+    el.className = 'tile qTile' + (t.horiz ? ' horiz' : '') + (t.dbl ? ' double' : '');
+    el.style.left = (t.x - w / 2) + 'px';
+    el.style.top = (t.y - h / 2 - minTop) + 'px';
+    el.dataset.key = tileKey(t);
+    el.setAttribute('aria-label', 'Ficha ' + t.placed[0] + '-' + t.placed[1]);
+    // La cara que casa (placed[0]) queda pegada a la ficha anterior.
+    let a = t.placed[0], b = t.placed[1];
+    if (t.dir === 'W' || t.dir === 'N') { a = t.placed[1]; b = t.placed[0]; }
+    el.innerHTML = tileFacesHTML(a, b);
+    aplicarDescolocacion(el);
+    chain.appendChild(el);
+  }
+  for (const lb of labels) {
+    const el = document.createElement('div');
+    const esMio = mineSeat !== null && lb.arm.owner === mineSeat;
+    el.className = 'armLabel' + (lb.arm.abierto ? ' abierto' : '') + (esMio ? ' mio' : '');
+    const nombre = seatName(lb.arm.owner);
+    el.textContent = (esMio ? 'Tu brazo' : nombre) + (lb.arm.abierto ? ' · abierto' : '');
+    el.title = 'Brazo de ' + nombre + (lb.arm.abierto ? ' (abierto: se pasó, puedes descargar en él)' : '');
+    const lx = Math.max(44, Math.min(W - 44, lb.x + dirs[lb.dir][0] * 30));
+    const ly = Math.max(12, Math.min(maxBottom - minTop - 12, lb.y - minTop + dirs[lb.dir][1] * 16));
+    el.style.left = lx + 'px';
+    el.style.top = ly + 'px';
+    chain.appendChild(el);
+  }
+  registrarUltimaFicha(placedTiles.map(tileKey));
+  aplicarOndaPendiente();
+}
+
+window.addEventListener('resize', () => { if (state && state.settings.mode === 'quincena' && state.match) layoutQuincena(state.match); else if (state && state.settings.mode === 'longana' && state.match) layoutLongana(state.match); else layoutChain(); });
 
 // Horizontal obligatorio en móvil: aviso en vertical y mesa girada por CSS si el contenedor no gira.
 function checkOrientation() {
@@ -1794,6 +1950,7 @@ function seatName(seat) {
   const m = state.match;
   if (m && m.tasajo && m.tasajo.names && m.tasajo.names[seat]) return m.tasajo.names[seat];
   if (m && m.quincena && m.quincena.names && m.quincena.names[seat]) return m.quincena.names[seat];
+  if (m && m.longana && m.longana.names && m.longana.names[seat]) return m.longana.names[seat];
   if (m && m.result && m.result.names && m.result.names[seat]) return m.result.names[seat];
   return 'Asiento ' + seat;
 }
@@ -1836,7 +1993,7 @@ function render() {
   // en la mesa, «Tu mano» sin foto, como antes.
   if (handName) handName.textContent = 'Tu mano';
   const hand = $('myHand');
-  hand.className = 'rack-' + ((mine && mine.rack) || 'madera');
+  hand.className = 'rack-' + ((mine && mine.rack) || 'madera') + (((mine && mine.tileStyle) || (pulla && pulla.fichas && pulla.fichas.selected)) ? ' ficha-' + ((mine && mine.tileStyle) || pulla.fichas.selected) : '');
   maybeAutoPulla();
   checkOrientation();
 }
@@ -1856,7 +2013,7 @@ function renderLobby() {
   $('shareLink').value = (HOST_LOCAL ? 'https://' + SERVIDOR + '/' : location.origin + location.pathname) + '?sala=' + state.code;
   const mine = me();
   $('hostSettings').classList.toggle('hidden', !(mine && mine.isHost));
-  const n = state.settings.mode === '1v1' ? 2 : state.settings.mode === 'quincena' ? ([2, 3, 4].includes(state.settings.players) ? state.settings.players : 2) : 4;
+  const n = state.settings.mode === '1v1' ? 2 : (state.settings.mode === 'quincena' || state.settings.mode === 'longana') ? ([2, 3, 4].includes(state.settings.players) ? state.settings.players : 2) : 4;
   const seats = $('seats'); seats.innerHTML = '';
   for (let s = 0; s < n; s++) {
     const p = state.players.find((x) => x.seat === s);
@@ -1870,8 +2027,8 @@ function renderLobby() {
       const estado = p.bot ? '🤖 Máquina' : (p.connected ? '🟢 Conectado' : '🔴 Desconectado · esperando vuelta');
       d.innerHTML = top +
         '<span class="seatAvatarWrap">' + avatarHTML(p) + dot + '</span>' +
-        '<b class="seatName">' + escapeHtml(p.name) + (p.isHost ? ' 👑' : '') + (p.id === state.you ? ' (tú)' : '') + '</b>' +
-        (!p.bot && (p.rank || p.socioFundador) ? '<span class="seatMeta">' + (p.socioFundador ? socioBadgeHTML() + ' ' : '') + (p.rank ? '<span class="rankTag">⭐ ' + escapeHtml(p.rank) + '</span>' : '') + '</span>' : '') +
+        '<span class="seatName">' + placaNameHTML(p.name,p.plate) + (p.isHost ? ' 👑' : '') + (p.id === state.you ? ' (tú)' : '') + '</span>' +
+        (!p.bot && (p.rank || p.socioFundador || p.badge) ? '<span class="seatMeta">' + (p.badge ? insigniaHTML(p.badge) + ' ' : '') + (p.socioFundador ? socioBadgeHTML() + ' ' : '') + (p.rank ? '<span class="rankTag">⭐ ' + escapeHtml(p.rank) + '</span>' : '') + '</span>' : '') +
         '<span class="seatState">' + estado + '</span>' +
         (p.bot ? '<button type="button" class="seatBtn">Sentarme</button>' : '');
     } else {
@@ -1915,7 +2072,7 @@ function renderLobby() {
   prevLobbyPlayers = humansNow;
   prevLobbyCode = state.code;
   // Espera de jugadores: sin máquinas, la partida no arranca hasta completar humanos.
-  $('jugadoresBox').classList.toggle('hidden', state.settings.mode !== 'quincena');
+  $('jugadoresBox').classList.toggle('hidden', state.settings.mode !== 'quincena' && state.settings.mode !== 'longana');
   if ([2, 3, 4].includes(state.settings.players)) $('jugadoresSel').value = String(state.settings.players);
   $('modeSel').value = state.settings.mode;
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
@@ -1928,13 +2085,15 @@ function renderLobby() {
   const seatedHumans = state.players.filter((p) => !p.bot && p.seat !== null && p.seat !== undefined).length;
   const waiting = state.settings.mode === 'tasajo'
     ? (!state.settings.fillBots && seatedHumans < 2)
-    : state.settings.mode === 'quincena'
+    : (state.settings.mode === 'quincena' || state.settings.mode === 'longana')
       ? (!state.settings.fillBots && seatedHumans < n)
       : !!state.settings.sinMaquinas && seatedHumans < n;
   $('waitBox').classList.toggle('hidden', !waiting);
   if (waiting) {
     $('waitText').textContent = state.settings.mode === 'quincena'
       ? 'La Quincena para ' + n + ': faltan ' + (n - seatedHumans) + ' por sentarse… comparte el enlace de la sala (o baja los jugadores a ' + Math.max(2, seatedHumans) + ')'
+      : state.settings.mode === 'longana'
+      ? 'La Longana para ' + n + ' a 100 tantos: faltan ' + (n - seatedHumans) + ' por sentarse… comparte el enlace de la sala, baja los jugadores o activa rellenar con máquinas'
       : state.settings.mode === 'tasajo'
       ? 'Carga Tasajo: con 2 ya se juega… comparte el enlace de la sala'
       : state.settings.mode === '1v1'
@@ -1957,7 +2116,8 @@ function renderLobby() {
   }
   const specs = state.players.filter((p) => p.spectator && !p.bot);
   $('salaGeneralLobbyBtn').textContent = mine && mine.isHost ? '🚪 Cancelar sala y volver a la sala general' : '🏠 Salir de la sala';
-  $('lobbyHint').textContent = (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
+  $('lobbyHint').textContent = (state.settings.mode === 'longana' ? 'La Longana: cada quien su brazo de la cruz; si te pasas, tu brazo queda abierto pa\' que descarguen. A 100 tantos. ' : '') +
+    (state.settings.campeones ? 'Mesa de los Campeones a 100 tantos. ' : '') +
     (state.settings.serie === 'uno' ? '⏱️ Solo 1 partido, sin revancha: acuerdo de la mesa. '
       : state.settings.serie === 'mejor3' ? '🏆 Serie al mejor de 3: gana 2 partidos (la pollona vale 1). ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
@@ -2320,6 +2480,13 @@ function myPlayable(m) {
     const board = m.quincena && m.quincena.board;
     moves = !board ? m.yourHand.slice()
       : m.yourHand.filter((t) => board.arms.some((a) => t[0] === a.open || t[1] === a.open));
+  } else if (state.settings.mode === 'longana') {
+    const board = m.longana && m.longana.board;
+    const mine = me();
+    const mySeat = mine ? mine.seat : null;
+    moves = !board ? m.yourHand.slice()
+      : m.yourHand.filter((t) => board.arms.some((a) =>
+          (a.owner === mySeat || a.abierto) && longanaHeads(board, a).some((h) => t[0] === h || t[1] === h)));
   } else {
     moves = m.yourHand.filter((t) => !m.ends || t[0] === m.ends[0] || t[1] === m.ends[0] || t[0] === m.ends[1] || t[1] === m.ends[1]);
   }
@@ -2631,6 +2798,14 @@ function renderTable() {
   if (state.settings.mode === 'tasajo' && m.tasajo) {
     $('scorebar').innerHTML = '<img class="sackIcon" src="assets/saco-tasajo.png" alt=""> Carga Tasajo · fichas en la mesa: ' + m.tasajo.boneyard +
       (m.tasajo.exited.length ? ' · ya ganaron: ' + m.tasajo.exited.map(seatName).join(', ') : ' · el último pierde');
+  } else if (state.settings.mode === 'longana' && m.longana) {
+    const abiertos = m.longana.board ? m.longana.board.arms.filter((a) => a.abierto).map((a) => seatName(a.owner)) : [];
+    $('scorebar').innerHTML = '<span class="scoreMeta">La Longana</span>' + scorebarHtml(ss, m.target,
+      (m.dataDoble ? ' · ¡DATA DOBLE!' : '') +
+      (abiertos.length ? ' · 🔓 brazo abierto: ' + abiertos.map(escapeHtml).join(', ') : '') +
+      (state.serie && state.serie.mode === 'mejor3'
+        ? ' · 🏆 Serie: ' + Object.keys(ss).map((sd) => escapeHtml(sidePlayersName(sd)) + ' ' + ((state.serie.wins || {})[sd] || 0)).join(' · ') + ' (gana 2)'
+        : state.serie && state.serie.mode === 'uno' ? ' · ⏱️ Partido único' : ''));
   } else if (state.settings.mode === 'quincena' && m.quincena) {
     const q = m.quincena;
     $('scorebar').innerHTML = '<span class="scoreMeta">La Quincena</span>' + scorebarHtml(ss, m.target,
@@ -2651,6 +2826,8 @@ function renderTable() {
     d.className = 'opp' + (m.turn === p.seat ? ' turn' : '');
     const pasa = m.passingSeat === p.seat ? ' <span class="pasaBadge">Pasa</span>' : '';
     const tasajoOut = m.tasajo && m.tasajo.exited.includes(p.seat);
+    const brazoAbierto = m.longana && m.longana.board && m.longana.board.arms.some((a) => a.owner === p.seat && a.abierto)
+      ? ' <span class="pasaBadge brazoAbiertoBadge">🔓 brazo abierto</span>' : '';
     const tasajoStealable = m.tasajo && mine && m.turn === mine.seat && m.tasajo.stealVictim === p.seat && state.phase === 'playing';
     if (counting) {
       const hand = m.revealedHands[p.seat] || [];
@@ -2661,7 +2838,7 @@ function renderTable() {
         '<div class="backs revealed">' + faces + '</div>' + rackBarHTML(p);
     } else {
       const backs = Array.from({ length: p.tileCount || 0 }, (_, i) => '<span class="back' + (tasajoStealable ? ' stealable' : '') + '" data-steal="' + i + '">' + cubaBackSVG() + '</span>').join('');
-      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa +
+      d.innerHTML = '<b>' + escapeHtml(p.name) + '</b>' + (p.bot ? ' 🤖' : '') + pasa + brazoAbierto +
         (p.abandoned ? ' <span class="pasaBadge">Abandonó</span>' : '') +
         (tasajoOut ? ' <span class="pasaBadge">¡Ya ganó!</span>' : '') + '<br>' +
         (p.abandoned ? 'quedó fuera · los demás siguen' : tasajoOut ? 'salió del juego' : (p.tileCount ?? '') + ' fichas') + '<div class="backs">' + backs + '</div>' + rackBarHTML(p);
@@ -2682,6 +2859,7 @@ function renderTable() {
   // atravesados y centrados sobre la línea, tocando a sus vecinas por el centro.
   lastChain = m.chain;
   if (state.settings.mode === 'quincena' && m.quincena && m.quincena.board) layoutQuincena(m);
+  else if (state.settings.mode === 'longana' && m.longana && m.longana.board) layoutLongana(m);
   else layoutChain();
   if (!m.chain.length && !picking) $('chain').textContent = 'La mesa espera la salida…';
   const myTurn = mine && mine.seat !== null && mine.seat !== undefined && m.turn === mine.seat && state.phase === 'playing';
@@ -2698,10 +2876,14 @@ function renderTable() {
     m.passingSeat !== null && m.passingSeat !== undefined ? (m.passingSeat === (mine && mine.seat) ? 'No tienes ficha que case: pasas… toc toc' : seatName(m.passingSeat) + ' pasa… toc toc') :
     myTurn ? (state.settings.mode === 'tasajo' && !myMoves.length
         ? (m.tasajo && m.tasajo.boneyard > 0 ? (tasajoRobos > 0 ? 'Sigue Robando hasta que lleves' : 'No llevas: Carga tu Tasajo y Roba Fichas') : 'No llevas y la mesa se acabó: róbale una ficha a ' + seatName(m.tasajo ? m.tasajo.stealVictim : m.turn))
-        : '¡Tu turno!' + (state.settings.mode === 'quincena' && !m.chain.length
+        : '¡Tu turno!' + (state.settings.mode === 'longana' && !m.chain.length
+            ? (m.forcedTile ? ' Sales con el doble más alto al centro de la cruz.' : ' Sales tú al centro de la cruz con la ficha que quieras.')
+            : state.settings.mode === 'longana'
+            ? ' Tu brazo es el de abajo; también puedes descargar en un brazo abierto.'
+            : state.settings.mode === 'quincena' && !m.chain.length
             ? (m.forcedTile ? ' Se cantó tu doble: sales por las 4 cabezas.' : ' Sales libre: busca múltiplo de 5 (9/6 suma 15).')
             : m.forcedTile ? ' Sales con el doble más alto.' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' Sales tú: ganaste el partido anterior.' : '')))
-      : 'Turno de ' + seatName(m.turn) + (state.settings.mode === 'quincena' && !m.chain.length && m.forcedTile ? ' (se cantó su doble)' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : ''));
+      : 'Turno de ' + seatName(m.turn) + ((state.settings.mode === 'quincena' || state.settings.mode === 'longana') && !m.chain.length && m.forcedTile ? ' (se cantó su doble)' : (m.lastEvent && m.lastEvent.type === 'rematchLead' && !m.chain.length ? ' (ganó el partido anterior)' : ''));
   // Elección de lado pendiente: los botones «aquí» vuelven a verse tras
   // cualquier estado nuevo; si ya no es mi turno o la ficha salió de mi
   // mano, la elección se cancela limpia.
@@ -2710,7 +2892,9 @@ function renderTable() {
     if (stillMine) {
       selectedTile = pendingSide.tileId;
       showSideButtons();
-      $('turnInfo').textContent = state.settings.mode === 'quincena'
+      $('turnInfo').textContent = state.settings.mode === 'longana'
+        ? 'Esa ficha casa en varios brazos: elige en cuál va.'
+        : state.settings.mode === 'quincena'
         ? 'Esa ficha casa por varias cabezas: elige en la mesa por dónde va.'
         : 'Esa ficha casa por las dos cabezas: elige en la mesa por dónde va.';
     } else { pendingSide = null; selectedTile = null; hideSideButtons(); }
@@ -3483,6 +3667,8 @@ function renderTable() {
 
 function handEndText(m) {
   const e = m.lastEvent || {};
+  if (e.longana && e.kind === 'longanaPegado') return '¡Se pegó ' + seatName(e.winnerSeat) + ' en La Longana! Suma ' + e.points + ' (lo que les quedó a los demás) y sale en la siguiente mano. Virando fichas para el conteo…';
+  if (e.longana && e.kind === 'longanaTranque') return '¡DATA! Tranque en La Longana: gana ' + seatName(e.winnerSeat) + ', la mano más bajita, y suma ' + e.points + '. Virando fichas para el conteo…';
   if (e.quincena && e.kind === 'quincenaPegado') return '¡Se pegó ' + seatName(e.winnerSeat) + '! Le toca la salida libre de la siguiente data. Virando fichas para el conteo…';
   if (e.quincena && e.kind === 'quincenaTranque') return '¡DATA! Tranque en La Quincena: nadie anota por el tranque y sale ' + seatName(e.winnerSeat) + ', la mano más bajita. Virando fichas para el conteo…';
   if (e.type === 'tie') return '¡Data empatada! La siguiente data cuenta doble. Virando fichas para el conteo…';
@@ -3646,7 +3832,7 @@ function resultHtml(m) {
   h += '<h4>Resumen de manos</h4>';
   h += '<div class="resultTableWrap"><table class="resultTable"><tr><th>Mano</th><th>Ganador</th><th>Tantos</th><th>Nota</th><th>Pases</th></tr>';
   m.handHistory.forEach((x) => {
-    const nota = x.kind === 'quincenaPegado' ? 'Se pegó' : x.kind === 'quincenaTranque' ? 'Tranque' : x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '';
+    const nota = x.kind === 'longanaPegado' ? 'Se pegó' : x.kind === 'longanaTranque' ? 'Tranque' : x.kind === 'quincenaPegado' ? 'Se pegó' : x.kind === 'quincenaTranque' ? 'Tranque' : x.capicua ? 'Capicúa ×2' : x.tranque ? 'Data (tranque)' : x.kind === 'blocked' ? 'Data (cierre)' : x.kind === 'domino' ? 'Dominó' : x.dataDoble ? 'Data doble' : '';
     const acumulado = x.running
       ? Object.keys(x.running).map((sd) => escapeHtml(sidePlayersName(sd, r)) + ' ' + x.running[sd]).join(' · ') : '';
     h += '<tr class="' + (x.winSide === null ? 'tieRow' : 'winRow') + '"><td>' + x.hand + '</td><td>' +
@@ -3660,7 +3846,7 @@ function resultHtml(m) {
   h += '<h4>Datos del partido</h4><ul class="summaryList">';
   h += '<li>Manos jugadas: ' + (s.handsPlayed ?? m.handHistory.length) + '</li>';
   if (s.bestHand) h += '<li>Mano de más puntos: la ' + s.bestHand.hand + ', ' + s.bestHand.points + ' tantos para ' + sideName(s.bestHand.winSide) + '</li>';
-  if (state.settings.mode !== 'quincena') h += '<li>Capicúas: ' + (s.capicuas ?? 0) + '</li>';
+  if (state.settings.mode !== 'quincena' && state.settings.mode !== 'longana') h += '<li>Capicúas: ' + (s.capicuas ?? 0) + '</li>';
   h += '<li>Pases con toc toc: ' + (s.totalPasses ?? 0) + (s.passesBySeat ? ' (' + s.passesBySeat.map((v, seat) => seatName(seat) + ' ' + v).join(' · ') + ')' : '') + '</li>';
   h += '</ul>';
   return h;
@@ -3824,10 +4010,26 @@ function attachHandDrag(d, id, t) {
 function hideSideButtons() {
   $('endL').classList.add('hidden'); $('endR').classList.add('hidden');
   $('endN').classList.add('hidden'); $('endS').classList.add('hidden');
+  const ac = $('armChoice'); if (ac) { ac.classList.add('hidden'); ac.innerHTML = ''; }
 }
 function showSideButtons() {
   hideSideButtons();
   if (!pendingSide) return;
+  // La Longana: botones grandes con el nombre del dueño del brazo,
+  // pa' tocar con el dedo sin adivinar qué cabeza es cuál.
+  if (pendingSide.choices && pendingSide.choices.length) {
+    const ac = $('armChoice'); if (!ac) return;
+    ac.innerHTML = '';
+    pendingSide.choices.forEach((ch) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'armChoiceBtn';
+      b.textContent = ch.label;
+      b.onclick = () => playSelected(ch.end);
+      ac.appendChild(b);
+    });
+    ac.classList.remove('hidden');
+    return;
+  }
   const map = { L: 'endL', W: 'endL', R: 'endR', E: 'endR', N: 'endN', S: 'endS' };
   pendingSide.ends.forEach((e) => { const el = $(map[e]); if (el) el.classList.remove('hidden'); });
 }
@@ -3860,6 +4062,31 @@ function onTileClick(id, t) {
   if (!mine || m.turn !== mine.seat || state.phase !== 'playing') return;
   selectedTile = id;
   renderHand();
+  if (state.settings.mode === 'longana') {
+    const board = m.longana && m.longana.board;
+    if (!board) { playSelected('C'); return; }
+    const fits = [];
+    for (const arm of board.arms) {
+      if (arm.owner !== mine.seat && !arm.abierto) continue;
+      for (const head of longanaHeads(board, arm)) {
+        if (t[0] === head || t[1] === head) {
+          const outer = t[0] === head ? t[1] : t[0];
+          fits.push({
+            end: 'A' + arm.owner + ':' + head,
+            label: (arm.owner === mine.seat ? '⬇ Tu brazo' : '🔓 Brazo de ' + seatName(arm.owner)) + ' · sale el ' + outer,
+          });
+        }
+      }
+    }
+    if (fits.length === 1) playSelected(fits[0].end);
+    else if (fits.length > 1) {
+      pendingSide = { tileId: id, ends: fits.map((f) => f.end), choices: fits };
+      playArrastrar();
+      showSideButtons();
+      $('turnInfo').textContent = 'Esa ficha casa en varios brazos: elige en cuál va.';
+    } else { $('turnInfo').textContent = 'Esa ficha no casa en tu brazo ni en un brazo abierto. Piensa… o pasa si no tienes.'; playArrastrar(); selectedTile = null; pendingSide = null; renderHand(); }
+    return;
+  }
   if (state.settings.mode === 'quincena') {
     const board = m.quincena && m.quincena.board;
     if (!board) { playSelected('E'); return; }

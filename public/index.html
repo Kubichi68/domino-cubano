@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-27-27">
+<link rel="stylesheet" href="style.css?v=2026-12-28-31">
 </head>
 <body>
 <header>
@@ -31,6 +31,9 @@
       <button type="button" class="tapeteBtn premium" data-tapete="la-habana" aria-pressed="false">🔒 La Habana · 150 P</button>
       <button type="button" class="tapeteBtn premium" data-tapete="leyenda" aria-pressed="false">🔒 Leyenda del Dominó · 200 P</button>
       <button type="button" class="tapeteBtn premium" data-tapete="rincon-cubano" aria-pressed="false">🔒 Rincón Cubano · 250 P</button>
+      <button type="button" class="tapeteBtn premium" data-tapete="verde-capitolio" aria-pressed="false">🔒 Verde Capitolio · 300 P</button>
+      <button type="button" class="tapeteBtn premium" data-tapete="bandera-azul" aria-pressed="false">🔒 Bandera Azul · 350 P</button>
+      <button type="button" class="tapeteBtn premium" data-tapete="atardecer-morro" aria-pressed="false">🔒 Atardecer del Morro · 400 P</button>
     </div>
     <span id="tapeteAviso" class="tapeteAviso hidden"></span>
     <button type="button" id="pullaChip" class="pullaChip hidden" title="Tu Pulla: calendario, tienda y tabla de la casa"><img src="assets/pulla.png" alt="Pulla" width="26" height="26"> <span id="pullaBalance">0</span><span id="pullaDot" class="pullaDot hidden" title="Tienes pullas por reclamar">●</span></button>
@@ -167,6 +170,7 @@
         <option value="solo">Sólo pa' sólo</option>
         <option value="tasajo">Carga Tasajo</option>
         <option value="quincena">La Quincena</option>
+        <option value="longana">La Longana</option>
       </select>
     </label>
     <label class="selBox selTantos">Tantos
@@ -218,6 +222,7 @@
     <div id="salidaGrid" class="hidden"></div>
     <span id="edicionTesterSello" class="edicionTesterSello hidden">⭐ Edición Tester</span>
     <div id="chain"></div>
+    <div id="armChoice" class="hidden" aria-live="polite"></div>
     <div id="passSign" class="hidden" aria-live="polite"></div>
     <button id="endR" class="endBtn hidden">aquí ▶</button>
   </div>
@@ -336,8 +341,8 @@
     <div class="pullaHead">
       <img class="pullaCoinBig" src="assets/pulla.png" alt="Moneda Pulla de Dominó Cubano" width="74" height="74">
       <div>
-        <h3>🛒 Tienda</h3>
-        <p class="pullaSaldoLine">Tu saldo: <b id="tiendaSaldo">0</b> P</p>
+        <h3>🛒 Tienda Dominó Cubano</h3>
+        <p class="pullaSaldoLine">Monedas Pullas: <b id="tiendaSaldo">0</b> P</p>
         <p class="hint tiendaHint">La Pulla es la moneda de la casa: no vale dinero, se gana jugando y entrando cada día.</p>
       </div>
       <button id="tiendaClose" type="button" class="pullaCloseBtn">Cerrar</button>
@@ -386,6 +391,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-27-27"></script>
+<script src="client.js?v=2026-12-28-31"></script>
 </body>
 </html>
