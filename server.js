@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-28-35';
+const BUILD = '2026-12-28-36';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -5909,7 +5909,15 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'invitePartner', 'partnerReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'invitePartner', 'partnerReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) {
+      // Si el socket guardado ya murió, este es la reconexión buena:
+      // se adopta y el mensaje manda (antes se tragaba en silencio y
+      // «Rellenar con máquinas» marcado no llegaba nunca, Renier
+      // 2026-12-28). Si el otro sigue vivo, manda el más nuevo y
+      // este socket viejo sigue sin mandar, como hasta ahora.
+      if (me.ws.readyState !== 1) { me.ws = ws; me.connected = true; }
+      else return;
+    }
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
