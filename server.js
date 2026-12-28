@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-27-27';
+const BUILD = '2026-12-28-31';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -509,7 +509,7 @@ function broadcastPresence(force) {
   const connected = connectedSnapshot();
   const challenges = openChallengesSnapshot();
   const signature = JSON.stringify([
-    connected.map((x) => [x.id, x.name, x.status, x.busy, esSocioFundador(x.name)]),
+    connected.map((x) => {const ow=x.pid?wallets.get(x.pid):null;return [x.id,x.name,x.status,x.busy,esSocioFundador(x.name),ow?cosmeticoEquipado(ow,'insignia'):null,ow?cosmeticoEquipado(ow,'placa'):null];}),
     challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
   ]);
   if (!force && signature === lastPresenceSignature) return;
@@ -525,7 +525,7 @@ function broadcastPresence(force) {
         return {
           id: x.id, name: x.name, status: x.status, busy: !!x.busy,
           // Insignia Socio Fundador en conectados de la sala general.
-          socioFundador: esSocioFundador(x.name),
+          socioFundador: esSocioFundador(x.name), badge: otherWallet?cosmeticoEquipado(otherWallet,'insignia'):null, plate: otherWallet?cosmeticoEquipado(otherWallet,'placa'):null,
           me: x.key === entry.key,
           canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
           // Amistades: solo el id público opaco y mi estado con esa
@@ -666,6 +666,9 @@ const TAPETES_PREMIUM = [
   { id: 'la-habana', name: 'La Habana', price: 150, desc: 'Almendrón rojo, Capitolio y palmeras.' },
   { id: 'leyenda', name: 'Leyenda del Dominó', price: 200, desc: 'Elegante, negro y dorado con laurel.' },
   { id: 'rincon-cubano', name: 'Rincón Cubano', price: 250, desc: 'Palmeras, guitarra, sombrero y bandera.' },
+  { id: 'verde-capitolio', name: 'Verde Capitolio', price: 300, desc: 'Tapete verde, palmeras y el Capitolio.' },
+  { id: 'bandera-azul', name: 'Bandera Azul', price: 350, desc: 'Azul bandera con estrella y franjas.' },
+  { id: 'atardecer-morro', name: 'Atardecer del Morro', price: 400, desc: 'Atardecer, palmera y el Morro.' },
 ];
 function tapetesOwned(w) {
   if (!w) return [];
@@ -705,6 +708,32 @@ function marcosOwned(w) {
   w.framesOwned = [...new Set(w.framesOwned.filter((id) => valid.has(id)))];
   return w.framesOwned;
 }
+// Tienda por secciones (Renier, 2026-12-27, propuesta en capturas,
+// «Ok»): cosméticos por Pullas, sin ventajas pa' ganar. Fichas
+// especiales solo en tu mano (la cadena no cambia, pa' que se lea
+// igual), insignias y placas en las salas. Fundador gratis.
+const FICHAS_ESPECIALES=[
+ {id:'madera',name:'Fichas de madera',price:150,desc:'Madera cálida con puntitos oscuros, como las de la casa.'},
+ {id:'negra-dorada',name:'Fichas negras y doradas',price:300,desc:'Negro elegante con puntitos dorados.'},
+ {id:'marmol',name:'Fichas de mármol',price:400,desc:'Mármol nacarado con laurel, como tu gorda.'},
+ {id:'cristal',name:'Fichas de cristal',price:500,desc:'Cristal azulado y brillante, diseño exclusivo.'},
+];
+const INSIGNIAS_JUGADOR=[
+ {id:'veterano',name:'Insignia Veterano',price:100,icon:'🎖️',desc:'Jugador veterano de la casa.'},
+ {id:'maestro',name:'Insignia Maestro del Dominó',price:200,icon:'♟️',desc:'Maestro del dominó, con respeto.'},
+ {id:'campeon',name:'Insignia Campeón',price:300,icon:'🏆',desc:'Campeón de la mesa.'},
+ {id:'leyenda',name:'Insignia Leyenda',price:400,icon:'👑',desc:'Leyenda viva del Dominó Cubano.'},
+];
+const PLACAS_NOMBRE=[
+ {id:'neon',name:'Placa Neón',price:100,desc:'Tu nombre en neón azul en las salas.'},
+ {id:'dorada',name:'Placa Dorada',price:200,desc:'Tu nombre en oro con corona.'},
+ {id:'bandera',name:'Placa Bandera Cubana',price:250,desc:'Tu nombre con los colores de Cuba.'},
+ {id:'fuego',name:'Placa Fuego',price:300,desc:'Tu nombre encendido en las salas.'},
+];
+const COSMETICOS={ficha:{catalog:FICHAS_ESPECIALES,ownedField:'tilesOwned',selField:'tileStyle'},insignia:{catalog:INSIGNIAS_JUGADOR,ownedField:'badgesOwned',selField:'badge'},placa:{catalog:PLACAS_NOMBRE,ownedField:'platesOwned',selField:'plate'}};
+function cosmeticosOwned(w,kind){if(!w)return[];const c=COSMETICOS[kind];if(!Array.isArray(w[c.ownedField]))w[c.ownedField]=[];const valid=new Set(c.catalog.map(x=>x.id));w[c.ownedField]=[...new Set(w[c.ownedField].filter(id=>valid.has(id)))];return w[c.ownedField];}
+function cosmeticosEfectivos(w,kind){return esFundador(w)?COSMETICOS[kind].catalog.map(x=>x.id):cosmeticosOwned(w,kind).slice();}
+function cosmeticoEquipado(w,kind){if(!w)return null;const id=w[COSMETICOS[kind].selField];return cosmeticosEfectivos(w,kind).includes(id)?id:null;}
 // Pack Fundador (sorpresa pa' Renier, 2026-12-27: «¿Y no hay una
 // rebaja pa mí Bro» / «Sorprendeme»): su jugador «Máster», en sala
 // general «Mrkubichi» y su nombre unificado «Master K» («las
@@ -733,17 +762,17 @@ function marcoEquipado(w) {
 // Socios Fundadores (Renier, 2026-12-27: «A mis tester, los puedo
 // incluir como socios», «Gracias a ellos estamos en prueba», «De
 // momento arranca con estos»: Samil, Mirna, Faty, Bea; después
-// añadió «otro nombre : canaro», «otro : Ranger25» y «otro tester: Alfredo») . LISTA ÚNICA fácil de ampliar: añadir un
+// añadió «otro nombre : canaro», «otro : Ranger25», «otro tester: Alfredo»
+// y «Nuevo nombre tester: Julio» el 2026-12-28) . LISTA ÚNICA fácil de ampliar: añadir un
 // nombre aquí (con sus variantes) y ya es socio en insignia,
 // regalo y aviso. Insignia «⭐ Socio Fundador» solo en la sala de
 // espera y en conectados de la sala general (como la foto, nunca
 // en la mesa ni en el ranking). Regalo UNA sola vez por cartera:
 // 500 Pullas y UN tapete premium A ELEGIR por el socio (Renier,
-// 2026-12-27: «Que ellos elijan el tapete que deseen») entre los 4
-// de la tienda (Cuba Tropical 100, La Habana 150, Leyenda del
-// Dominó 200, Rincón Cubano 250), desbloqueado pa' siempre. La
+// 2026-12-27: «Que ellos elijan el tapete que deseen») entre los 7
+// de la tienda (100 a 400 P en la misma escala), desbloqueado pa' siempre. La
 // elección se valida en el servidor: solo cartera con regalo de
-// socio, solo ids de esos 4 y una sola vez (elegido=true ya no se
+// socio, solo ids de esos 7 y una sola vez (elegido=true ya no se
 // puede reelegir). Quien ya tenía el Cuba Tropical del BUILD -19
 // sin marca de elección (tapete provisional, elegido sin marcar)
 // puede cambiarlo UNA vez: al elegir otro, ese queda de regalo y
@@ -762,6 +791,7 @@ const SOCIOS_FUNDADORES = [
   { nombre: 'Canaro', variantes: ['canaro'] },
   { nombre: 'Ranger25', variantes: ['ranger25', 'ranger 25'] },
   { nombre: 'Alfredo', variantes: ['alfredo'] },
+  { nombre: 'Julio', variantes: ['julio'] },
 ];
 const SOCIO_TAPETES_REGALO = TAPETES_PREMIUM.map((t) => t.id);
 // Tapete que el BUILD -19 entregaba sin elección: provisional
@@ -792,7 +822,7 @@ function sanitizeSocioGift(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const at = Number(raw.at);
   const elegidoAt = Number(raw.elegidoAt);
-  // Marca de elección: elegido=true con un id válido de los 4 (se
+  // Marca de elección: elegido=true con un id válido de los 7 (se
   // acepta también tapeteElegido como marca). Sin marca, solo el
   // Cuba Tropical del -19 vale como tapete provisional; cualquier
   // otro id sin elegir se descarta (todavía no hay regalo puesto).
@@ -818,7 +848,7 @@ function ensureSocio(w) {
 // Entrega el regalo si falta (sin duplicar las 500 Pullas: la
 // marca socioFundadorGift viaja en cartera, respaldo del aparato,
 // código de jugador y unificar cuentas). Las 500 van al entrar;
-// el tapete NO se pone hasta que el socio elige uno de los 4. Si
+// el tapete NO se pone hasta que el socio elige uno de los 7. Si
 // ya eligió (o trae el Cuba provisional del -19), ese tapete se
 // repone si se perdió en una copia vieja.
 function grantSocioGift(w, socio) {
@@ -844,7 +874,7 @@ function ensureSocioFundador(w) {
   return grantSocioGift(w, socio);
 }
 // Lo que ve el cliente de su regalo: tapete elegido (o provisional
-// del -19), si la elección sigue pendiente, las 4 opciones con su
+// del -19), si la elección sigue pendiente, las 7 opciones con su
 // precio y si el aviso de elección debe salir al entrar. El aviso
 // sale también a quien vio el del -19 pero aún no ha elegido; si
 // lo cierra sin elegir, no vuelve a salir y la elección queda en
@@ -876,7 +906,7 @@ function socioRegaloPayload(w) {
 }
 // Elegir el tapete de regalo, validado en el servidor: solo
 // cartera con regalo de socio (un no socio no tiene marca y se
-// rechaza), solo uno de los 4 ids premium y una sola vez. Con el
+// rechaza), solo uno de los 7 ids premium y una sola vez. Con el
 // Cuba provisional del -19, elegir otro lo retira de regalo salvo
 // compra aparte; elegir Cuba lo confirma.
 function elegirSocioTapete(player, tapeteId) {
@@ -892,7 +922,7 @@ function elegirSocioTapete(player, tapeteId) {
   }
   if (!tap) {
     sendPulla(player);
-    send(player, { type: 'chatNotice', text: '⭐ Elige uno de los 4 tapetes premium de regalo: Cuba Tropical, La Habana, Leyenda del Dominó o Rincón Cubano.' });
+    send(player, { type: 'chatNotice', text: '⭐ Elige uno de los 7 tapetes premium de regalo en la Tienda.' });
     return false;
   }
   if (gift.elegido) {
@@ -952,7 +982,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
+  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -1456,7 +1486,7 @@ function mergeSummary(w) {
     name: w.name, balance: w.balance || 0, lifetime: w.lifetime || 0,
     won: w.stats.won, lost: w.stats.lost, pollonas: w.stats.pollonas,
     friends: w.friends.length, requests: w.friendReqIn.length,
-    tapetes: tapetesOwned(w).length, phrases: frasesPremiumOwned(w).length, marcos: marcosOwned(w).length,
+    tapetes: tapetesOwned(w).length, phrases: frasesPremiumOwned(w).length, marcos: marcosOwned(w).length, cosmeticos: cosmeticosOwned(w,'ficha').length+cosmeticosOwned(w,'insignia').length+cosmeticosOwned(w,'placa').length,
     recent: ensureRecentResults(w).length,
   };
 }
@@ -1467,7 +1497,7 @@ function emptyMergedSource(source, target) {
   source.friends = []; source.friendReqIn = []; source.friendReqOut = [];
   source.blockedFriends = []; source.friendRemoved = []; source.friendReqRejected = [];
   source.owned = ['madera']; source.rack = 'madera';
-  source.phrasesOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null;
+  source.phrasesOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null; source.tilesOwned=[];source.tileStyle=null;source.badgesOwned=[];source.badge=null;source.platesOwned=[];source.plate=null;
   source.streak = 0; source.lastClaim = null;
   source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
   source.socioFundadorGift = null; source.socioAvisoVisto = true;
@@ -1544,6 +1574,7 @@ function mergeWallets(target, source, newName) {
   if (!gift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
   target.framesOwned = [...new Set([...marcosOwned(target), ...marcosOwned(source)])];
   if (!marcoEquipado(target) && marcoEquipado(source)) target.frame = source.frame;
+  for(const kind of Object.keys(COSMETICOS)){const c=COSMETICOS[kind];target[c.ownedField]=[...new Set([...cosmeticosOwned(target,kind),...cosmeticosOwned(source,kind)])];if(!cosmeticoEquipado(target,kind)&&cosmeticoEquipado(source,kind))target[c.selField]=source[c.selField];}
   if (!target.avatar && source.avatar) target.avatar = source.avatar;
   // Cara a cara por rival, sumando; nunca contra uno mismo.
   for (const [pid, row] of Object.entries(source.versus)) {
@@ -1639,6 +1670,7 @@ function adoptBackup(pid, name, backup) {
   for (const id of w.tapetesComprados) if (!w.tapetesOwned.includes(id)) w.tapetesOwned.push(id);
   w.framesOwned = Array.isArray(backup.framesOwned) ? backup.framesOwned.filter((id) => MARCOS_AVATAR.some((m) => m.id === id && !m.founderOnly)) : [];
   w.frame = MARCOS_AVATAR.some((m) => m.id === backup.frame) ? backup.frame : null;
+  for(const kind of Object.keys(COSMETICOS)){const c=COSMETICOS[kind];w[c.ownedField]=Array.isArray(backup[c.ownedField])?backup[c.ownedField].filter(id=>c.catalog.some(x=>x.id===id)):[];w[c.selField]=c.catalog.some(x=>x.id===backup[c.selField])?backup[c.selField]:null;}
   w.wins = num(backup.wins, 1000000);
   w.stats = sanitizeStats(backup.stats);
   w.versus = sanitizeVersus(backup.versus);
@@ -1809,11 +1841,11 @@ function pullaPayload(w) {
     socioRegalo: socioRegaloPayload(w),
     phrases: { premium: FRASES_PREMIUM, owned: frasesPremiumEfectivas(w) },
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
-    marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) },
+    marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) }, fichas:{catalog:FICHAS_ESPECIALES,owned:cosmeticosEfectivos(w,'ficha'),selected:cosmeticoEquipado(w,'ficha')}, insignias:{catalog:INSIGNIAS_JUGADOR,owned:cosmeticosEfectivos(w,'insignia'),selected:cosmeticoEquipado(w,'insignia')}, placas:{catalog:PLACAS_NOMBRE,owned:cosmeticosEfectivos(w,'placa'),selected:cosmeticoEquipado(w,'placa')},
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
     friends: friendsPayload(w),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto },
   };
 }
 function sendPulla(player) {
@@ -1908,6 +1940,8 @@ function selectMarco(player, marcoId) {
   w.frame = marcoId; w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
 }
+function buyCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];const item=c.catalog.find(x=>x.id===id);if(!item){sendPulla(player);return;}if(esFundador(w)){w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:'👑 Fundador · precio de socio: '+item.name+' ya es tuyo y te lo puse.'});return;}if(cosmeticosOwned(w,kind).includes(item.id)){w[c.selField]=item.id;saveWalletsSoon();sendPulla(player);return;}if(w.balance<item.price){send(player,{type:'chatNotice',text:'Te faltan pullas para '+item.name+': cuesta '+item.price+' y tienes '+w.balance+'.'});sendPulla(player);return;}w.balance-=item.price;w[c.ownedField].push(item.id);w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:'¡'+item.name+' tuyo! Ya luce en tu mesa.'});}
+function selectCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];if(!id||id==='ninguno'){w[c.selField]=null;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);return;}if(!cosmeticosEfectivos(w,kind).includes(id)){sendPulla(player);return;}w[c.selField]=id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);}
 function selectRack(player, rackId) {
   const w = walletOf(player);
   if (!w || !w.owned.includes(rackId)) { sendPulla(player); return; }
@@ -2052,7 +2086,7 @@ function recordMatchStats(room, marks) {
 // de extra. La victoria por abandono paga 15, sin extras.
 function awardMatchPullas(room, marks, forced) {
   const mode = room.settings.mode;
-  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
+  const sides = G.sidesOf(mode, (isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(mode));
   const winSeats = sides[marks.winnerSide] || [];
   let amount = 25; const extras = [];
   if (forced && forced.abandonSeat !== undefined) amount = 15;
@@ -2106,7 +2140,7 @@ function seatCountFor(mode) { return mode === '1v1' ? 2 : 4; }
 // 4 jugadores; por defecto 2, para jugar mano a mano sin que la mesa
 // salga «para 4» ni se rellene con máquinas salvo que él lo active.
 function seatCapacity(room) {
-  if (isQuincena(room)) return [2, 3, 4].includes(room.settings.players) ? room.settings.players : 2;
+  if (isQuincena(room) || room.settings.mode === 'longana') return [2, 3, 4].includes(room.settings.players) ? room.settings.players : 2;
   return seatCountFor(room.settings.mode);
 }
 // Carga Tasajo (modalidad de Renier, 2026-12-21): 2 a 4 jugadores sin
@@ -2125,6 +2159,100 @@ function isTasajo(room) { return room.settings.mode === 'tasajo'; }
 // libre (cualquier ficha buscando múltiplo de 5). Tranque: sale la
 // mano más bajita y no se anota nada por el tranque.
 function isQuincena(room) { return room.settings.mode === 'quincena'; }
+// La Longana (de longaniza, dictada por Renier el 2026-12-22; montada
+// el 2026-12-28 porque no estaba instalada): 2, 3 o 4 jugadores
+// individual, 10 fichas cada uno, el resto dormido sin robo. En el
+// centro va la ficha de salida y cada jugador es dueño del brazo de
+// la cruz que apunta a su lado. En tu turno juegas en tu propio brazo
+// o en el brazo de otro que haya pasado y siga abierto; si no llevas
+// te pasas sin robar (toc toc) y tu brazo queda abierto pa' que los
+// demás descarguen en él. El brazo abierto se cierra cuando su dueño
+// juega en él (si otro descarga, sigue abierto: decisión a veredicto
+// de Renier). Dobles atravesados sobre su brazo, sin ramas nuevas:
+// máximo un extremo por jugador. Fin de mano pegándose o tranque
+// (gana la mano más bajita); el ganador suma los tantos que les
+// quedaron a los demás. Partida a 100 tantos. Primera mano sale el
+// doble más alto al centro; en las siguientes sale el ganador de la
+// mano anterior (y en la revancha, el ganador del partido) con la
+// ficha que quiera al centro: si no es doble, los brazos arrancan
+// casando con cualquiera de sus dos números (decisión a veredicto).
+function isLongana(room) { return room.settings.mode === 'longana'; }
+function lDirsFor(n) { return n === 2 ? ['S', 'N'] : n === 3 ? ['S', 'E', 'N'] : ['S', 'E', 'N', 'W']; }
+function lCenterValues(board) { return board.center[0] === board.center[1] ? [board.center[0]] : board.center.slice(); }
+function lNewBoard(center, n, abandoned) {
+  const dirs = lDirsFor(n);
+  return {
+    center: center.slice(),
+    arms: Array.from({ length: n }, (_, owner) => ({
+      owner, dir: dirs[owner], open: null, tiles: [],
+      abierto: !!(abandoned && abandoned.includes(owner)),
+    })),
+  };
+}
+function lArmHeads(board, arm) { return arm.tiles.length ? [arm.open] : lCenterValues(board); }
+function lLegalMoves(hand, board, seat) {
+  const moves = [];
+  if (!board) { hand.forEach((t, idx) => moves.push({ idx, end: 'C', arm: null, head: null })); return moves; }
+  hand.forEach((t, idx) => {
+    for (const arm of board.arms) {
+      if (arm.owner !== seat && !arm.abierto) continue; // solo tu brazo o brazo abierto por pase
+      for (const head of lArmHeads(board, arm)) {
+        if (t[0] === head || t[1] === head) moves.push({ idx, end: 'A' + arm.owner + ':' + head, arm: arm.owner, head });
+      }
+    }
+  });
+  return moves;
+}
+function lApply(board, tile, end, seat) {
+  const mEnd = /^A(\d+):(\d+)$/.exec(String(end || ''));
+  if (!board || !mEnd) return null;
+  const arm = board.arms.find((a) => a.owner === Number(mEnd[1]));
+  const head = Number(mEnd[2]);
+  if (!arm || (arm.owner !== seat && !arm.abierto)) return null;
+  if (!lArmHeads(board, arm).includes(head)) return null;
+  if (tile[0] !== head && tile[1] !== head) return null;
+  const outer = tile[0] === head ? tile[1] : tile[0];
+  const placed = [head, outer];
+  arm.tiles.push({ tile: tile.slice(), placed, by: seat });
+  arm.open = outer;
+  if (arm.owner === seat) arm.abierto = false; // el dueño volvió: su brazo se cierra
+  return { board, placed, armDir: arm.dir, owner: arm.owner, head };
+}
+function lCloneBoard(board) {
+  if (!board) return null;
+  return { center: board.center.slice(), arms: board.arms.map((a) => ({ ...a, tiles: a.tiles.map((t) => ({ tile: t.tile.slice(), placed: t.placed.slice(), by: t.by })) })) };
+}
+function lBlocked(handsBySeat, board, active) {
+  if (!board) return false;
+  // Tranque de verdad: todos los brazos abiertos (ya nadie puede
+  // abrir nada nuevo pasando) y nadie lleva en ningún brazo. Si
+  // queda un brazo cerrado, su dueño aún puede pasarse y abrirlo,
+  // así que la mano sigue.
+  if (!board.arms.every((a) => a.abierto)) return false;
+  return active.every((seat) => lLegalMoves(handsBySeat[seat] || [], board, seat).length === 0);
+}
+function lBotChoose(room, seat) {
+  const m = room.match;
+  const hand = m.hands[seat];
+  let moves = lLegalMoves(hand, m.lBoard, seat);
+  if (m.forcedTile) moves = moves.filter((x) => G.tileId(hand[x.idx]) === m.forcedTile);
+  if (!moves.length) return null;
+  let best = null;
+  for (const mv of moves) {
+    const tile = hand[mv.idx];
+    let score = G.tileSum(tile) * 2 + Math.random() * 2;
+    if (hand.length === 1) score += 100; // pegarse manda
+    if (mv.arm === seat) score += 6; // jugar en tu brazo lo cierra
+    if (G.isDouble(tile)) score += 3;
+    if (m.lBoard) {
+      const outer = tile[0] === mv.head ? tile[1] : tile[0];
+      const rest = hand.filter((_, i) => i !== mv.idx);
+      if (rest.some((x) => x[0] === outer || x[1] === outer)) score += 4;
+    } else if (G.isDouble(tile)) score += 8; // salida al centro: mejor con doble
+    if (!best || score > best.score) best = { ...mv, score };
+  }
+  return best;
+}
 // Abandono en partida (Renier, 2026-12-24): en modos individuales el
 // que abandona queda fuera y los demás siguen; su asiento se recuerda
 // para saltarlo en turnos, conteos y victorias.
@@ -2170,6 +2298,7 @@ function activeHands(room) {
 function isBlockedActive(room) {
   const m = room.match;
   if (isQuincena(room)) return qBlocked(activeHands(room), m.qBoard);
+  if (isLongana(room)) return lBlocked(m.hands, m.lBoard, activeSeats(room));
   return G.isBlocked(activeHands(room), m.ends);
 }
 function qNewBoard(tile) {
@@ -2403,7 +2532,7 @@ function publicState(room, forPlayer) {
       frame: p.bot ? null : marcoEquipado(w),
       // Insignia Socio Fundador: solo en la sala de espera, como
       // la foto; en la mesa ni viaja.
-      socioFundador: room.phase === 'lobby' && !p.bot && esSocioFundador(p.name),
+      socioFundador: room.phase === 'lobby' && !p.bot && esSocioFundador(p.name), badge: p.bot?null:cosmeticoEquipado(w,'insignia'), plate: p.bot?null:cosmeticoEquipado(w,'placa'), tileStyle: p.bot?null:cosmeticoEquipado(w,'ficha'),
     };
   });
   // Tapete premium del anfitrión visible para toda la sala
@@ -2571,6 +2700,11 @@ function publicState(room, forPlayer) {
         stealVictim: room.phase === 'playing' && !m.sleeping.length && !tasajoCanPlay(room, m.turn) ? tasajoStealVictim(room, m.turn) : null,
         canDraw: room.phase === 'playing' && m.sleeping.length > 0 && !tasajoCanPlay(room, m.turn),
       } : null,
+      longana: isLongana(room) ? {
+        board: m.lBoard || null,
+        boneyard: m.sleeping ? m.sleeping.length : 0,
+        names: m.seatNames || [],
+      } : null,
       quincena: isQuincena(room) ? {
         board: m.qBoard || null,
         sum: m.qSum || 0,
@@ -2590,7 +2724,7 @@ function pushState(room) { room.lastActivity = Date.now(); for (const p of room.
 
 function sideScores(room) {
   const m = room.match; if (!m) return {};
-  const sides = G.sidesOf(room.settings.mode, (isTasajo(room) || isQuincena(room)) ? matchCount(room) : seatCountFor(room.settings.mode));
+  const sides = G.sidesOf(room.settings.mode, (isTasajo(room) || isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(room.settings.mode));
   const out = {};
   for (const [sd, seats] of Object.entries(sides)) out[sd] = seats.reduce((s, seat) => s + (m.scores[seat] || 0), 0);
   return out;
@@ -2609,19 +2743,19 @@ function startMatch(room) {
   const fill = room.settings.fillBots && !room.settings.sinMaquinas;
   if (fill) addBots(room);
   let n = seatCapacity(room);
-  if (isTasajo(room) || isQuincena(room)) {
+  if (isTasajo(room) || isQuincena(room) || isLongana(room)) {
     // Carga Tasajo: no hay que completar la mesa; con 2 ya se juega.
-    // La Quincena: arranca con el número elegido por el anfitrión
-    // (2, 3 o 4); las máquinas solo rellenan hasta ese número si él
-    // activó rellenar, nunca hasta 4 por defecto.
+    // La Quincena y La Longana: arrancan con el número elegido por
+    // el anfitrión (2, 3 o 4); las máquinas solo rellenan hasta ese
+    // número si él activó rellenar, nunca hasta 4 por defecto.
     const seated = seatedPlayers(room);
-    const need = isQuincena(room) ? n : 2;
+    const need = (isQuincena(room) || isLongana(room)) ? n : 2;
     if (seated.length < need) return { waiting: true, missing: need - seated.length };
-    if (isQuincena(room)) {
+    if (isQuincena(room) || isLongana(room)) {
       seated.slice(0, need).forEach((p, i) => { p.seat = i; });
       for (const p of seated.slice(need)) p.seat = null;
     } else seated.forEach((p, i) => { p.seat = i; });
-    n = isQuincena(room) ? need : seated.length;
+    n = (isQuincena(room) || isLongana(room)) ? need : seated.length;
   } else if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
   // Nadie arrastra la libertad de la partida anterior: al empezar,
   // todos los sentados vuelven a estar dentro del juego.
@@ -2631,7 +2765,7 @@ function startMatch(room) {
     seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
     winsCounted: [], celebrated: [],
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
-    qBoard: null, qSum: 0, qLast: null, qHandScores: Array(n).fill(0), qReachedSeat: null,
+    qBoard: null, qSum: 0, qLast: null, qHandScores: Array(n).fill(0), qReachedSeat: null, lBoard: null,
     hands: [], sleeping: [], chain: [], ends: null, turn: 0, leader: 0,
     lastEvent: null, saleTu: null, swapOffer: [], result: null, forcedTile: null,
     lastPlayInfo: null, timer: null, timerEnds: null, botTimer: null, saleTimer: null,
@@ -2763,7 +2897,7 @@ function startPicking(room, leaderSeat) {
   m.hands = Array.from({ length: n }, () => []);
   m.sleeping = [];
   m.chain = []; m.ends = null; m.handNumber++;
-  m.qBoard = null; m.qSum = 0; m.qLast = null; m.qHandScores = Array(n).fill(0);
+  m.qBoard = null; m.qSum = 0; m.qLast = null; m.qHandScores = Array(n).fill(0); m.lBoard = null;
   m.pendingLeader = leaderSeat;
   m.swapOffer = []; m.forcedTile = null; m.saleTu = null;
   m.passingSeat = null; m.handPasses = 0;
@@ -2864,7 +2998,7 @@ function resolveAbandon(room, seat) {
   // pierde el bando del que abandonó; en 1 contra 1, el rival; en
   // Sólo pa' sólo, el sentado con más tantos.
   const mode = room.settings.mode;
-  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
+  const sides = G.sidesOf(mode, (isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(mode));
   const abandonSide = String(G.sideOf(seat, mode));
   const scores = sideScores(room);
   const candidates = Object.keys(sides).filter((sd) => sd !== abandonSide);
@@ -2975,8 +3109,14 @@ function voluntaryAbandon(room, seat, reason) {
     return endMatch(room, { winnerSide, abandonSeat: seat, voluntary: true, reason: reason || 'abandono' });
   }
   if (isTasajo(room)) return tasajoAbandon(room, seat, reason);
-  // Individual (Sólo pa' sólo / La Quincena): queda fuera y los demás
-  // siguen; si solo queda uno activo, ese gana.
+  // La Longana: el brazo del que abandona queda abierto pa' los
+  // demás, y si aún no salió el centro, la salida forzada se suelta.
+  if (isLongana(room)) {
+    if (m.lBoard) { const arm = m.lBoard.arms.find((a) => a.owner === seat); if (arm) arm.abierto = true; }
+    else if (m.leader === seat) m.forcedTile = null;
+  }
+  // Individual (Sólo pa' sólo / La Quincena / La Longana): queda
+  // fuera y los demás siguen; si solo queda uno activo, ese gana.
   const active = activeSeats(room);
   if (active.length <= 1) {
     return endMatch(room, { winnerSide: String(active[0]), abandonSeat: seat, voluntary: true, reason: reason || 'abandono' });
@@ -3194,7 +3334,38 @@ function finishPicking(room) {
     const p = playerAtSeat(room, s);
     if (p && p.bot) doSwap(room, s);
   }
-  if (isQuincena(room)) {
+  if (isLongana(room)) {
+    if (m.handNumber === 1 && m.rematchLeader !== null && m.rematchLeader !== undefined && !isAbandonedSeat(room, m.rematchLeader)) {
+      // Revancha: sale el ganador del partido anterior al centro con
+      // la ficha que quiera, como en el resto de su mesa.
+      m.leader = m.rematchLeader; m.forcedTile = null;
+      m.lastEvent = { type: 'rematchLead', seat: m.rematchLeader, longana: true };
+    } else if (m.handNumber === 1) {
+      // Primera mano: sale el doble más alto y va al centro de la
+      // cruz. Sin ningún doble en mesa (todo en las dormidas), sale
+      // la ficha más alta al centro (a veredicto de Renier).
+      let best = null;
+      m.hands.forEach((h, seat) => { if (isAbandonedSeat(room, seat)) return; h.forEach((t) => {
+        if (G.isDouble(t) && (!best || t[0] > best.tile[0])) best = { seat, tile: t };
+      }); });
+      if (best) {
+        m.leader = best.seat; m.forcedTile = G.tileId(best.tile);
+        m.lastEvent = { type: 'longanaCantado', seat: best.seat, tile: best.tile, doble: best.tile[0] };
+      } else {
+        const lead = G.firstLeader(m.hands.map((h, s2) => (isAbandonedSeat(room, s2) ? [] : h)));
+        m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile);
+        m.lastEvent = { type: 'longanaSinDoble', seat: lead.seat, tile: lead.tile };
+      }
+    } else {
+      // Siguientes manos: sale el ganador de la mano anterior al
+      // centro con la ficha que quiera (decisión a veredicto; en
+      // empate de tranque repite quien salió, como la data doble).
+      m.leader = (m.pendingLeader === null || m.pendingLeader === undefined || isAbandonedSeat(room, m.pendingLeader))
+        ? nextTurnSeat(room, m.pendingLeader || 0) : m.pendingLeader;
+      m.forcedTile = null;
+      m.lastEvent = { type: 'newHand', seat: m.leader, handNumber: m.handNumber, longana: true };
+    }
+  } else if (isQuincena(room)) {
     if (m.handNumber === 1) {
       // Primera data: se canta doble nueve, doble ocho… hasta que
       // alguien tenga el doble cantado; ese sale con ese doble por
@@ -3255,7 +3426,7 @@ function maybeAnnouncePollo(room) {
   const m = room.match;
   if (!m || isTasajo(room) || isQuincena(room)) return false;
   const ss = sideScores(room);
-  const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+  const sides = G.sidesOf(room.settings.mode, isLongana(room) ? matchCount(room) : seatCountFor(room.settings.mode));
   const entries = Object.entries(ss);
   if (!entries.length) return false;
   const leaderScore = Math.max(...entries.map(([, v]) => v || 0));
@@ -3720,7 +3891,9 @@ function doSwap(room, seat) {
     m.leader = lead.seat; m.forcedTile = G.tileId(lead.tile); m.turn = lead.seat;
     m.lastEvent = isQuincena(room)
       ? { type: 'quincenaCantado', seat: lead.seat, tile: lead.tile, doble: lead.tile[0] }
-      : { type: 'firstLead', seat: lead.seat, tile: lead.tile };
+      : isLongana(room)
+        ? { type: 'longanaCantado', seat: lead.seat, tile: lead.tile, doble: lead.tile[0] }
+        : { type: 'firstLead', seat: lead.seat, tile: lead.tile };
   }
   return true;
 }
@@ -3729,7 +3902,7 @@ function doSwap(room, seat) {
 function playableMoves(room, seat) {
   const m = room.match;
   if (!m || !Array.isArray(m.hands[seat])) return [];
-  const moves = isQuincena(room) ? qLegalMoves(m.hands[seat], m.qBoard) : G.legalMoves(m.hands[seat], m.ends);
+  const moves = isQuincena(room) ? qLegalMoves(m.hands[seat], m.qBoard) : isLongana(room) ? lLegalMoves(m.hands[seat], m.lBoard, seat) : G.legalMoves(m.hands[seat], m.ends);
   return m.forcedTile ? moves.filter((x) => G.tileId(m.hands[seat][x.idx]) === m.forcedTile) : moves;
 }
 
@@ -3761,6 +3934,7 @@ function clearTransition(m) {
 function chooseAutoMove(room, seat) {
   const m = room.match;
   if (isQuincena(room)) return qBotChoose(room, seat);
+  if (isLongana(room)) return lBotChoose(room, seat);
   const moves = playableMoves(room, seat);
   if (!moves.length) return null;
   const hand = m.hands[seat];
@@ -3813,6 +3987,8 @@ function forceAdvancePass(room) {
   m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.enemyJoke = null; m.cagandoSeat = null;
   if (isQuincena(room)) {
     if (isBlockedActive(room)) return endHand(room, { quincenaTranque: true });
+  } else if (isLongana(room)) {
+    if (isBlockedActive(room)) return endHand(room, { longanaTranque: true });
   } else if (!isTasajo(room) && isBlockedActive(room)) return endHand(room, { blocked: true });
   m.turn = nextTurnSeat(room, seat);
   pushState(room);
@@ -4200,7 +4376,15 @@ function autoPass(room, seat) {
     m.cagandoCount = (m.cagandoCount || 0) + 1;
     m.cagandoSeat = m.leader;
   }
-  m.lastEvent = { type: 'pass', seat, auto: true, joke, passJokeLevel: m.passJokeLevel, passJokeSeq: m.passJokeCount, cagandoSeat: m.cagandoSeat, cagandoSeq: m.cagandoCount || 0 };
+  // La Longana: al pasarte, tu brazo queda abierto pa' que los
+  // demás descarguen en él hasta que tú juegues en él.
+  let brazoAbierto = null;
+  if (isLongana(room) && m.lBoard) {
+    const arm = m.lBoard.arms.find((a) => a.owner === seat);
+    if (arm && !arm.abierto) { arm.abierto = true; brazoAbierto = seat; }
+    else if (arm) brazoAbierto = seat;
+  }
+  m.lastEvent = { type: 'pass', seat, auto: true, joke, passJokeLevel: m.passJokeLevel, passJokeSeq: m.passJokeCount, cagandoSeat: m.cagandoSeat, cagandoSeq: m.cagandoCount || 0, brazoAbierto };
   broadcast(room, { type: 'sound', sound: 'toctoc' });
   pushState(room);
   m.passTimer = setTimeout(() => {
@@ -4208,6 +4392,8 @@ function autoPass(room, seat) {
     if (!rooms.has(room.code) || room.phase !== 'playing') return;
     if (isQuincena(room)) {
       if (isBlockedActive(room)) return endHand(room, { quincenaTranque: true });
+    } else if (isLongana(room)) {
+      if (isBlockedActive(room)) return endHand(room, { longanaTranque: true });
     } else if (isBlockedActive(room)) return endHand(room, { blocked: true });
     m.turn = nextTurnSeat(room, seat);
     pushState(room);
@@ -4527,7 +4713,7 @@ function playTile(room, seat, idx, end, auto = false) {
   const tile = hand[idx];
   if (!tile) return false;
   if (m.forcedTile && G.tileId(tile) !== m.forcedTile) return false;
-  const movesBefore = isQuincena(room) ? qLegalMoves(hand, m.qBoard) : G.legalMoves(hand, m.ends);
+  const movesBefore = isQuincena(room) ? qLegalMoves(hand, m.qBoard) : isLongana(room) ? lLegalMoves(hand, m.lBoard, seat) : G.legalMoves(hand, m.ends);
   const openingPlay = !m.chain || m.chain.length === 0;
   if (m.lastPassAction) m.lastPassAction[seat] = false; // jugar corta su pase
   if (isQuincena(room)) {
@@ -4559,6 +4745,52 @@ function playTile(room, seat, idx, end, auto = false) {
     if (pegado) return endHand(room, { quincenaPegado: seat });
     maybeAnnounceUna(room, seat);
     if (blockedQ) return endHand(room, { quincenaTranque: true, tileSound: true });
+    m.turn = nextTurnSeat(room, seat);
+    pushState(room);
+    scheduleTurn(room);
+    return true;
+  }
+  if (isLongana(room)) {
+    if (!m.lBoard) {
+      // Salida al centro de la cruz: de ahí nace el brazo de cada
+      // jugador. Solo sale quien tiene el turno (doble más alto en
+      // la primera mano, ganador anterior en las siguientes).
+      hand.splice(idx, 1);
+      if (m.passStreak) m.passStreak[seat] = 0;
+      clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
+      m.lBoard = lNewBoard(tile, matchCount(room), abandonedSeats(room));
+      m.chain = [{ tile: tile.slice(), end: 'C', placed: tile.slice() }];
+      m.ends = lCenterValues(m.lBoard);
+      m.forcedTile = null; m.swapOffer = [];
+      triggerPlayJokes(room, seat, tile, { opening: true, end: 'C', movesBefore, newHead: tile[1], headAlreadyOnTable: false });
+      m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
+      m.lastEvent = { type: 'play', seat, tile, end: 'C', auto, longana: { centro: true } };
+      broadcast(room, { type: 'sound', sound: 'ficha' });
+      if (hand.length === 0) return endHand(room, { longanaPegado: seat });
+      m.turn = nextTurnSeat(room, seat);
+      pushState(room);
+      scheduleTurn(room);
+      return true;
+    }
+    const headsBefore = m.lBoard.arms.flatMap((a) => lArmHeads(m.lBoard, a));
+    const resL = lApply(m.lBoard, tile, end, seat);
+    if (!resL) return false;
+    hand.splice(idx, 1);
+    if (m.passStreak) m.passStreak[seat] = 0;
+    clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0;
+    const headsAfter = m.lBoard.arms.flatMap((a) => lArmHeads(m.lBoard, a));
+    triggerPlayJokes(room, seat, tile, { opening: false, end: resL.armDir, movesBefore, headNum: resL.head, endsAfter: headsAfter, newHead: resL.placed[1], headAlreadyOnTable: headsBefore.includes(resL.placed[1]) });
+    m.chain.push({ tile: tile.slice(), end: resL.armDir, placed: resL.placed, arm: resL.owner });
+    m.ends = headsAfter;
+    m.forcedTile = null; m.swapOffer = [];
+    m.lastPlayInfo = { seat, tile, movesBefore: movesBefore.length };
+    m.lastEvent = { type: 'play', seat, tile, end, auto, longana: { arm: resL.owner, dir: resL.armDir } };
+    const pegado = hand.length === 0;
+    const blockedL = !pegado && isBlockedActive(room);
+    broadcast(room, { type: 'sound', sound: blockedL ? 'fichaTranque' : 'ficha' });
+    if (pegado) return endHand(room, { longanaPegado: seat });
+    maybeAnnounceUna(room, seat);
+    if (blockedL) return endHand(room, { longanaTranque: true, tileSound: true });
     m.turn = nextTurnSeat(room, seat);
     pushState(room);
     scheduleTurn(room);
@@ -4689,6 +4921,85 @@ function endHand(room, outcome) {
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearPickTimers(m); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer); clearTimeout(m.drillTimer); clearTimeout(m.botaTimer); clearTimeout(m.numTimer); clearTimeout(m.numPhaseTimer); clearTimeout(m.mataTimer); clearTimeout(m.mataPhaseTimer); clearTimeout(m.pajaritoTimer); clearTimeout(m.pajaritoPhaseTimer); clearTimeout(m.polloTimer); clearTimeout(m.unaTimer); clearTimeout(m.unaPhaseTimer); clearTimeout(m.pegueTimer); clearTimeout(m.endJokeTimer); clearTimeout(m.startTimer); clearTimeout(m.startPhaseTimer); clearTimeout(m.pullaSieteTimer); clearTimeout(m.pullaSietePhaseTimer); clearIdle(room);
   m.passingSeat = null; m.jokeSeat = null; m.passJokeLevel = null; m.thinkJokeSeat = null; m.thinkLevel = null; m.thinkAskSeat = null; m.thinkAnswerSeat = null; m.thinkPhase = 0; m.drillSeat = null; m.drillLevel = null; m.botaSeat = null; m.numSeat = null; m.numForSeat = null; m.numLevel = null; m.numNumber = null; m.numPhase = 0; m.agachaoSeat = null; m.agachaoLevel = null; m.agachaoPhase = 0; m.doblaSeat = null; m.doblaForSeat = null; m.doblaLevel = null; m.doblaPhase = 0; m.casinoSeat = null; m.casinoPhase = 0; m.mataSeat = null; m.mataLevel = null; m.mataPhase = 0; m.pajaritoSeat = null; m.pajaritoLevel = null; m.pajaritoPhase = 0; m.polloSeats = []; m.polloLevel = null; m.polloPhase = 0; m.unaSeat = null; m.unaSpeaker = null; m.unaLevel = null; m.unaPhase = 0; m.pegueSeat = null; m.pegueLevel = null; m.peguePhase = 0; m.cagandoSeat = null; m.startJoke = null; m.pullaSieteSeat = null; m.pullaSietePhase = 0; m.endJoke = null; m.endJokeQueue = [];
   const mode = room.settings.mode;
+  if (isLongana(room)) {
+    // Fin de mano de La Longana: pegarse o tranque (gana la mano más
+    // bajita). El ganador suma los tantos que les quedaron a los
+    // demás activos (el abandonado ni gana ni paga). Empate a
+    // bajita: nadie suma y la siguiente mano cuenta doble, como la
+    // data empatada de su mesa (decisión a veredicto de Renier).
+    const pegadoSeat = outcome.longanaPegado !== undefined ? outcome.longanaPegado
+      : outcome.dominoSeat !== undefined ? outcome.dominoSeat : null;
+    const individual = m.hands.map(G.handPoints);
+    const act = activeSeats(room);
+    let winnerSeat = pegadoSeat;
+    if (winnerSeat === null) {
+      const min = Math.min(...act.map((s2) => individual[s2]));
+      const minSeats = act.filter((s2) => individual[s2] === min);
+      if (minSeats.length > 1) {
+        const wasDataDoble = m.dataDoble;
+        m.dataDoble = true;
+        m.handHistory.push({ hand: m.handNumber, winSide: null, points: 0, kind: 'tie', longana: true, dataDoble: wasDataDoble, passes: m.handPasses, running: sideScores(room), individual });
+        m.conclusionesCount = (m.conclusionesCount || 0) + 1;
+        const endJokes = [{ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS }];
+        queueEndJokes(room, endJokes);
+        m.lastEvent = { type: 'tie', longana: true, message: '¡Data empatada! La siguiente data cuenta doble.', endJokes, individual };
+        if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: 'tranque' });
+        room.phase = 'handEnd';
+        pushState(room);
+        scheduleTransition(room, fastMs(6000, 300), () => { if (rooms.has(room.code) && room.phase === 'handEnd') startPicking(room, m.leader); });
+        return true;
+      }
+      winnerSeat = minSeats[0];
+    }
+    const kind = pegadoSeat !== null ? 'longanaPegado' : 'longanaTranque';
+    const wasDataDoble = m.dataDoble;
+    m.dataDoble = false;
+    let points = 0;
+    act.forEach((s2) => { if (s2 !== winnerSeat) points += individual[s2]; });
+    if (wasDataDoble) points *= 2;
+    m.scores[winnerSeat] += points;
+    const loserSeats = act.filter((s2) => s2 !== winnerSeat);
+    const endJokes = [];
+    if (pegadoSeat === null) {
+      m.conclusionesCount = (m.conclusionesCount || 0) + 1;
+      endJokes.push({ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS });
+      m.bajitoCount = (m.bajitoCount || 0) + 1;
+      endJokes.push({ kind: 'bajito', seats: [winnerSeat], level: drawCierrePhraseIndex(), seq: m.bajitoCount, dur: END_SIGN_MS });
+    } else {
+      const con9 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 9 && t[1] === 9));
+      if (con9.length) {
+        m.queda9Count = (m.queda9Count || 0) + 1;
+        endJokes.push({ kind: 'queda9', seats: con9, level: drawPhrase('queda9', ['lechona', 'puerca']), seq: m.queda9Count, dur: END_SIGN_MS });
+      }
+      const con6 = loserSeats.filter((s2) => (m.hands[s2] || []).some((t) => t[0] === 6 && t[1] === 6));
+      if (con6.length) {
+        m.queda6Count = (m.queda6Count || 0) + 1;
+        endJokes.push({ kind: 'queda6', seats: con6, seq: m.queda6Count, dur: END_SIGN_MS });
+      }
+    }
+    queueEndJokes(room, endJokes);
+    m.mayoralCount = (m.mayoralCount || 0) + 1;
+    const mayoralLevel = drawPhrase('mayoral', ['mayoral', 'guaguero', 'brazo']);
+    m.handHistory.push({
+      hand: m.handNumber, winSide: winnerSeat, points, kind, longana: true,
+      tranque: pegadoSeat === null, dataDoble: wasDataDoble, winnerSeat,
+      passes: m.handPasses, running: sideScores(room), individual,
+    });
+    m.lastEvent = {
+      type: 'handEnd', kind, longana: true, winnerSeat, points, individual,
+      tranque: pegadoSeat === null, dataDoble: wasDataDoble, endJokes,
+      mayoralSeats: loserSeats, mayoralLevel, mayoralSeq: m.mayoralCount,
+      guardaSeats: loserSeats.filter((s2) => (m.hands[s2] || []).length >= 5),
+    };
+    if (pegadoSeat !== null) broadcast(room, { type: 'sound', sound: 'capicua' });
+    else if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: 'tranque' });
+    if (m.scores[winnerSeat] >= room.settings.target) return endMatch(room);
+    room.phase = 'handEnd';
+    pushState(room);
+    // Conteo con las fichas viradas y después sale el ganador.
+    scheduleTransition(room, fastMs(6000, 300), () => { if (rooms.has(room.code) && room.phase === 'handEnd') startPicking(room, winnerSeat); });
+    return true;
+  }
   if (isQuincena(room)) {
     // Fin de la data de La Quincena: los tantos ya se anotaron jugada
     // a jugada. Pegarse da la salida de la siguiente data; en el
@@ -4973,7 +5284,7 @@ function endMatch(room, forced) {
       ? String(m.qReachedSeat) : tied[0];
     marks = { winnerSide, sideScores: sideScoresQ, pollonaSides: [], zapatoSides: [], culillo: null, quincena: true };
   } else {
-    marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, seatCountFor(mode));
+    marks = G.matchMarks(m.scores, room.settings.target, m.handHistory, mode, isLongana(room) ? matchCount(room) : seatCountFor(mode));
   }
   if ((!forced || forced.winnerSide === undefined) && abandonedSeats(room).length && !isQuincena(room)) {
     // Fin natural tras un abandono individual: gana el activo con más
@@ -5040,10 +5351,10 @@ function endMatch(room, forced) {
   const lastHand = hist[hist.length - 1];
   room.prevWinnerSeat = isQuincena(room) ? Number(marks.winnerSide)
     : lastHand && lastHand.winnerSeat !== null && lastHand.winnerSeat !== undefined
-    ? lastHand.winnerSeat : G.sidesOf(mode, seatCountFor(mode))[marks.winnerSide][0];
+    ? lastHand.winnerSeat : G.sidesOf(mode, isLongana(room) ? matchCount(room) : seatCountFor(mode))[marks.winnerSide][0];
   room.phase = 'matchEnd';
   // Pollona cuenta como dos partidas ganadas.
-  const sides = G.sidesOf(mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode));
+  const sides = G.sidesOf(mode, (isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(mode));
   const winSeats = sides[marks.winnerSide];
   const gain = marks.pollonaSides.length ? 2 : 1;
   winSeats.forEach((seat) => {
@@ -5061,7 +5372,7 @@ function endMatch(room, forced) {
   // bota si es zapato, culillo si le remontaron). Nada de celebrar victoria
   // a quien perdió.
   for (const p of room.players.values()) {
-    const scr = G.endScreenFor(marks, mode, isQuincena(room) ? matchCount(room) : seatCountFor(mode), p.seat);
+    const scr = G.endScreenFor(marks, mode, (isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(mode), p.seat);
     send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks });
   }
   m.lastEvent = forced && forced.abandonSeat !== undefined
@@ -5152,7 +5463,7 @@ wss.on('connection', (ws) => {
       broadcastPresence(true);
       return;
     }
-    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'buyMarco', 'selectMarco', 'selectRack', 'pullaRefresh', 'socioElegirTapete'].includes(msg.type)) {
+    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'buyMarco', 'selectMarco', 'buyCosmetico', 'selectCosmetico', 'selectRack', 'pullaRefresh', 'socioElegirTapete'].includes(msg.type)) {
       // Tienda desde la sala general (Renier, 2026-12-27: «deberia
       // haber una pestaña tienda»): misma compra Pulla de siempre,
       // con la identidad de cartera, sin entrar en ninguna sala.
@@ -5166,6 +5477,8 @@ wss.on('connection', (ws) => {
       else if (msg.type === 'buyTapete') buyTapete(visita, String(msg.tapete || ''));
       else if (msg.type === 'buyMarco') buyMarco(visita, String(msg.marco || ''));
       else if (msg.type === 'selectMarco') selectMarco(visita, String(msg.marco || ''));
+      else if (msg.type === 'buyCosmetico') buyCosmetico(visita, String(msg.kind||''), String(msg.id||''));
+      else if (msg.type === 'selectCosmetico') selectCosmetico(visita, String(msg.kind||''), String(msg.id||''));
       else if (msg.type === 'selectRack') selectRack(visita, String(msg.rack || ''));
       else if (msg.type === 'socioElegirTapete') elegirSocioTapete(visita, String(msg.tapete || ''));
       else sendPulla(visita);
@@ -5335,9 +5648,10 @@ wss.on('connection', (ws) => {
     switch (msg.type) {
       case 'settings':
         if (!isHost || room.phase !== 'lobby') break;
-        room.settings.mode = ['parejas', '1v1', 'solo', 'tasajo', 'quincena'].includes(msg.mode) ? msg.mode : room.settings.mode;
-        if (room.settings.mode === 'quincena' || room.settings.mode === 'tasajo') room.settings.campeones = false;
+        room.settings.mode = ['parejas', '1v1', 'solo', 'tasajo', 'quincena', 'longana'].includes(msg.mode) ? msg.mode : room.settings.mode;
+        if (room.settings.mode === 'quincena' || room.settings.mode === 'tasajo' || room.settings.mode === 'longana') room.settings.campeones = false;
         room.settings.target = room.settings.campeones ? 100
+          : room.settings.mode === 'longana' ? 100
           : room.settings.mode === 'quincena' ? ([150, 200].includes(msg.target) ? msg.target : 150)
           : ([100, 150, 200].includes(msg.target) ? msg.target : room.settings.target);
         room.settings.pace = room.settings.mode === 'tasajo' ? 'expres' : room.settings.mode === 'quincena' ? 'minuto' : (msg.pace === 'expres' ? 'expres' : 'clasica');
@@ -5345,7 +5659,7 @@ wss.on('connection', (ws) => {
         room.settings.sinMaquinas = msg.sinMaquinas !== undefined ? !!msg.sinMaquinas : !msg.fillBots;
         room.settings.fillBots = !!msg.fillBots && !room.settings.sinMaquinas;
         if ([2, 3, 4].includes(Number(msg.players))) room.settings.players = Number(msg.players);
-        if (msg.campeones !== undefined && room.settings.mode !== 'quincena' && room.settings.mode !== 'tasajo') { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
+        if (msg.campeones !== undefined && room.settings.mode !== 'quincena' && room.settings.mode !== 'tasajo' && room.settings.mode !== 'longana') { room.settings.campeones = !!msg.campeones; if (room.settings.campeones) room.settings.target = 100; }
         if (msg.publicChallenge !== undefined) room.settings.publicChallenge = !!msg.publicChallenge;
         // Serie: solo el anfitrión, en la sala de espera, y solo en
         // modos de tantos sin Mesa de los Campeones; si no, libre.
@@ -5550,6 +5864,8 @@ wss.on('connection', (ws) => {
       case 'socioElegirTapete': elegirSocioTapete(me, String(msg.tapete || '')); pushState(room); break;
       case 'buyMarco': buyMarco(me, String(msg.marco || '')); pushState(room); break;
       case 'selectMarco': selectMarco(me, String(msg.marco || '')); pushState(room); break;
+      case 'buyCosmetico': buyCosmetico(me,String(msg.kind||''),String(msg.id||'')); pushState(room); break;
+      case 'selectCosmetico': selectCosmetico(me,String(msg.kind||''),String(msg.id||'')); pushState(room); break;
       case 'setTapete': {
         const tp = String(msg.tapete || '');
         me.tapete = tapetesEfectivos(walletOf(me)).includes(tp) ? tp : null;
@@ -5651,4 +5967,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
