@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-28-32';
+const BUILD = '2026-12-28-33';
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
@@ -435,12 +435,13 @@ function connectedSnapshot() {
         key,
         id: entry ? entry.id : (p.presenceId || (p.presenceId = 'u' + Math.random().toString(36).slice(2, 12))),
         name: p.name, pid: p.pid || (entry && entry.pid) || null,
-        status: ACTIVE_PHASES.includes(room.phase) ? 'partida' : 'sala',
+        status: p.watching && (p.seat === null || p.seat === undefined) ? 'mirando'
+          : ACTIVE_PHASES.includes(room.phase) ? 'partida' : 'sala',
         busy: busy.has(key), entry, player: p, room,
       });
     }
   }
-  const order = { libre: 0, sala: 1, partida: 2 };
+  const order = { libre: 0, sala: 1, mirando: 2, partida: 3 };
   return [...byKey.values()].sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
 }
 function openChallengesSnapshot() {
@@ -461,6 +462,46 @@ function openChallengesSnapshot() {
       pace: room.settings.pace, campeones: !!room.settings.campeones,
       players: room.settings.players, seated: seatedHumans.length,
       capacity, freeSeats, createdAt: room.createdAt,
+    });
+  }
+  return out.sort((a, b) => a.createdAt - b.createdAt);
+}
+// Espectadores (Renier, 2026-12-28: «Que uno pueda entrar a ver una
+// partida que se este jugando»): en la sala general se listan las
+// partidas en curso de las salas que nacieron como reto libre
+// público, con botón «👁️ Ver partida». Las salas por código siguen
+// privadas y no se listan: quien tenga el código ya podía entrar a
+// la grada como siempre. Solo viajan nombres, modalidad, marcador y
+// cuántos miran: nunca el código de la sala ni manos de nadie.
+const SPECTATOR_MAX = 30;
+function spectatorsOf(room) {
+  return [...room.players.values()].filter((p) => !p.bot && p.watching
+    && (p.seat === null || p.seat === undefined) && p.connected && p.ws && p.ws.readyState === 1);
+}
+function isMatchParticipant(room, p) {
+  if (!p || p.bot) return false;
+  if (p.seat !== null && p.seat !== undefined) return true;
+  if (p.freedSeat !== null && p.freedSeat !== undefined) return true;
+  const m = room && room.match;
+  return !!(m && Array.isArray(m.participants) && m.participants.some((x) => x && x.id === p.id));
+}
+function liveMatchesSnapshot() {
+  const out = [];
+  for (const room of rooms.values()) {
+    if (!room.settings.publicChallenge || !ACTIVE_PHASES.includes(room.phase)) continue;
+    const seated = seatedPlayers(room);
+    const seatedHumans = seated.filter((p) => !p.bot && p.connected && p.ws && p.ws.readyState === 1);
+    if (!seated.length || !seatedHumans.length) continue;
+    const host = room.players.get(room.hostId);
+    out.push({
+      id: room.publicId, creator: host && !host.bot ? host.name : seatedHumans[0].name,
+      mode: room.settings.mode,
+      target: room.settings.mode === 'tasajo' ? null : room.settings.target,
+      pace: room.settings.pace, campeones: !!room.settings.campeones,
+      phase: room.phase,
+      players: seated.map((p) => p.name),
+      spectators: spectatorsOf(room).length,
+      createdAt: room.createdAt,
     });
   }
   return out.sort((a, b) => a.createdAt - b.createdAt);
@@ -508,9 +549,11 @@ function broadcastPresence(force) {
   if (!recipients.length) return;
   const connected = connectedSnapshot();
   const challenges = openChallengesSnapshot();
+  const liveMatches = liveMatchesSnapshot();
   const signature = JSON.stringify([
     connected.map((x) => {const ow=x.pid?wallets.get(x.pid):null;return [x.id,x.name,x.status,x.busy,esSocioFundador(x.name),ow?cosmeticoEquipado(ow,'insignia'):null,ow?cosmeticoEquipado(ow,'placa'):null];}),
     challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
+    liveMatches.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.phase, x.players, x.spectators]),
   ]);
   if (!force && signature === lastPresenceSignature) return;
   lastPresenceSignature = signature;
@@ -535,6 +578,7 @@ function broadcastPresence(force) {
         };
       }),
       challenges,
+      liveMatches,
       friends: myWallet ? friendsPayload(myWallet, connected) : { list: [], requests: [], sent: [], blocked: [] },
     });
   }
@@ -1438,7 +1482,7 @@ function friendsPayload(w, connected) {
   }
   const mine = byPid.get(w.pid) || null;
   const iAmFree = !!(mine && mine.status === 'libre');
-  const order = { libre: 0, sala: 1, partida: 2, desconectado: 3 };
+  const order = { libre: 0, sala: 1, mirando: 2, partida: 3, desconectado: 4 };
   const list = w.friends.map((f) => {
     const x = (f.pid && byPid.get(f.pid)) || (f.id && byPublicId.get(f.id)) || null;
     const otherWallet = (f.pid && wallets.get(f.pid)) || walletByPublicId(f.id);
@@ -2712,6 +2756,9 @@ function publicState(room, forPlayer) {
   const state = {
     type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null, hostTapete,
     players, wins: room.wins, serie: serieInfo(room), you: forPlayer ? forPlayer.id : null,
+    // Aviso discreto en la mesa: quién está mirando (solo nombre).
+    spectators: spectatorsOf(room).map((p) => ({ id: p.id, name: p.name })),
+    youWatching: !!(forPlayer && forPlayer.watching && (forPlayer.seat === null || forPlayer.seat === undefined)),
   };
   if (m) {
     // Pase privado y pensar para los demás (Renier, 2026-12-25): la
@@ -2739,6 +2786,10 @@ function publicState(room, forPlayer) {
     const doblaPrivate = mySeat !== null && m.doblaSeat !== null && m.doblaSeat !== undefined
       && m.doblaForSeat !== null && m.doblaForSeat !== undefined && mySeat === m.doblaForSeat;
     let lastEvent = m.lastEvent;
+    if (lastEvent && lastEvent.marks && !isMatchParticipant(room, forPlayer)) {
+      const { replay, ...marksSinReplay } = lastEvent.marks;
+      lastEvent = { ...lastEvent, marks: marksSinReplay };
+    }
     if (!passPrivate && lastEvent && lastEvent.type === 'pass') {
       lastEvent = { ...lastEvent, joke: false, passJokeLevel: null };
     }
@@ -2748,7 +2799,11 @@ function publicState(room, forPlayer) {
       handNumber: m.handNumber, dataDoble: m.dataDoble, matchSeq: room.matchSeq || 1,
       lastEvent, handHistory: m.handHistory,
       saleTu: m.saleTu, swapOffer: m.swapOffer, timerEnds: m.timerEnds || null,
-      result: m.result || null, forcedTile: m.forcedTile || null,
+      // El espectador ve cadena, dorsos y marcador, nunca manos
+      // ajenas: ni la grabación del reproductor (trae las manos de
+      // todos) ni las fichas viradas del conteo le viajan.
+      result: m.result ? (isMatchParticipant(room, forPlayer) ? m.result : (({ replay, ...rest }) => rest)(m.result)) : null,
+      forcedTile: m.forcedTile || null,
       passingSeat: m.passingSeat !== undefined ? m.passingSeat : null,
       jokeSeat: passPrivate && m.jokeSeat !== undefined ? m.jokeSeat : null,
       passJokeLevel: passPrivate && m.passJokeLevel !== undefined ? m.passJokeLevel : null,
@@ -2858,7 +2913,7 @@ function publicState(room, forPlayer) {
           pickedSeats: Object.keys(m.salida.picks).map(Number),
           boneyardCount: m.sleeping.length,
           yourPick: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined && m.salida.picks[forPlayer.seat] !== undefined ? m.salida.picks[forPlayer.seat] : null,
-          draws: m.salida.draws || null,
+          draws: isMatchParticipant(room, forPlayer) ? (m.salida.draws || null) : null,
           winner: m.salida.winner !== undefined ? m.salida.winner : null,
           endsAt: m.salida.endsAt || null,
         } : null,
@@ -2880,7 +2935,7 @@ function publicState(room, forPlayer) {
       } : null,
       reaccionesMesa: reaccionesMesa(room, mySeat),
       yourHand: forPlayer && forPlayer.seat !== null && forPlayer.seat !== undefined ? (m.hands[forPlayer.seat] || null) : null,
-      revealedHands: room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida' ? m.hands : null,
+      revealedHands: isMatchParticipant(room, forPlayer) && (room.phase === 'handEnd' || room.phase === 'saleTu' || room.phase === 'matchEnd' || room.phase === 'salida') ? m.hands : null,
     };
   }
   return state;
@@ -2924,7 +2979,7 @@ function startMatch(room) {
   } else if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
   // Nadie arrastra la libertad de la partida anterior: al empezar,
   // todos los sentados vuelven a estar dentro del juego.
-  for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; }
+  for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; if (p.seat !== null && p.seat !== undefined) p.watching = false; }
   room.match = {
     n, exited: [], salida: null,
     seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
@@ -3979,7 +4034,7 @@ function endTasajo(room, loserSeat) {
     const isLoser = seat !== null && (seat === loserSeat || isAbandonedSeat(room, seat));
     const youWon = seat !== null ? (place >= 0 && !isLoser) : null;
     const kind = isLoser ? 'tasajoLose' : place >= 0 ? tasajoKindForPlace(place) : 'fin';
-    send(p, { type: 'celebrate', kind, youWon, marks: m.result });
+    send(p, { type: 'celebrate', kind, youWon, marks: isMatchParticipant(room, p) ? m.result : (({ replay, ...rest }) => rest)(m.result) });
   }
   m.lastEvent = { type: 'matchEnd', tasajo: true, loserSeat, placements };
   pushState(room);
@@ -5570,7 +5625,7 @@ function endMatch(room, forced) {
   // a quien perdió.
   for (const p of room.players.values()) {
     const scr = G.endScreenFor(marks, mode, (isQuincena(room) || isLongana(room)) ? matchCount(room) : seatCountFor(mode), p.seat);
-    send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks });
+    send(p, { type: 'celebrate', kind: scr.kind, youWon: scr.youWon, marks: isMatchParticipant(room, p) ? marks : (({ replay, ...rest }) => rest)(marks) });
   }
   m.lastEvent = forced && forced.abandonSeat !== undefined
     ? { type: 'abandonWin', seat: forced.abandonSeat, winnerSide: marks.winnerSide, marks }
@@ -5622,7 +5677,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) return;
     if (msg.type === 'recoverCode') {
       // Recuperar historial con el código de jugador, solo desde la
       // sala general. Si el código no existe, error claro y no se
@@ -5779,6 +5834,60 @@ wss.on('connection', (ws) => {
       else replyDirectChallenge(entry, msg.id, !!msg.accept);
       return;
     }
+    if (msg.type === 'watchPublic') {
+      // Entrar a ver una partida en curso (Renier, 2026-12-28): solo
+      // salas que nacieron como reto libre público y están jugando.
+      // El espectador entra sin asiento: ve la cadena y los dorsos
+      // con las fichas restantes, nunca manos ajenas, y sale cuando
+      // quiera sin que cuente abandono. En la mesa sale el aviso
+      // discreto «👁️ X está mirando».
+      const targetRoom = [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''));
+      if (!targetRoom || !targetRoom.settings.publicChallenge) {
+        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida ya no está en curso.' }));
+        broadcastPresence(true);
+        return;
+      }
+      if (targetRoom.phase === 'lobby') {
+        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida todavía no empezó: entra por el reto libre y siéntate.' }));
+        broadcastPresence(true);
+        return;
+      }
+      if (!ACTIVE_PHASES.includes(targetRoom.phase)) {
+        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida ya terminó.' }));
+        broadcastPresence(true);
+        return;
+      }
+      const name = censor(msg.name || '').trim().slice(0, 20);
+      if (!name) { ws.send(JSON.stringify({ type: 'error', message: 'Escribe tu nombre para mirar la partida.' })); return; }
+      room = targetRoom;
+      const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
+      if (existing) {
+        const oldWs = existing.ws;
+        me = existing; me.ws = ws; me.connected = true;
+        if (oldWs && oldWs !== ws) { try { oldWs.close(); } catch (e) { /* ya cerrado */ } }
+        if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
+        if (!me.pid) attachWallet(me, msg);
+        if (me.seat === null || me.seat === undefined) me.watching = true;
+        registerPresence(ws, msg, me, room);
+        send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, rejoined: true, watching: !!me.watching });
+        sendPulla(me);
+        pushState(room);
+        return;
+      }
+      if (spectatorsOf(room).length >= SPECTATOR_MAX) {
+        ws.send(JSON.stringify({ type: 'error', message: 'La grada está llena ahora mismo. Prueba en un rato.' }));
+        room = null;
+        return;
+      }
+      me = { id: 'p' + nextPlayerId++, name, token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, watching: true, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
+      attachWallet(me, msg);
+      room.players.set(me.id, me);
+      registerPresence(ws, msg, me, room);
+      send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, watching: true });
+      sendPulla(me);
+      pushState(room);
+      return;
+    }
     if (msg.type === 'create') {
       me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
@@ -5831,9 +5940,10 @@ wss.on('connection', (ws) => {
         const n = seatCapacity(room);
         for (let s = 0; s < n; s++) if (!playerAtSeat(room, s)) { me.seat = s; break; }
       }
+      if (me.seat === null || me.seat === undefined) me.watching = room.phase !== 'lobby';
       room.players.set(me.id, me);
       registerPresence(ws, msg, me, room);
-      send(me, { type: 'joined', code: room.code, token: me.token, id: me.id });
+      send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, watching: !!me.watching });
       sendPulla(me);
       pushState(room);
       tasajoCountdownCheck(room);
@@ -5883,7 +5993,7 @@ wss.on('connection', (ws) => {
         const occupant = playerAtSeat(room, seat);
         if (occupant && occupant.id !== me.id && !occupant.bot) break;
         if (occupant && occupant.bot) room.players.delete(occupant.id);
-        me.seat = seat;
+        me.seat = seat; me.watching = false;
         pushState(room);
         tasajoCountdownCheck(room);
         break;
@@ -5916,6 +6026,8 @@ wss.on('connection', (ws) => {
       }
       case 'rematch': {
         if (room.phase !== 'matchEnd') break;
+        // El espectador mira: no pide revancha por la mesa.
+        if (!isMatchParticipant(room, me)) break;
         // Partido único o serie cerrada: no hay revancha para
         // nadie, aunque alguien la pida. Salir a la sala general
         // no cuenta abandono ni castiga nada.
@@ -6106,13 +6218,13 @@ wss.on('connection', (ws) => {
         }
         room.players.delete(me.id);
         if (room.hostId === me.id) {
-          const next = [...room.players.values()].find((p) => !p.bot);
+          const next = [...room.players.values()].find((p) => !p.bot && !p.watching);
           if (next) room.hostId = next.id;
         }
         // Si ya no queda ningún humano, la sala se cierra (las
         // máquinas solas no sostienen una mesa).
         clearPresenceRoom(ws);
-        if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); me = null; room = null; break; }
+        if (![...room.players.values()].some((p) => !p.bot && !p.watching)) { deleteRoom(room); me = null; room = null; break; }
         pushState(room);
         me = null; room = null;
         broadcastPresence(true);
@@ -6126,13 +6238,24 @@ wss.on('connection', (ws) => {
     // que ya volvió por el socket nuevo.
     if (me && me.ws && me.ws !== ws) return;
     if (!me || !room) { broadcastPresence(true); return; }
+    if (me.watching && (me.seat === null || me.seat === undefined)) {
+      // El espectador que se desconecta sale de la grada: no ocupa
+      // sitio ni bloquea la mesa, y puede volver a entrar a mirar.
+      const roomWatch = room;
+      roomWatch.players.delete(me.id);
+      clearPresenceRoom(ws);
+      if (![...roomWatch.players.values()].some((p) => !p.bot && !p.watching)) { deleteRoom(roomWatch); return; }
+      pushState(roomWatch);
+      broadcastPresence(true);
+      return;
+    }
     me.connected = false; me.ws = null;
     // Quien ya ganó su puesto en Carga Tasajo está fuera de la
     // partida: si se desconecta, sale de la sala y no la bloquea.
     if (me.tasajoFree) {
       room.players.delete(me.id);
       if (room.hostId === me.id) {
-        const next = [...room.players.values()].find((p) => !p.bot);
+        const next = [...room.players.values()].find((p) => !p.bot && !p.watching);
         if (next) room.hostId = next.id;
       }
       if (![...room.players.values()].some((p) => !p.bot)) { deleteRoom(room); return; }
@@ -6164,4 +6287,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
