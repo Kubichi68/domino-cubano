@@ -1320,3 +1320,12 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
 .spectatorsBar button{flex:0 0 auto;padding:6px 12px;border-radius:999px;background:#2471a3;color:#fff;font-size:13px;white-space:nowrap}
 .presenceBtn.watchBtn{background:#6c3483}
 body.watching #myHandWrap .row{justify-content:center}
+
+/* Elegir compañero en Dos Pa' Dos (Renier, 2026-12-28) */
+.partnerPanel{margin:10px 0;padding:10px 12px;border:2px solid #d9a514;border-radius:14px;background:linear-gradient(180deg,#fffdf4,#fff6d8)}
+.partnerPanel h3{margin:0 0 4px;color:#0b2a63}
+.partnerPanel .hint{margin:0 0 6px}
+.presenceBtn.partnerBtn{background:#14703a}
+.presenceBtn.partnerRandomBtn{background:#5b729e;margin-top:8px}
+.seat.reserved{border-style:solid;border-color:#d9a514;background:linear-gradient(180deg,#fff6d8,#ffeec2);cursor:default}
+.partnerCard h3{color:#0b2a63}

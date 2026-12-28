@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-28-33">
+<link rel="stylesheet" href="style.css?v=2026-12-28-35">
 </head>
 <body>
 <header>
@@ -164,6 +164,11 @@
     <p id="waitText">Esperando a tu rival… comparte el enlace de la sala</p>
   </div>
   <div id="seats"></div>
+  <div id="partnerPanel" class="partnerPanel hidden" aria-live="polite">
+    <h3>🤝 Elige tu compañero</h3>
+    <p id="partnerHint" class="hint"></p>
+    <div id="partnerList" class="presenceList"></div>
+  </div>
   <div id="hostSettings" class="hidden">
     <label class="selBox selModalidad">Modalidad <img id="tasajoSack" class="hidden" src="assets/saco-tasajo.png" alt="Saco del Carga Tasajo">
       <select id="modeSel">
@@ -366,6 +371,15 @@
   </div>
 </div>
 
+<div id="partnerInviteBox" class="modal hidden" role="dialog" aria-live="polite">
+  <div class="card challengeCard partnerCard">
+    <h3>🤝 ¡Te quieren de compañero!</h3>
+    <p id="partnerInviteText"></p>
+    <p class="hint">Dos Pa' Dos: te sientas enfrente de quien te invita, en su misma pareja. Te quedan <b id="partnerInviteSecs">30</b> s para responder.</p>
+    <div class="row"><button id="partnerAcceptBtn" class="big">Aceptar: ser su compañero</button><button id="partnerRejectBtn" class="big alt">Rechazar</button></div>
+  </div>
+</div>
+
 <div id="socioAvisoBox" class="modal hidden" role="dialog" aria-live="polite" aria-label="Gracias, Socio Fundador">
   <div class="card socioCard">
     <div class="socioEstrella" aria-hidden="true">⭐</div>
@@ -418,6 +432,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-28-33"></script>
+<script src="client.js?v=2026-12-28-35"></script>
 </body>
 </html>

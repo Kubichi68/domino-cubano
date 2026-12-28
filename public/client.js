@@ -152,7 +152,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-33';
+const CLIENT_BUILD = '2026-12-28-35';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -304,6 +304,10 @@ function connect() {
     if (msg.type === 'challengeSent') pullaToast('⚔️ Reto enviado a ' + msg.toName + '. Esperando respuesta…');
     if (msg.type === 'challengeNotice') pullaToast(msg.text);
     if (msg.type === 'challengeDone') hideChallengeInvite(msg.id);
+    if (msg.type === 'partnerInvite') showPartnerInvite(msg);
+    if (msg.type === 'partnerSent') pullaToast('🤝 Invitación de compañero enviada a ' + msg.toName + '. Esperando respuesta…');
+    if (msg.type === 'partnerNotice') pullaToast(msg.text);
+    if (msg.type === 'partnerDone') hidePartnerInvite(msg.id);
     if (msg.type === 'friendNotice') pullaToast(msg.text);
     if (msg.type === 'friendRequestIn') { pullaToast('👥 ' + msg.fromName + ' te pidió amistad. Míralo en 👥 Mis amigos.'); vibrar(200); }
   };
@@ -856,14 +860,15 @@ function renderPresence(msg) {
     }
   }
   // Partidas en curso (Renier, 2026-12-28): entrar a ver una que se
-  // esté jugando, sin sentarse. Solo salas públicas (reto libre);
-  // las de código siguen privadas. El espectador ve la cadena y los
-  // dorsos con las fichas restantes, nunca manos ajenas.
+  // esté jugando, sin sentarse. Salas públicas (reto libre) y también
+  // la Mesa de los Campeones aunque no sea reto libre; las demás de
+  // código siguen privadas. El espectador ve la cadena y los dorsos
+  // con las fichas restantes, nunca manos ajenas.
   const live = $('liveMatchesList');
   if (live) {
     live.innerHTML = '';
     if (!presenceData.liveMatches.length) {
-      live.innerHTML = '<p class="hint">Ahora mismo no hay partidas públicas en curso para mirar. Cuando una sala de reto libre empiece a jugar, saldrá aquí.</p>';
+      live.innerHTML = '<p class="hint">Ahora mismo no hay partidas en curso para mirar. Cuando una sala de reto libre o de la Mesa de los Campeones empiece a jugar, saldrá aquí.</p>';
     }
     for (const partida of presenceData.liveMatches) {
       const row = document.createElement('div');
@@ -890,6 +895,7 @@ function renderPresence(msg) {
       live.appendChild(row);
     }
   }
+  renderPartnerPanel();
 }
 function showChallengeInvite(msg) {
   challengeInvite = msg;
@@ -927,6 +933,114 @@ $('challengeRejectBtn').onclick = () => {
   hideChallengeInvite(id);
   send({ type: 'challengeReply', id, accept: false, ...identityPayload() });
 };
+
+// Elegir compañero en Dos Pa' Dos (Renier, 2026-12-28: «Puedes
+// elegir pareja, y si no tienes aleatorio»): sentado en la sala
+// en espera, con el asiento de enfrente libre, invitas a un
+// conectado libre (tus amigos primero) y si acepta se sienta
+// enfrente de ti, en tu misma pareja. Sin elegir a nadie, tu
+// compañero será quien entre a la sala, como hasta ahora.
+let partnerInvite = null;
+let partnerTimer = null;
+let partnerRandomRoom = null;
+function showPartnerInvite(msg) {
+  partnerInvite = msg;
+  $('partnerInviteText').textContent = msg.fromName + ' te invita a ser su compañero en Dos Pa\' Dos.';
+  $('partnerInviteBox').classList.remove('hidden');
+  vibrar(200);
+  const tick = () => {
+    const secs = Math.max(0, Math.ceil(((msg.expiresAt || Date.now()) - Date.now()) / 1000));
+    $('partnerInviteSecs').textContent = String(secs);
+    if (secs <= 0) hidePartnerInvite(msg.id);
+  };
+  clearInterval(partnerTimer);
+  tick();
+  partnerTimer = setInterval(tick, 500);
+}
+function hidePartnerInvite(id) {
+  if (id && partnerInvite && partnerInvite.id !== id) return;
+  partnerInvite = null;
+  clearInterval(partnerTimer);
+  const box = $('partnerInviteBox');
+  if (box) box.classList.add('hidden');
+}
+$('partnerAcceptBtn').onclick = () => {
+  if (!partnerInvite) return;
+  const id = partnerInvite.id;
+  const n = myName(); if (!n) return;
+  withNormas(() => {
+    hidePartnerInvite(id);
+    intentoJoin = { origen: 'manual', codigo: '' };
+    send({ type: 'partnerReply', id, accept: true, ...identityPayload(), name: n });
+  });
+};
+$('partnerRejectBtn').onclick = () => {
+  if (!partnerInvite) return;
+  const id = partnerInvite.id;
+  hidePartnerInvite(id);
+  send({ type: 'partnerReply', id, accept: false, ...identityPayload() });
+};
+function renderPartnerPanel() {
+  const box = $('partnerPanel'); if (!box) return;
+  const mine = state ? me() : null;
+  if (!state || state.phase !== 'lobby' || state.settings.mode !== 'parejas'
+    || !mine || mine.seat === null || mine.seat === undefined) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  const hint = $('partnerHint');
+  const list = $('partnerList');
+  list.innerHTML = '';
+  const opposite = (mine.seat + 2) % 4;
+  const partner = state.players.find((x) => x.seat === opposite);
+  if (partner && !partner.bot) {
+    hint.textContent = '🤝 Tu compañero: ' + partner.name + ' (sentado enfrente de ti, misma pareja).';
+    return;
+  }
+  const pending = (state.partnerInvites || []).find((inv) => inv.fromSeat === mine.seat);
+  if (pending) {
+    hint.textContent = '⏳ Invitación enviada a ' + pending.toName + ': tu asiento de enfrente queda reservado esperando su respuesta…';
+    return;
+  }
+  if (partnerRandomRoom === state.code) {
+    hint.textContent = '🎲 Pareja aleatoria: tu compañero será quien entre a la sala, como hasta ahora.';
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'presenceBtn partnerBtn'; btn.textContent = '🤝 Mejor elijo compañero';
+    btn.onclick = () => { partnerRandomRoom = null; renderPartnerPanel(); };
+    list.appendChild(btn);
+    return;
+  }
+  hint.textContent = 'Invita a un conectado libre y, si acepta, se sienta enfrente de ti, en tu misma pareja. Si no eliges a nadie, tu pareja será aleatoria: quien entre a la sala.';
+  const candidates = (presenceData.connected || []).filter((c) => c.canPartner)
+    .sort((a, b) => (a.friendState === 'amigos' ? 0 : 1) - (b.friendState === 'amigos' ? 0 : 1) || a.name.localeCompare(b.name));
+  if (!candidates.length) {
+    list.innerHTML = '<p class="hint">Ahora mismo no hay nadie libre conectado pa\' invitar. Comparte el enlace de la sala o deja la pareja aleatoria.</p>';
+  }
+  for (const person of candidates) {
+    const row = document.createElement('div');
+    row.className = 'presenceRow';
+    const left = document.createElement('span');
+    left.className = 'presenceName';
+    left.innerHTML = placaNameHTML(person.name, person.plate) +
+      (person.friendState === 'amigos' ? ' <span class="friendChip friendChip-amigos">✓ Amigo</span>' : '') +
+      ' <span class="presenceStatus">🟢 Libre</span>';
+    row.appendChild(left);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'presenceBtn partnerBtn'; btn.textContent = '🤝 Invitar de compañero';
+    btn.onclick = () => {
+      const n = myName(); if (!n) return;
+      withNormas(() => send({ type: 'invitePartner', targetId: person.id, ...identityPayload(), name: n }));
+    };
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+  const randomBtn = document.createElement('button');
+  randomBtn.type = 'button'; randomBtn.className = 'presenceBtn partnerRandomBtn';
+  randomBtn.textContent = '🎲 Sin elegir: pareja aleatoria';
+  randomBtn.onclick = () => { partnerRandomRoom = state.code; renderPartnerPanel(); };
+  list.appendChild(randomBtn);
+}
 
 // Ranking de la mesa en la sala general (Renier, 2026-12-23):
 // ganadas, perdidas, pollonas, zapatos y culillos de cada jugador
@@ -2362,13 +2476,22 @@ function renderLobby() {
         '<span class="seatState">' + estado + '</span>' +
         (p.bot ? '<button type="button" class="seatBtn">Sentarme</button>' : '');
     } else {
-      d.innerHTML = top +
-        '<span class="seatAvatarWrap"><span class="avatar seatSilueta" aria-hidden="true">👤</span></span>' +
-        '<b class="seatName">Libre</b>' +
-        '<span class="seatState">Esperando jugador</span>' +
-        '<button type="button" class="seatBtn">Sentarme</button>';
+      const reserva = (state.partnerInvites || []).find((inv) => inv.toSeat === s);
+      if (reserva) {
+        d.className += ' reserved';
+        d.innerHTML = top +
+          '<span class="seatAvatarWrap"><span class="avatar seatSilueta" aria-hidden="true">🤝</span></span>' +
+          '<b class="seatName">Reservado</b>' +
+          '<span class="seatState">Compañero invitado de ' + escapeHtml(reserva.fromName) + ': esperando a ' + escapeHtml(reserva.toName) + '</span>';
+      } else {
+        d.innerHTML = top +
+          '<span class="seatAvatarWrap"><span class="avatar seatSilueta" aria-hidden="true">👤</span></span>' +
+          '<b class="seatName">Libre</b>' +
+          '<span class="seatState">Esperando jugador</span>' +
+          '<button type="button" class="seatBtn">Sentarme</button>';
+      }
     }
-    if (!p || (p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
+    if ((!p && !(state.partnerInvites || []).some((inv) => inv.toSeat === s)) || (p && p.bot)) d.onclick = () => send({ type: 'chooseSeat', seat: s });
     seats.appendChild(d);
   }
   // Compartir sala: WhatsApp con invitación, código y enlace listos.
@@ -2451,7 +2574,9 @@ function renderLobby() {
     (state.settings.serie === 'uno' ? '⏱️ Solo 1 partido, sin revancha: acuerdo de la mesa. '
       : state.settings.serie === 'mejor3' ? '🏆 Serie al mejor de 3: gana 2 partidos (la pollona vale 1). ' : '') +
     (specs.length ? 'En la grada: ' + specs.map((p) => p.name).join(', ') : 'Comparte el código y a jugar.') +
-    (mine && mine.isHost ? ' Toca un asiento libre para elegir tu pareja.' : ' El anfitrión empieza la partida.');
+    (state.settings.mode === 'parejas' ? ' Elige tu compañero en 🤝 Elige tu compañero o déjalo aleatorio.' : '') +
+    (mine && mine.isHost ? ' Toca un asiento libre para cambiarte de sitio.' : ' El anfitrión empieza la partida.');
+  renderPartnerPanel();
 }
 
 function sideLabel(seat) {
