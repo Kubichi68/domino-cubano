@@ -1135,13 +1135,11 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
 /* Pack Fundador (sorpresa pa' Renier, 2026-12-27) */
 .fundadorAviso{background:linear-gradient(135deg,#3a2a00,#6d5200);border:2px solid #ffd54d;color:#fff3c4;border-radius:14px;padding:12px 14px;font-size:16px;line-height:1.35;box-shadow:0 0 18px rgba(255,193,7,.45)}
 
-/* Tienda + tapetes que no se corren (Renier, 2026-12-27:
-   «deberia haber una pestaña tienda» y «ahi se sale los demas
-   azul, rojo, estan corridos»). Las 7 píldoras de tapete van en
-   rejilla que envuelve dentro de la cabecera: vertical 3 por
-   fila, horizontal las 7 en una fila; ninguna se sale ni tapa
-   Crear sala/Entrar, y la elegida ya no se escala (eso las
-   corría). La Tienda reusa la tienda Pulla en una sola vista. */
+/* Tienda + tapetes que no se corren (Renier, 2026-12-27) y
+   premium solo en la Tienda (2026-12-28: «Guardalos sólo en
+   la tienda, ahí no tienen sentido»). En la cabecera quedan
+   Azul, Rojo y Blanco en una fila de 3, sin correrse ni tapar
+   Crear sala/Entrar. La Tienda reusa la tienda Pulla. */
 .headerRow{width:100%}
 .tapetes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;flex:1 1 100%;width:100%;min-width:0}
 .tapetes button{min-width:0;width:100%;height:100%;justify-content:center;text-align:center;white-space:normal;line-height:1.15;padding:6px 8px;font-size:14px;overflow-wrap:anywhere}
@@ -1158,7 +1156,7 @@ body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,
 .shopHint{margin:0 0 4px}
 .rackCard .rackState{display:block;margin:4px 0}
 @media (orientation:landscape) and (max-height:520px){
-  .tapetes{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .tapetes{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   .tapetes button{font-size:12px;padding:4px 5px}
   .tapetes button::before{width:11px;height:11px}
   .tiendaCard{margin:2vh auto}

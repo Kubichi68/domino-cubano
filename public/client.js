@@ -7,14 +7,11 @@ const TAPETE_NOMBRES = { 'cuba-tropical': 'Cuba Tropical', 'la-habana': 'La Haba
 function tapeteOwned(id) {
   return !(id in TAPETES_PREMIUM) || ((typeof pulla !== 'undefined' && pulla && pulla.tapetes && pulla.tapetes.owned) || []).includes(id);
 }
+// Renier (2026-12-28): «Guardalos sólo en la tienda, ahí no
+// tienen sentido». Los tapetes premium viven solo en la Tienda
+// (comprar y «Usar este tapete»); en el inicio quedan Azul,
+// Rojo y Blanco. Si el tapete puesto ya no es tuyo, vuelta a azul.
 function refreshTapeteLocks() {
-  document.querySelectorAll('.tapeteBtn.premium').forEach((b) => {
-    const id = b.dataset.tapete; const has = tapeteOwned(id);
-    const fundador = typeof pulla !== 'undefined' && pulla && pulla.founder;
-    const socioRegalo = typeof pulla !== 'undefined' && pulla && pulla.socioRegalo && pulla.socioRegalo.tapete === id;
-    b.textContent = (has ? (fundador ? '👑 ' : socioRegalo ? '⭐ ' : '') : '🔒 ') + TAPETE_NOMBRES[id] + (has ? '' : ' · ' + TAPETES_PREMIUM[id] + ' P');
-    b.classList.toggle('bloqueado', !has);
-  });
   if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
 }
 let myTapete = 'azul'; let roomTapete = null;
@@ -39,18 +36,14 @@ function paintTapete() {
   }
 }
 function applyTapete(name) {
-  const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano'].includes(name) ? name : 'azul';
+  const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano', 'verde-capitolio', 'bandera-azul', 'atardecer-morro'].includes(name) ? name : 'azul';
   myTapete = t;
   localStorage.setItem('dominoTapete', t);
   paintTapete();
   try { send({ type: 'setTapete', tapete: t }); } catch (e) { /* aún sin conexión: se manda al entrar */ }
 }
 applyTapete(localStorage.getItem('dominoTapete') || 'azul');
-document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => {
-  const id = b.dataset.tapete;
-  if (!tapeteOwned(id)) { send({ type: 'buyTapete', tapete: id, ...identityPayload() }); return; }
-  applyTapete(id);
-}; });
+document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
 localStorage.setItem('dominoToken', token);
 // La Pulla (Renier, 2026-12-21): moneda de la casa sin valor
@@ -153,7 +146,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-38';
+const CLIENT_BUILD = '2026-12-28-39';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1661,7 +1654,7 @@ function renderShop(shop) {
     '<button class="rackBtn ' + cls + '" ' + dataAttr + '="' + id + '"' + (pulla.balance < price ? ' disabled' : '') +
     '>🔒 <img class="coinMini" src="assets/pulla.png" alt=""> ' + price + ' P</button>';
   // Tapetes coleccionables por Pullas.
-  const tapGrid = section('🎨 Tapetes coleccionables', 'El tapete que elijas se ve en tu mesa para toda la sala.','tapetes');
+  const tapGrid = section('🎨 Tapetes coleccionables', 'Los premium viven aquí en la Tienda; en el inicio quedan Azul, Rojo y Blanco. El que elijas se ve en tu mesa para toda la sala.','tapetes');
   // Socio Fundador con la elección pendiente: botón claro aquí
   // (Tienda y Tu Pulla pintan la misma tienda) pa' elegir su
   // tapete de regalo cuando quiera, si cerró el aviso sin elegir.
@@ -1682,7 +1675,7 @@ function renderShop(shop) {
     d.innerHTML = '<div class="rackPreview tapetePreview-' + tp.id + '">' + (esEdicionTester ? '<span class="edicionTesterSelloTienda">⭐ Edición Tester</span>' : '') + '<span class="rackTiles">▮▮▮</span></div>' +
       '<b>' + escapeHtml(tp.name) + '</b><p>' + escapeHtml(tp.desc) + '</p>' +
       (has ? '<span class="rackState">' + (pulla.founder ? '👑 Fundador · precio de socio' : (pulla.socioRegalo && pulla.socioRegalo.elegido && pulla.socioRegalo.tapete === tp.id ? '⭐ Edición Tester · Regalo Socio Fundador ✓' : (pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion && pulla.socioRegalo.tapete === tp.id ? '⭐ Provisional de tu regalo · elige pa\' confirmarlo o cambiarlo' : 'Comprado ✓'))) + '</span>' +
-        '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">Usar este tapete</button>'
+        '<button class="rackBtn useTapete" data-tapete="' + tp.id + '">' + (myTapete === tp.id ? 'En tu mesa ✓' : 'Usar este tapete') + '</button>'
         : ((pulla.socioRegalo && pulla.socioRegalo.pendienteEleccion)
           ? '<button class="rackBtn socioGiftBtn" data-tapete="' + tp.id + '">⭐ Elegirlo de regalo</button>' + priceBtn('buyTapete', 'data-tapete', tp.id, tp.price)
           : priceBtn('buyTapete', 'data-tapete', tp.id, tp.price)));
@@ -1751,7 +1744,7 @@ function renderShop(shop) {
   shop.querySelectorAll('.socioGiftBtn').forEach((b) => { b.onclick = () => openSocioAviso(b.dataset.tapete); });
   shop.querySelectorAll('.buyMarco').forEach((b) => { b.onclick = () => send({ type: 'buyMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useMarco').forEach((b) => { b.onclick = () => send({ type: 'selectMarco', marco: b.dataset.marco, ...identityPayload() }); });
-  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
+  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => { applyTapete(b.dataset.tapete); try { renderPulla(); } catch (e) {} }; });
   shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase, ...identityPayload() }); });
   shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack, ...identityPayload() }); });
   shop.querySelectorAll('.useRack').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack, ...identityPayload() }); });
