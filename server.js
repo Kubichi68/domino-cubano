@@ -24,17 +24,23 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-29-42';
+const BUILD = '2026-12-29-43';
+// Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
+// redactado; viaja clave+parámetros y cada cliente lo lee en su
+// idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
+const i18nMsg = (k, params) => ({ __i18n: k, params: params || {} });
+const i18nCat = (a, b) => ({ __i18n: '__cat', params: { p0: a, p1: b } });
+const QUICK_CHAT_KEYS = ['k1298','k1299','k1300','k0387','k1301','k1302'];
 // Stickers del chat (Renier, 2026-12-26): lista blanca cerrada, nada de
 // URLs ni imágenes libres de jugadores.
 const STICKERS = {
-  'dale-cana': 'Dale Caña', jugada: '¡Jugada!', vamos: '¡Vamos!', animo: '¡Ánimo!',
-  pensando: 'Pensando en mi jugada', 'buenos-dias': 'Buenos Días',
-  'dios-siempre': 'Dios Siempre', 'tu-puedes': 'Tú Puedes',
-  'buena-partida': 'Buena Partida', relajate: 'Relájate', perfecto: '¡Perfecto!',
-  ganador: 'Ganador', perdedor: 'Perdedor',
-  pollona: 'Pollona', zapato: 'Zapato', culillo: 'Culillo',
-  victoria: 'Victoria', derrota: 'Derrota',
+  'dale-cana': i18nMsg('k0259'), jugada: i18nMsg('k0260'), vamos: i18nMsg('k0261'), animo: i18nMsg('k0262'),
+  pensando: i18nMsg('k0263'), 'buenos-dias': i18nMsg('k0264'),
+  'dios-siempre': i18nMsg('k0265'), 'tu-puedes': i18nMsg('k0266'),
+  'buena-partida': i18nMsg('k0267'), relajate: i18nMsg('k0268'), perfecto: i18nMsg('k0269'),
+  ganador: i18nMsg('k0270'), perdedor: i18nMsg('k0271'),
+  pollona: i18nMsg('k0272'), zapato: i18nMsg('k0273'), culillo: i18nMsg('k0274'),
+  victoria: i18nMsg('k0275'), derrota: i18nMsg('k0276'),
 };
 // Reacciones/quejas del perdedor (Renier, 2026-12-26): pestaña
 // para desahogarse al terminar el partido. Lista blanca de ids
@@ -43,11 +49,11 @@ const STICKERS = {
 // pareja que quedó a cero en Dos Pa' Dos; pelito solo perdiendo
 // por 15 tantos o menos).
 const REACCIONES_PERDEDOR = {
-  suerte: '¡Suerte de principiante!',
-  'pollona-pareja': '¡Nos dieron pollona, socio!',
-  pelito: '¡Fue por un pelito!',
-  revancha: '¡Revancha ahora mismo!',
-  'dale-agua': '¡Dale agua que esto sigue!',
+  suerte: i18nMsg('k0348'),
+  'pollona-pareja': i18nMsg('k0349'),
+  pelito: i18nMsg('k0350'),
+  revancha: i18nMsg('k0351'),
+  'dale-agua': i18nMsg('k0352'),
 };
 const PELITO_MAX = 15;
 // Reacciones al terminar la partida (Renier, 2026-12-27, capturas):
@@ -57,51 +63,51 @@ const PELITO_MAX = 15;
 // deportividad/cubano/perdedor y no se duplican. Desbloqueables con
 // Pullas: 6 premium a 150 (FRASES_PREMIUM abajo).
 const REACCIONES_FINAL = {
-  'fin-ganador-1': { cat: 'ganador', text: '¡Aquí hay calidad!' },
-  'fin-ganador-2': { cat: 'ganador', text: '¡A recoger los bates!' },
-  'fin-ganador-3': { cat: 'ganador', text: '¡Se hizo justicia!' },
-  'fin-ganador-4': { cat: 'ganador', text: '¡Hoy vine inspirado!' },
-  'fin-ganador-5': { cat: 'ganador', text: '¡No hay quien me pare!' },
-  'fin-ganador-6': { cat: 'ganador', text: '¡Clase magistral!' },
-  'fin-ganador-7': { cat: 'ganador', text: '¡A llorar pa\' maternidad!' },
-  'fin-ganador-8': { cat: 'ganador', text: '¡Punto y se acabó!' },
-  'fin-ganador-9': { cat: 'ganador', text: '¡Qué manera de jugar!' },
-  'fin-ganador-10': { cat: 'ganador', text: '¡La mesa tiene dueño!' },
-  'fin-ganador-11': { cat: 'ganador', text: '😎 ¡Soy el duro!' },
-  'fin-perdedor2-1': { cat: 'perdedor2', text: '¡Me dejaron sin palabras!' },
-  'fin-perdedor2-2': { cat: 'perdedor2', text: '¡Hoy no era mi día!' },
-  'fin-perdedor2-3': { cat: 'perdedor2', text: '¡Me pasaron por arriba!' },
-  'fin-perdedor2-4': { cat: 'perdedor2', text: '¡Pido la revancha!' },
-  'fin-perdedor2-5': { cat: 'perdedor2', text: '¡Esto no se queda así!' },
-  'fin-perdedor2-6': { cat: 'perdedor2', text: '¡Me cogieron dormido!' },
-  'fin-perdedor2-7': { cat: 'perdedor2', text: '¡Qué clase de abuso!' },
-  'fin-perdedor2-8': { cat: 'perdedor2', text: '¡La próxima es mía!' },
-  'fin-perdedor2-9': { cat: 'perdedor2', text: '¡Me voy a entrenar!' },
-  'fin-perdedor2-10': { cat: 'perdedor2', text: '¡Hasta el mejor pierde!' },
-  'fin-perdedor2-11': { cat: 'perdedor2', text: '🔥 ¡Quiero revancha!' },
-  'fin-picar-1': { cat: 'picar', text: '¡Mucho ruido y pocas fichas!' },
-  'fin-picar-2': { cat: 'picar', text: '¡Habla ahora!' },
-  'fin-picar-3': { cat: 'picar', text: '¡Te estaba esperando!' },
-  'fin-picar-4': { cat: 'picar', text: '¡No te emociones tanto!' },
-  'fin-picar-5': { cat: 'picar', text: '¡Baja esos humos!' },
-  'fin-picar-6': { cat: 'picar', text: '¡A ver si repites!' },
-  'fin-picar-7': { cat: 'picar', text: '¡La suerte también juega!' },
-  'fin-picar-8': { cat: 'picar', text: '¡No cantes victoria antes de tiempo!' },
-  'fin-deportividad-1': { cat: 'deportividad', text: '¡Buena partida!' },
-  'fin-deportividad-2': { cat: 'deportividad', text: '¡Bien jugado!' },
-  'fin-deportividad-3': { cat: 'deportividad', text: '¡Un placer jugar!' },
-  'fin-deportividad-4': { cat: 'deportividad', text: '¡Nos vemos en la próxima!' },
-  'fin-deportividad-5': { cat: 'deportividad', text: '¡La revancha está pendiente!' },
-  'fin-deportividad-6': { cat: 'deportividad', text: '¡Saludos a todos!' },
-  'fin-deportividad-7': { cat: 'deportividad', text: '¡Que gane el mejor!' },
-  'fin-cubano-1': { cat: 'cubano', text: '¡Asere, qué partida!' },
-  'fin-cubano-2': { cat: 'cubano', text: '¡Candela!' },
-  'fin-cubano-3': { cat: 'cubano', text: '¡Se formó el relajo!' },
-  'fin-cubano-4': { cat: 'cubano', text: '¡Qué bolá, mi gente!' },
-  'fin-cubano-5': { cat: 'cubano', text: '¡Tremenda descarga!' },
-  'fin-cubano-6': { cat: 'cubano', text: '¡Eso estuvo sabroso!' },
-  'fin-cubano-7': { cat: 'cubano', text: '¡Ñooo, qué clase de juego!' },
-  'fin-cubano-8': { cat: 'cubano', text: '¡Apretaste, campeón!' },
+  'fin-ganador-1': { cat: 'ganador', text: i18nMsg('k0355') },
+  'fin-ganador-2': { cat: 'ganador', text: i18nMsg('k0356') },
+  'fin-ganador-3': { cat: 'ganador', text: i18nMsg('k0357') },
+  'fin-ganador-4': { cat: 'ganador', text: i18nMsg('k0358') },
+  'fin-ganador-5': { cat: 'ganador', text: i18nMsg('k0359') },
+  'fin-ganador-6': { cat: 'ganador', text: i18nMsg('k0360') },
+  'fin-ganador-7': { cat: 'ganador', text: i18nMsg('k0361') },
+  'fin-ganador-8': { cat: 'ganador', text: i18nMsg('k0362') },
+  'fin-ganador-9': { cat: 'ganador', text: i18nMsg('k0363') },
+  'fin-ganador-10': { cat: 'ganador', text: i18nMsg('k0364') },
+  'fin-ganador-11': { cat: 'ganador', text: i18nMsg('k0365') },
+  'fin-perdedor2-1': { cat: 'perdedor2', text: i18nMsg('k0367') },
+  'fin-perdedor2-2': { cat: 'perdedor2', text: i18nMsg('k0368') },
+  'fin-perdedor2-3': { cat: 'perdedor2', text: i18nMsg('k0369') },
+  'fin-perdedor2-4': { cat: 'perdedor2', text: i18nMsg('k0370') },
+  'fin-perdedor2-5': { cat: 'perdedor2', text: i18nMsg('k0371') },
+  'fin-perdedor2-6': { cat: 'perdedor2', text: i18nMsg('k0372') },
+  'fin-perdedor2-7': { cat: 'perdedor2', text: i18nMsg('k0373') },
+  'fin-perdedor2-8': { cat: 'perdedor2', text: i18nMsg('k0374') },
+  'fin-perdedor2-9': { cat: 'perdedor2', text: i18nMsg('k0375') },
+  'fin-perdedor2-10': { cat: 'perdedor2', text: i18nMsg('k0376') },
+  'fin-perdedor2-11': { cat: 'perdedor2', text: i18nMsg('k0377') },
+  'fin-picar-1': { cat: 'picar', text: i18nMsg('k0379') },
+  'fin-picar-2': { cat: 'picar', text: i18nMsg('k0380') },
+  'fin-picar-3': { cat: 'picar', text: i18nMsg('k0381') },
+  'fin-picar-4': { cat: 'picar', text: i18nMsg('k0382') },
+  'fin-picar-5': { cat: 'picar', text: i18nMsg('k0383') },
+  'fin-picar-6': { cat: 'picar', text: i18nMsg('k0384') },
+  'fin-picar-7': { cat: 'picar', text: i18nMsg('k0385') },
+  'fin-picar-8': { cat: 'picar', text: i18nMsg('k0386') },
+  'fin-deportividad-1': { cat: 'deportividad', text: i18nMsg('k0387') },
+  'fin-deportividad-2': { cat: 'deportividad', text: i18nMsg('k0388') },
+  'fin-deportividad-3': { cat: 'deportividad', text: i18nMsg('k0389') },
+  'fin-deportividad-4': { cat: 'deportividad', text: i18nMsg('k0390') },
+  'fin-deportividad-5': { cat: 'deportividad', text: i18nMsg('k0391') },
+  'fin-deportividad-6': { cat: 'deportividad', text: i18nMsg('k0392') },
+  'fin-deportividad-7': { cat: 'deportividad', text: i18nMsg('k0393') },
+  'fin-cubano-1': { cat: 'cubano', text: i18nMsg('k0395') },
+  'fin-cubano-2': { cat: 'cubano', text: i18nMsg('k0396') },
+  'fin-cubano-3': { cat: 'cubano', text: i18nMsg('k0397') },
+  'fin-cubano-4': { cat: 'cubano', text: i18nMsg('k0398') },
+  'fin-cubano-5': { cat: 'cubano', text: i18nMsg('k0399') },
+  'fin-cubano-6': { cat: 'cubano', text: i18nMsg('k0400') },
+  'fin-cubano-7': { cat: 'cubano', text: i18nMsg('k0401') },
+  'fin-cubano-8': { cat: 'cubano', text: i18nMsg('k0402') },
 };
 // Frases premium por Pullas (Renier, 2026-12-27: «Y algunas frases
 // por pullas»): 6 de las nuevas, 150 pullas cada una, compra una vez
@@ -136,15 +142,15 @@ function reaccionesFinal(room, seat) {
 // en la ventana breve tras ella. En Carga Tasajo no salen (no hay
 // tranque ni data de tantos); en La Quincena sí.
 const REACCIONES_MESA = {
-  gorda: '¡Me quedé con la gorda!',
-  agachao: "¡Me cogieron agacha'o!",
-  embarque: '¡Qué embarque!',
-  'mata-salida': '¡Me mataron la salida!',
-  'tenia-juego': '¡Tenía juego y no me dejaron!',
-  'ni-pies': '¡Esto no tiene ni pies ni cabeza!',
-  'pura-letra': '¡Me dieron pura letra!',
-  'ni-doble': '¡Ni un doble para remedio!',
-  'data-sola': '¡Esta data viene sola!',
+  gorda: i18nMsg('k0406'),
+  agachao: i18nMsg('k0407'),
+  embarque: i18nMsg('k0408'),
+  'mata-salida': i18nMsg('k0409'),
+  'tenia-juego': i18nMsg('k0410'),
+  'ni-pies': i18nMsg('k0412'),
+  'pura-letra': i18nMsg('k0413'),
+  'ni-doble': i18nMsg('k0414'),
+  'data-sola': i18nMsg('k0415'),
 };
 const MANO_MALISIMA_MAX_CADENA = 4;
 const GORDA_MIN_TANTOS = 14;
@@ -531,13 +537,13 @@ function liveMatchesSnapshot() {
 // redesplegar y el historial vuelve a empezar. Las máquinas no
 // entran al marcador ni a Reyes (como el ranking); la racha de
 // la mesa sí se muestra aunque defienda una máquina.
-const CAMPEONES_FRASE = 'Aquí no basta con ganar una partida… ¡hay que defender el trono! 👑';
+const CAMPEONES_FRASE = i18nMsg('k0903');
 const CAMPEONES_REACCIONES = {
-  aplauso: '👏👏👏 ¡Aplausos de la grada!',
-  fuego: '🔥 ¡Qué clase de jugada!',
-  asombro: '😱 ¡Ñooo, eso no se lo esperaba nadie!',
-  fiesta: '🎉 ¡Se formó en la grada!',
-  trono: '👑 ¡Defiende el trono!',
+  aplauso: i18nMsg('k0904'),
+  fuego: i18nMsg('k0905'),
+  asombro: i18nMsg('k0906'),
+  fiesta: i18nMsg('k0907'),
+  trono: i18nMsg('k0297'),
 };
 const CAMPEONES_FILE = process.env.DOMINO_CAMPEONES_FILE || path.join(__dirname, 'data', 'campeones.json');
 let campeonesHistory = [];
@@ -565,7 +571,7 @@ function sanitizeCampeonesArchiveEntry(raw) {
     players, winnerNames: names(raw.winnerNames), scores,
     durationMs: num(raw.durationMs, 86400000), hands: num(raw.hands, 1000),
     streak: num(raw.streak, 9999), legendaryScore: num(raw.legendaryScore, 1000),
-    reasons: (Array.isArray(raw.reasons) ? raw.reasons : []).map((r) => String(r).slice(0, 60)).slice(0, 5),
+    reasons: (Array.isArray(raw.reasons) ? raw.reasons : []).map((r) => (r && typeof r === 'object' && /^k\d+$/.test(r.__i18n || '') ? { __i18n: r.__i18n, params: r.params && typeof r.params === 'object' ? r.params : {} } : String(r).slice(0, 60))).slice(0, 5),
     jugada: raw.jugada && typeof raw.jugada === 'object'
       ? { name: String(raw.jugada.name || '').slice(0, 20), points: num(raw.jugada.points), hand: num(raw.jugada.hand, 1000), capicua: !!raw.jugada.capicua }
       : null,
@@ -663,7 +669,7 @@ function recordCampeonesWin(room, marks) {
   room.match.campeonesCounted = true;
   const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
   const winSeats = sides[marks.winnerSide] || [];
-  const names = winSeats.map((s) => (marks.names && marks.names[s]) || 'Jugador');
+  const names = winSeats.map((s) => (marks.names && marks.names[s]) || i18nMsg('k0009'));
   const human = winSeats.some((s) => { const p = participantAtSeat(room, s); return p && !p.bot; });
   const key = names.slice().sort().join(' + ');
   const st = campeonesState(room);
@@ -697,24 +703,24 @@ function archiveCampeonesMatch(room, marks, throne) {
   const diff = winScore - Math.max(0, ...otherScores);
   let legendaryScore = 0;
   const reasons = [];
-  if (marks.pollonaSides && marks.pollonaSides.length) { legendaryScore += 50; reasons.push('🐔 Pollona'); }
-  if (marks.zapatoSides && marks.zapatoSides.length) { legendaryScore += 40; reasons.push('🥾 Zapato'); }
-  if (marks.culillo) { legendaryScore += 45; reasons.push('📈 Culillo'); }
-  if (throne && throne.streak >= 3) { legendaryScore += 10 * throne.streak; reasons.push('🔥 Defendió el trono ' + throne.streak + ' veces'); }
-  if (diff >= 0 && diff <= 10 && !marks.abandon) { legendaryScore += 25; reasons.push('😱 Ganada por ' + diff + ' tantos'); }
+  if (marks.pollonaSides && marks.pollonaSides.length) { legendaryScore += 50; reasons.push(i18nMsg('k0909')); }
+  if (marks.zapatoSides && marks.zapatoSides.length) { legendaryScore += 40; reasons.push(i18nMsg('k0910')); }
+  if (marks.culillo) { legendaryScore += 45; reasons.push(i18nMsg('k0911')); }
+  if (throne && throne.streak >= 3) { legendaryScore += 10 * throne.streak; reasons.push(i18nMsg('k0912',{p0:(throne.streak)})); }
+  if (diff >= 0 && diff <= 10 && !marks.abandon) { legendaryScore += 25; reasons.push(i18nMsg('k0913',{p0:(diff)})); }
   const best = marks.summary && marks.summary.bestHand;
   const entry = sanitizeCampeonesArchiveEntry({
     id: marks.matchId || ('camp-' + Date.now()),
     at: Date.now(), mode: room.settings.mode,
     players: (marks.names || []).slice(),
-    winnerNames: (sides[marks.winnerSide] || []).map((seat) => (marks.names || [])[seat] || 'Jugador'),
+    winnerNames: (sides[marks.winnerSide] || []).map((seat) => (marks.names || [])[seat] || i18nMsg('k0009')),
     scores,
     durationMs: room.match && room.match.startedAt ? Date.now() - room.match.startedAt : 0,
     hands: marks.summary ? marks.summary.handsPlayed : 0,
     streak: throne ? throne.streak : 0,
     legendaryScore, reasons,
     jugada: best ? {
-      name: (marks.names || [])[best.winnerSeat] || 'Jugador',
+      name: (marks.names || [])[best.winnerSeat] || i18nMsg('k0009'),
       points: best.points, hand: best.hand,
       capicua: !!(room.match && room.match.handHistory && room.match.handHistory.some((h) => h.hand === best.hand && h.capicua)),
     } : null,
@@ -790,8 +796,8 @@ function expireInvalidChallenges() {
     const to = snap.get(ch.toKey);
     if (!from || !to || from.status !== 'libre' || to.status !== 'libre') {
       finishChallenge(ch, {
-        from: 'El reto a ' + ch.toName + ' caducó: ya no está libre.',
-        to: 'El reto de ' + ch.fromName + ' caducó.',
+        from: i18nMsg('k0914',{p0:(ch.toName)}),
+        to: i18nMsg('k0915',{p0:(ch.fromName)}),
       });
     }
   }
@@ -869,15 +875,15 @@ function createDirectChallenge(entry, targetId) {
   const snap = connectedSnapshot();
   const from = snap.find((x) => x.key === entry.key);
   const target = snap.find((x) => x.id === String(targetId || ''));
-  if (!from || from.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Solo puedes retar desde la sala general, estando libre.' }); return; }
-  if (!target || target.key === entry.key || target.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: 'Ese jugador ya no está libre para retar.' }); broadcastPresence(true); return; }
+  if (!from || from.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0916') }); return; }
+  if (!target || target.key === entry.key || target.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0917') }); broadcastPresence(true); return; }
   if (pendingChallengeFor(entry.key) || pendingChallengeFor(target.key) || pendingPartnerFor(entry.key) || pendingPartnerFor(target.key)) {
-    sendToPresence(entry, { type: 'challengeNotice', text: 'Ya hay un reto esperando respuesta. Espera a que se resuelva.' });
+    sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0918') });
     return;
   }
   const targetEntry = target.entry || presence.get(target.key);
   if (!targetEntry || !targetEntry.ws || targetEntry.ws.readyState !== 1) {
-    sendToPresence(entry, { type: 'challengeNotice', text: 'Ese jugador ya no está conectado.' });
+    sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0919') });
     broadcastPresence(true);
     return;
   }
@@ -889,8 +895,8 @@ function createDirectChallenge(entry, targetId) {
   };
   ch.timer = setTimeout(() => {
     finishChallenge(ch, {
-      from: ch.toName + ' no respondió al reto.',
-      to: 'El reto de ' + ch.fromName + ' caducó sin respuesta.',
+      from: i18nCat(ch.toName, i18nMsg('k0920')),
+      to: i18nMsg('k0921',{p0:(ch.fromName)}),
     });
     broadcastPresence(true);
   }, CHALLENGE_MS);
@@ -902,7 +908,7 @@ function createDirectChallenge(entry, targetId) {
 }
 function playerFromPresence(entry, seat) {
   const player = {
-    id: 'p' + nextPlayerId++, name: entry.name || 'Jugador',
+    id: 'p' + nextPlayerId++, name: entry.name || i18nMsg('k0009'),
     token: entry.token || ('t' + Math.random().toString(36).slice(2)),
     seat, connected: true, ws: entry.ws, bot: false,
     blocked: new Set(), muted: false, avatar: validAvatar(entry.avatar),
@@ -916,7 +922,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
   if (!ch || !entry || ch.toKey !== entry.key) return;
   const fromEntry = presence.get(ch.fromKey);
   if (!accept) {
-    finishChallenge(ch, { from: ch.toName + ' rechazó tu reto.', to: 'Rechazaste el reto de ' + ch.fromName + '.' });
+    finishChallenge(ch, { from: i18nCat(ch.toName, i18nMsg('k0922')), to: i18nMsg('k0923',{p0:(ch.fromName)}) });
     broadcastPresence(true);
     return;
   }
@@ -924,7 +930,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
   const from = snap.get(ch.fromKey);
   const to = snap.get(ch.toKey);
   if (!fromEntry || !from || !to || from.status !== 'libre' || to.status !== 'libre') {
-    finishChallenge(ch, { from: 'El reto caducó: ya no están los dos libres.', to: 'El reto caducó: ya no están los dos libres.' });
+    finishChallenge(ch, { from: i18nMsg('k0924'), to: i18nMsg('k0924') });
     broadcastPresence(true);
     return;
   }
@@ -943,7 +949,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
     sendPulla(player);
     sendToPresence(e, { type: 'challengeDone', id: ch.id });
   }
-  sendToPresence(fromEntry, { type: 'challengeNotice', text: ch.toName + ' aceptó tu reto. ¡A la mesa!' });
+  sendToPresence(fromEntry, { type: 'challengeNotice', text: i18nCat(ch.toName, i18nMsg('k0925')) });
   pushState(room);
 }
 
@@ -996,8 +1002,8 @@ function cancelPartnerInvitesForRoom(room, text) {
   for (const inv of [...pendingPartnerInvites.values()]) {
     if (inv.roomCode !== room.code) continue;
     finishPartnerInvite(inv, {
-      from: text || ('La invitación a ' + inv.toName + ' caducó.'),
-      to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+      from: text || (i18nMsg('k0926',{p0:(inv.toName)})),
+      to: i18nMsg('k0927',{p0:(inv.fromName)}),
     }, { noPush: true });
   }
 }
@@ -1016,8 +1022,8 @@ function expireInvalidPartnerInvites() {
       && !partnerBlockedBetween(fromPlayer.pid, to.pid));
     if (!valid) {
       finishPartnerInvite(inv, {
-        from: 'La invitación a ' + inv.toName + ' caducó: ya no se puede sentar de tu compañero.',
-        to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+        from: i18nMsg('k0928',{p0:(inv.toName)}),
+        to: i18nMsg('k0927',{p0:(inv.fromName)}),
       });
     }
   }
@@ -1026,24 +1032,24 @@ function createPartnerInvite(entry, room, me, targetId) {
   const aviso = (text) => sendToPresence(entry, { type: 'partnerNotice', text });
   if (!entry || !room || !me || me.bot) return;
   if (room.phase !== 'lobby' || room.settings.mode !== 'parejas' || me.seat === null || me.seat === undefined) {
-    aviso('Solo puedes elegir compañero sentado en una sala Dos Pa\' Dos en espera.');
+    aviso(i18nMsg('k0929'));
     return;
   }
   const toSeat = partnerSeatOf(me.seat);
   const occupant = playerAtSeat(room, toSeat);
   if (occupant && !occupant.bot) {
-    aviso('Tu asiento de enfrente ya está ocupado: ' + occupant.name + ' ya es tu compañero.');
+    aviso(i18nMsg('k0930',{p0:(occupant.name)}));
     return;
   }
   if (pendingPartnerFor(entry.key) || pendingChallengeFor(entry.key)) {
-    aviso('Ya hay una invitación esperando respuesta. Espera a que se resuelva.');
+    aviso(i18nMsg('k0931'));
     return;
   }
   const snap = connectedSnapshot();
   const target = snap.find((x) => x.id === String(targetId || ''));
   if (!target || target.key === entry.key || target.status !== 'libre' || target.busy
     || pendingPartnerFor(target.key) || pendingChallengeFor(target.key)) {
-    aviso('Ese jugador ya no está libre para invitarlo de compañero.');
+    aviso(i18nMsg('k0932'));
     broadcastPresence(true);
     return;
   }
@@ -1052,17 +1058,17 @@ function createPartnerInvite(entry, room, me, targetId) {
   if (myWallet && targetWallet) {
     ensureFriends(myWallet);
     if (findFriendEntry(myWallet.blockedFriends, targetWallet.pid, ensurePublicId(targetWallet))) {
-      aviso('Tienes bloqueado a ' + target.name + ': desbloquéalo en 👥 Mis amigos para invitarlo de compañero.');
+      aviso(i18nMsg('k0933',{p0:(target.name)}));
       return;
     }
   }
   if (partnerBlockedBetween(me.pid, target.pid)) {
-    aviso('No se pudo invitar a ' + target.name + ' de compañero ahora mismo.');
+    aviso(i18nMsg('k0934',{p0:(target.name)}));
     return;
   }
   const targetEntry = target.entry || presence.get(target.key);
   if (!targetEntry || !targetEntry.ws || targetEntry.ws.readyState !== 1) {
-    aviso('Ese jugador ya no está conectado.');
+    aviso(i18nMsg('k0919'));
     broadcastPresence(true);
     return;
   }
@@ -1076,8 +1082,8 @@ function createPartnerInvite(entry, room, me, targetId) {
   };
   inv.timer = setTimeout(() => {
     finishPartnerInvite(inv, {
-      from: inv.toName + ' no respondió a tu invitación de compañero: tu pareja queda aleatoria si no eliges a otro.',
-      to: 'La invitación de compañero de ' + inv.fromName + ' caducó sin respuesta.',
+      from: i18nCat(inv.toName, i18nMsg('k0935')),
+      to: i18nMsg('k0936',{p0:(inv.fromName)}),
     });
     broadcastPresence(true);
   }, PARTNER_MS);
@@ -1095,8 +1101,8 @@ function replyPartnerInvite(entry, inviteId, accept) {
   if (!inv || !entry || inv.toKey !== entry.key) return;
   if (!accept) {
     finishPartnerInvite(inv, {
-      from: inv.toName + ' rechazó ser tu compañero. Puedes elegir a otro o dejarlo aleatorio.',
-      to: 'Rechazaste ser compañero de ' + inv.fromName + '.',
+      from: i18nCat(inv.toName, i18nMsg('k0937')),
+      to: i18nMsg('k0938',{p0:(inv.fromName)}),
     });
     broadcastPresence(true);
     return;
@@ -1115,8 +1121,8 @@ function replyPartnerInvite(entry, inviteId, accept) {
     // Nadie roba un asiento ocupado: si el de enfrente ya se
     // sentó otro, la invitación caduca y cada quien en su sitio.
     finishPartnerInvite(inv, {
-      from: 'La invitación a ' + inv.toName + ' caducó: tu asiento de enfrente ya no está libre.',
-      to: 'La invitación de compañero de ' + inv.fromName + ' caducó: ese asiento ya no está libre.',
+      from: i18nMsg('k0939',{p0:(inv.toName)}),
+      to: i18nMsg('k0940',{p0:(inv.fromName)}),
     });
     broadcastPresence(true);
     return;
@@ -1133,8 +1139,8 @@ function replyPartnerInvite(entry, inviteId, accept) {
   const fromEntry = presence.get(inv.fromKey);
   sendToPresence(fromEntry, { type: 'partnerDone', id: inv.id });
   sendToPresence(entry, { type: 'partnerDone', id: inv.id });
-  sendToPresence(fromEntry, { type: 'partnerNotice', text: '🤝 ' + inv.toName + ' aceptó: ya es tu compañero, sentado enfrente de ti.' });
-  sendToPresence(entry, { type: 'partnerNotice', text: '🤝 Ya estás sentado de compañero de ' + inv.fromName + '. ¡A la mesa!' });
+  sendToPresence(fromEntry, { type: 'partnerNotice', text: i18nCat(i18nCat('🤝 ', inv.toName), i18nMsg('k0941')) });
+  sendToPresence(entry, { type: 'partnerNotice', text: i18nMsg('k0942',{p0:(inv.fromName)}) });
   pushState(room);
   broadcastPresence(true);
 }
@@ -1158,33 +1164,33 @@ const PULLA_TIME_CAP = Number(process.env.DOMINO_PULLA_TIME_CAP) > 0 ? Number(pr
 // el 21 traen premio de semana y el 30 es el gordo del mes.
 const PULLA_CALENDAR = [10, 15, 20, 25, 30, 40, 75, 45, 50, 55, 60, 65, 70, 100, 75, 80, 85, 90, 95, 100, 150, 110, 120, 130, 140, 150, 160, 170, 180, 300];
 const PULLA_RANKS = [
-  { min: 0, name: 'Aprendiz de la Mesa' },
-  { min: 200, name: 'Jugador de Mesa' },
-  { min: 600, name: 'Fichero Fino' },
-  { min: 1500, name: 'Mayoral' },
-  { min: 3000, name: 'Capicúa' },
-  { min: 6000, name: 'Campeón de la Mesa' },
-  { min: 12000, name: 'Leyenda de la Mesa' },
+  { min: 0, name: i18nMsg('k0944') },
+  { min: 200, name: i18nMsg('k0945') },
+  { min: 600, name: i18nMsg('k0946') },
+  { min: 1500, name: i18nMsg('k0947') },
+  { min: 3000, name: i18nMsg('k0948') },
+  { min: 6000, name: i18nMsg('k0949') },
+  { min: 12000, name: i18nMsg('k0950') },
 ];
 const PULLA_RACKS = [
-  { id: 'madera', name: 'Soporte de madera', price: 0, desc: 'El de la casa, como el de tu mesa de verdad.' },
-  { id: 'zinc', name: 'Soporte de zinc', price: 300, desc: 'Brillo de barrio: humilde pero con presencia.' },
-  { id: 'plata', name: 'Soporte de plata', price: 800, desc: 'Para quien ya manda en la mesa.' },
-  { id: 'oro', name: 'Soporte de oro', price: 2000, desc: 'El del campeón: se ve desde la grada.' },
-  { id: 'marmol', name: 'Mármol nacarado con laurel', price: 5000, desc: 'Como la gorda de tu logo: la joya de la mesa.' },
+  { id: 'madera', name: i18nMsg('k0010'), price: 0, desc: i18nMsg('k0951') },
+  { id: 'zinc', name: i18nMsg('k0011'), price: 300, desc: i18nMsg('k0952') },
+  { id: 'plata', name: i18nMsg('k0012'), price: 800, desc: i18nMsg('k0953') },
+  { id: 'oro', name: i18nMsg('k0013'), price: 2000, desc: i18nMsg('k0954') },
+  { id: 'marmol', name: i18nMsg('k0014'), price: 5000, desc: i18nMsg('k0955') },
 ];
 // Tapetes premium por Pullas (Renier, 2026-12-27: «tapetes para
 // las mesas por pullas»): primera colección suya (100/150/200/250 P),
 // además de azul/rojo/blanco gratis. La Habana trae verde en su
 // diseño: se respeta, oscurecido para que la cadena se lea.
 const TAPETES_PREMIUM = [
-  { id: 'cuba-tropical', name: 'Cuba Tropical', price: 100, desc: 'Bandera cubana y paisaje caribeño.' },
-  { id: 'la-habana', name: 'La Habana', price: 150, desc: 'Almendrón rojo, Capitolio y palmeras.' },
-  { id: 'leyenda', name: 'Leyenda del Dominó', price: 200, desc: 'Elegante, negro y dorado con laurel.' },
-  { id: 'rincon-cubano', name: 'Rincón Cubano', price: 250, desc: 'Palmeras, guitarra, sombrero y bandera.' },
-  { id: 'verde-capitolio', name: 'Verde Capitolio', price: 300, desc: 'Tapete verde, palmeras y el Capitolio.' },
-  { id: 'bandera-azul', name: 'Bandera Azul', price: 350, desc: 'Azul bandera con estrella y franjas.' },
-  { id: 'atardecer-morro', name: 'Atardecer del Morro', price: 400, desc: 'Atardecer, palmera y el Morro.' },
+  { id: 'cuba-tropical', name: i18nMsg('k0001'), price: 100, desc: i18nMsg('k0056') },
+  { id: 'la-habana', name: i18nMsg('k0002'), price: 150, desc: i18nMsg('k0057') },
+  { id: 'leyenda', name: i18nMsg('k0058'), price: 200, desc: i18nMsg('k0059') },
+  { id: 'rincon-cubano', name: i18nMsg('k0004'), price: 250, desc: i18nMsg('k0060') },
+  { id: 'verde-capitolio', name: i18nMsg('k0005'), price: 300, desc: i18nMsg('k0061') },
+  { id: 'bandera-azul', name: i18nMsg('k0006'), price: 350, desc: i18nMsg('k0062') },
+  { id: 'atardecer-morro', name: i18nMsg('k0007'), price: 400, desc: i18nMsg('k0063') },
 ];
 function tapetesOwned(w) {
   if (!w) return [];
@@ -1211,11 +1217,11 @@ function tapetesComprados(w) {
 // en la mesa ni en el ranking. Los demás lo ven en la sala, pa' que
 // se antojen. La Corona es solo del Fundador, gratis pa' él.
 const MARCOS_AVATAR = [
-  { id: 'dorado', name: 'Marco Dorado', price: 100, desc: 'Anillo de oro con brillo de campeón.' },
-  { id: 'laurel', name: 'Marco Laurel', price: 150, desc: 'Laurel verde y dorado, como el de tu gorda.' },
-  { id: 'bandera', name: 'Marco Bandera Cubana', price: 200, desc: 'Azul, blanco y rojo alrededor de tu foto.' },
-  { id: 'fuego', name: 'Marco Fuego', price: 250, desc: 'Llamas vivas pa\' quien viene encendido.' },
-  { id: 'corona', name: 'Corona Fundador', price: 0, founderOnly: true, desc: 'Solo pa\' el Fundador de la casa: gratis pa\' ti.' },
+  { id: 'dorado', name: i18nMsg('k0956'), price: 100, desc: i18nMsg('k0957') },
+  { id: 'laurel', name: i18nMsg('k0958'), price: 150, desc: i18nMsg('k0959') },
+  { id: 'bandera', name: i18nMsg('k0960'), price: 200, desc: i18nMsg('k0961') },
+  { id: 'fuego', name: i18nMsg('k0962'), price: 250, desc: i18nMsg('k0963') },
+  { id: 'corona', name: i18nMsg('k0964'), price: 0, founderOnly: true, desc: i18nMsg('k0965') },
 ];
 function marcosOwned(w) {
   if (!w) return [];
@@ -1229,22 +1235,22 @@ function marcosOwned(w) {
 // especiales solo en tu mano (la cadena no cambia, pa' que se lea
 // igual), insignias y placas en las salas. Fundador gratis.
 const FICHAS_ESPECIALES=[
- {id:'madera',name:'Fichas de madera',price:150,desc:'Madera cálida con puntitos oscuros, como las de la casa.'},
- {id:'negra-dorada',name:'Fichas negras y doradas',price:300,desc:'Negro elegante con puntitos dorados.'},
- {id:'marmol',name:'Fichas de mármol',price:400,desc:'Mármol nacarado con laurel, como tu gorda.'},
- {id:'cristal',name:'Fichas de cristal',price:500,desc:'Cristal azulado y brillante, diseño exclusivo.'},
+ {id:'madera',name:i18nMsg('k0966'),price:150,desc:i18nMsg('k0967')},
+ {id:'negra-dorada',name:i18nMsg('k0968'),price:300,desc:i18nMsg('k0969')},
+ {id:'marmol',name:i18nMsg('k0970'),price:400,desc:i18nMsg('k0971')},
+ {id:'cristal',name:i18nMsg('k0972'),price:500,desc:i18nMsg('k0973')},
 ];
 const INSIGNIAS_JUGADOR=[
- {id:'veterano',name:'Insignia Veterano',price:100,icon:'🎖️',desc:'Jugador veterano de la casa.'},
- {id:'maestro',name:'Insignia Maestro del Dominó',price:200,icon:'♟️',desc:'Maestro del dominó, con respeto.'},
- {id:'campeon',name:'Insignia Campeón',price:300,icon:'🏆',desc:'Campeón de la mesa.'},
- {id:'leyenda',name:'Insignia Leyenda',price:400,icon:'👑',desc:'Leyenda viva del Dominó Cubano.'},
+ {id:'veterano',name:i18nMsg('k0974'),price:100,icon:'🎖️',desc:i18nMsg('k0975')},
+ {id:'maestro',name:i18nMsg('k0976'),price:200,icon:'♟️',desc:i18nMsg('k0977')},
+ {id:'campeon',name:i18nMsg('k0978'),price:300,icon:'🏆',desc:i18nMsg('k0979')},
+ {id:'leyenda',name:i18nMsg('k0980'),price:400,icon:'👑',desc:i18nMsg('k0981')},
 ];
 const PLACAS_NOMBRE=[
- {id:'neon',name:'Placa Neón',price:100,desc:'Tu nombre en neón azul en las salas.'},
- {id:'dorada',name:'Placa Dorada',price:200,desc:'Tu nombre en oro con corona.'},
- {id:'bandera',name:'Placa Bandera Cubana',price:250,desc:'Tu nombre con los colores de Cuba.'},
- {id:'fuego',name:'Placa Fuego',price:300,desc:'Tu nombre encendido en las salas.'},
+ {id:'neon',name:i18nMsg('k0982'),price:100,desc:i18nMsg('k0983')},
+ {id:'dorada',name:i18nMsg('k0984'),price:200,desc:i18nMsg('k0985')},
+ {id:'bandera',name:i18nMsg('k0986'),price:250,desc:i18nMsg('k0987')},
+ {id:'fuego',name:i18nMsg('k0988'),price:300,desc:i18nMsg('k0989')},
 ];
 const COSMETICOS={ficha:{catalog:FICHAS_ESPECIALES,ownedField:'tilesOwned',selField:'tileStyle'},insignia:{catalog:INSIGNIAS_JUGADOR,ownedField:'badgesOwned',selField:'badge'},placa:{catalog:PLACAS_NOMBRE,ownedField:'platesOwned',selField:'plate'}};
 function cosmeticosOwned(w,kind){if(!w)return[];const c=COSMETICOS[kind];if(!Array.isArray(w[c.ownedField]))w[c.ownedField]=[];const valid=new Set(c.catalog.map(x=>x.id));w[c.ownedField]=[...new Set(w[c.ownedField].filter(id=>valid.has(id)))];return w[c.ownedField];}
@@ -1433,18 +1439,18 @@ function elegirSocioTapete(player, tapeteId) {
   const tap = TAPETES_PREMIUM.find((t) => t.id === tapeteId);
   if (!gift) {
     sendPulla(player);
-    send(player, { type: 'chatNotice', text: '⭐ Ese tapete de regalo es solo pa\' los Socios Fundadores.' });
+    send(player, { type: 'chatNotice', text: i18nMsg('k0990') });
     return false;
   }
   if (!tap) {
     sendPulla(player);
-    send(player, { type: 'chatNotice', text: '⭐ Elige uno de los 7 tapetes premium de regalo en la Tienda.' });
+    send(player, { type: 'chatNotice', text: i18nMsg('k0991') });
     return false;
   }
   if (gift.elegido) {
     const ya = TAPETES_PREMIUM.find((t) => t.id === gift.tapete);
     sendPulla(player);
-    send(player, { type: 'chatNotice', text: '⭐ Ya elegiste tu tapete de regalo: ' + (ya ? ya.name : gift.tapete) + '. Es una sola elección, socio, y ya es tuyo pa\' siempre.' });
+    send(player, { type: 'chatNotice', text: i18nMsg('k0992',{p0:((ya ? ya.name : gift.tapete))}) });
     return false;
   }
   const provisional = gift.tapete;
@@ -1460,7 +1466,7 @@ function elegirSocioTapete(player, tapeteId) {
   w.updatedAt = pullaNow();
   saveWalletsSoon();
   sendPulla(player);
-  send(player, { type: 'chatNotice', text: '⭐ ¡' + tap.name + ' Edición Tester es tu tapete de regalo, Socio Fundador! Desbloqueado pa\' siempre, sin gastar Pullas. Ya te lo puse en la mesa con su sello.' });
+  send(player, { type: 'chatNotice', text: i18nCat(i18nCat('⭐ ¡', tap.name), i18nMsg('k0993')) });
   return true;
 }
 const wallets = new Map();
@@ -1498,7 +1504,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || 'Jugador', balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
+  return { pid, name: name || i18nMsg('k0009'), balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -1565,7 +1571,7 @@ function sanitizeReplay(raw) {
   const modes = ['parejas', '1v1', 'solo', 'tasajo', 'quincena', 'longana'];
   if (!modes.includes(raw.mode)) return null;
   if (!Array.isArray(raw.names) || raw.names.length < 2 || raw.names.length > 4) return null;
-  const names = raw.names.map((n) => String(n || 'Jugador').trim().slice(0, 60) || 'Jugador');
+  const names = raw.names.map((n) => (typeof n === 'string' && n.trim() ? n.trim().slice(0, 60) : i18nMsg('k0009')));
   if (!Array.isArray(raw.hands) || raw.hands.length > 60) return null;
   const num = (v, max) => Math.min(max || 1000000, Math.max(0, Math.floor(Number(v) || 0)));
   const seatOk = (v) => Number.isInteger(v) && v >= 0 && v < names.length;
@@ -1712,7 +1718,7 @@ function sanitizeRecentResults(raw) {
     seen.add(id);
     out.push({
       id, at: new Date(t).toISOString(),
-      rival: String(r.rival || 'Rival').trim().slice(0, 60) || 'Rival',
+      rival: (typeof r.rival === 'string' && r.rival.trim() ? r.rival.trim().slice(0, 60) : i18nMsg('k0135')),
       myScore: num(r.myScore), rivalScore: num(r.rivalScore),
       won: !!r.won,
       mode: ['parejas', '1v1', 'solo'].includes(r.mode) ? r.mode : '1v1',
@@ -1805,7 +1811,7 @@ function sanitizeVersus(raw) {
     const pollonasGiven = num(row.pollonasGiven); const pollonasReceived = num(row.pollonasReceived);
     const zapatosGiven = num(row.zapatosGiven); const zapatosReceived = num(row.zapatosReceived);
     if (!won && !lost && !pollonasGiven && !pollonasReceived && !zapatosGiven && !zapatosReceived) continue;
-    const name = String(row.name || 'Jugador').trim().slice(0, 20) || 'Jugador';
+    const name = (typeof row.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 20) : i18nMsg('k0009'));
     out[pid] = { name, won, lost, pollonasGiven, pollonasReceived, zapatosGiven, zapatosReceived };
     if (sanitizePublicId(row.friendId)) out[pid].friendId = sanitizePublicId(row.friendId);
     if (Object.keys(out).length >= 200) break;
@@ -1883,7 +1889,7 @@ function sanitizeFriendEntries(raw, max, timeKey) {
     const t = Number(e[timeKey]);
     out.push({
       pid: pid || null, id: id || null,
-      name: censor(String(e.name || 'Jugador')).trim().slice(0, 20) || 'Jugador',
+      name: (typeof e.name === 'string' && censor(e.name).trim() ? censor(e.name).trim().slice(0, 20) : i18nMsg('k0009')),
       [timeKey]: Number.isFinite(t) && t > 0 && t <= Date.now() + 86400000 ? Math.floor(t) : Date.now(),
     });
     if (out.length >= max) break;
@@ -2046,39 +2052,39 @@ function requestFriend(myWallet, targetId) {
   if (!myWallet) return;
   ensureFriends(myWallet); ensurePublicId(myWallet);
   const target = resolveMergedWallet(walletByPublicId(targetId));
-  if (!target || target.mergedIntoPid) { friendNotice(myWallet, 'Ese jugador ya no está en la mesa. No se envió la solicitud.'); return; }
+  if (!target || target.mergedIntoPid) { friendNotice(myWallet, i18nMsg('k0995')); return; }
   ensureFriends(target); ensurePublicId(target);
-  if (target.pid === myWallet.pid) { friendNotice(myWallet, 'No te puedes pedir amistad a ti mismo, campeón.'); return; }
-  if (BOT_NAMES.includes(myWallet.name) || BOT_NAMES.includes(target.name)) { friendNotice(myWallet, 'Las máquinas no tienen amigos en la mesa.'); return; }
+  if (target.pid === myWallet.pid) { friendNotice(myWallet, i18nMsg('k0996')); return; }
+  if (BOT_NAMES.includes(myWallet.name) || BOT_NAMES.includes(target.name)) { friendNotice(myWallet, i18nMsg('k0997')); return; }
   if (findFriendEntry(myWallet.blockedFriends, target.pid, ensurePublicId(target))) {
-    friendNotice(myWallet, 'Tienes bloqueado a ' + target.name + ': desbloquéalo en 👥 Mis amigos para pedirle amistad.'); return;
+    friendNotice(myWallet, i18nMsg('k0998',{p0:(target.name)})); return;
   }
   if (findFriendEntry(target.blockedFriends, myWallet.pid, ensurePublicId(myWallet))) {
-    friendNotice(myWallet, 'No se pudo enviar la solicitud a ' + target.name + '.'); return;
+    friendNotice(myWallet, i18nMsg('k0999',{p0:(target.name)})); return;
   }
-  if (findFriendEntry(myWallet.friends, target.pid, ensurePublicId(target))) { friendNotice(myWallet, 'Ya son amigos, tú y ' + target.name + '.'); friendsChanged(myWallet, target); return; }
+  if (findFriendEntry(myWallet.friends, target.pid, ensurePublicId(target))) { friendNotice(myWallet, i18nMsg('k1000',{p0:(target.name)})); friendsChanged(myWallet, target); return; }
   if (findFriendEntry(myWallet.friendReqOut, target.pid, ensurePublicId(target))
     || findFriendEntry(target.friendReqIn, myWallet.pid, ensurePublicId(myWallet))) {
-    friendNotice(myWallet, 'Ya le pediste amistad a ' + target.name + ': espera su respuesta.'); return;
+    friendNotice(myWallet, i18nMsg('k1001',{p0:(target.name)})); return;
   }
   if (findFriendEntry(myWallet.friendReqIn, target.pid, ensurePublicId(target))) {
-    friendNotice(myWallet, target.name + ' ya te pidió amistad: acéptala en 👥 Mis amigos.'); friendsChanged(myWallet, target); return;
+    friendNotice(myWallet, i18nCat(target.name, i18nMsg('k1002'))); friendsChanged(myWallet, target); return;
   }
   const rejected = findFriendEntry(target.friendReqRejected, myWallet.pid, ensurePublicId(myWallet));
   if (rejected && Date.now() - rejected.at < FRIEND_REJECT_COOLDOWN_MS) {
-    friendNotice(myWallet, 'Todavía no puedes volver a pedirle amistad a ' + target.name + '. Prueba más adelante.'); return;
+    friendNotice(myWallet, i18nMsg('k1003',{p0:(target.name)})); return;
   }
-  if (myWallet.friendReqOut.length >= FRIEND_REQ_OUT_MAX) { friendNotice(myWallet, 'Tienes muchas solicitudes esperando respuesta. Espera a tu gente.'); return; }
-  if (target.friendReqIn.length >= FRIEND_REQ_IN_MAX) { friendNotice(myWallet, 'No se pudo enviar la solicitud a ' + target.name + ' ahora mismo.'); return; }
+  if (myWallet.friendReqOut.length >= FRIEND_REQ_OUT_MAX) { friendNotice(myWallet, i18nMsg('k1004')); return; }
+  if (target.friendReqIn.length >= FRIEND_REQ_IN_MAX) { friendNotice(myWallet, i18nMsg('k1005',{p0:(target.name)})); return; }
   const now = Date.now();
   myWallet.friendReqTimes = myWallet.friendReqTimes.filter((t) => now - t < FRIEND_REQ_WINDOW_MS);
   if (myWallet.friendReqTimes.length >= FRIEND_REQ_MAX) {
-    friendNotice(myWallet, 'Vas muy rápido pidiendo amistades: espera un pelín y sigue con tu gente.'); return;
+    friendNotice(myWallet, i18nMsg('k1006')); return;
   }
   myWallet.friendReqTimes.push(now);
   myWallet.friendReqOut.push({ pid: target.pid, id: ensurePublicId(target), name: target.name, at: now });
   target.friendReqIn.push({ pid: myWallet.pid, id: ensurePublicId(myWallet), name: myWallet.name, at: now });
-  friendNotice(myWallet, '✉️ Solicitud enviada a ' + target.name + '. Cuando la acepte, aparecerá en tus amigos conectados.');
+  friendNotice(myWallet, i18nMsg('k1007',{p0:(target.name)}));
   // Aviso en vivo si está conectado; si no, la ve al entrar en
   // 👥 Mis amigos (queda guardada en su cartera y su respaldo).
   sendToWallet(target, { type: 'friendRequestIn', fromId: ensurePublicId(myWallet), fromName: myWallet.name });
@@ -2090,23 +2096,23 @@ function replyFriend(myWallet, targetId, accept) {
   const target = resolveMergedWallet(walletByPublicId(targetId));
   const pending = target && (findFriendEntry(myWallet.friendReqIn, target.pid, ensurePublicId(target))
     || findFriendEntry(target.friendReqOut, myWallet.pid, ensurePublicId(myWallet)));
-  if (!target || !pending) { friendNotice(myWallet, 'Esa solicitud ya no está esperando.'); friendsChanged(myWallet, target); return; }
+  if (!target || !pending) { friendNotice(myWallet, i18nMsg('k1008')); friendsChanged(myWallet, target); return; }
   ensureFriends(target);
   if (accept) {
     if (findFriendEntry(myWallet.blockedFriends, target.pid, ensurePublicId(target))
       || findFriendEntry(target.blockedFriends, myWallet.pid, ensurePublicId(myWallet))) {
       clearFriendRequestsBetween(myWallet, target);
-      friendNotice(myWallet, 'No se pudo aceptar esa solicitud.');
+      friendNotice(myWallet, i18nMsg('k1009'));
       friendsChanged(myWallet, target); return;
     }
     addFriendPair(myWallet, target);
-    friendNotice(myWallet, '👥 ¡Ya son amigos, tú y ' + target.name + '! Lo verás conectado en Mis amigos.');
-    friendNotice(target, '👥 ' + myWallet.name + ' aceptó tu solicitud. ¡Ya son amigos!');
+    friendNotice(myWallet, i18nMsg('k1010',{p0:(target.name)}));
+    friendNotice(target, i18nCat(i18nCat('👥 ', myWallet.name), i18nMsg('k1011')));
   } else {
     clearFriendRequestsBetween(myWallet, target);
     myWallet.friendReqRejected = [...withoutFriendEntry(myWallet.friendReqRejected, target.pid, ensurePublicId(target)),
       { pid: target.pid, id: ensurePublicId(target), name: target.name, at: Date.now() }].slice(-FRIENDS_MAX);
-    friendNotice(myWallet, 'Rechazaste la solicitud de ' + target.name + '.');
+    friendNotice(myWallet, i18nMsg('k1012',{p0:(target.name)}));
   }
   friendsChanged(myWallet, target);
 }
@@ -2115,10 +2121,10 @@ function removeFriend(myWallet, targetId) {
   ensureFriends(myWallet);
   const target = resolveMergedWallet(walletByPublicId(targetId));
   if (!target || !findFriendEntry(myWallet.friends, target.pid, ensurePublicId(target))) {
-    friendNotice(myWallet, 'Esa persona ya no está en tus amigos.'); friendsChanged(myWallet, target); return;
+    friendNotice(myWallet, i18nMsg('k1013')); friendsChanged(myWallet, target); return;
   }
   removeFriendPair(myWallet, target, true);
-  friendNotice(myWallet, 'Quitaste a ' + target.name + ' de tus amigos.');
+  friendNotice(myWallet, i18nCat(i18nCat('Quitaste a ', target.name), i18nMsg('k1014')));
   friendsChanged(myWallet, target);
 }
 function unblockFriend(myWallet, targetId) {
@@ -2126,9 +2132,9 @@ function unblockFriend(myWallet, targetId) {
   ensureFriends(myWallet);
   const target = resolveMergedWallet(walletByPublicId(targetId));
   const entry = findFriendEntry(myWallet.blockedFriends, target ? target.pid : null, sanitizePublicId(targetId));
-  if (!entry) { friendNotice(myWallet, 'Esa persona no está bloqueada.'); return; }
+  if (!entry) { friendNotice(myWallet, i18nMsg('k1015')); return; }
   myWallet.blockedFriends = withoutFriendEntry(myWallet.blockedFriends, entry.pid, entry.id);
-  friendNotice(myWallet, 'Desbloqueaste a ' + (target ? target.name : entry.name) + '. Ya puede pedirte amistad y escribirte en la mesa.');
+  friendNotice(myWallet, i18nCat(i18nCat(i18nMsg('k1454'), (target ? target.name : entry.name)), i18nMsg('k1016')));
   friendsChanged(myWallet, target);
 }
 function stripFriendPids(list, timeKey) {
@@ -2562,29 +2568,29 @@ function claimDaily(player) {
   const cal = pullaCalendarInfo(w);
   if (!cal.canClaim) { sendPulla(player); return; }
   w.streak = cal.nextStreak; w.lastClaim = cal.today;
-  awardPulla(player, cal.todayReward, 'Día ' + cal.cycleDay + ' de tu calendario', 'diaria');
+  awardPulla(player, cal.todayReward, i18nMsg('k1017',{p0:(cal.cycleDay)}), 'diaria');
 }
 function buyRack(player, rackId) {
   const w = walletOf(player);
   if (!w) return;
   const rack = PULLA_RACKS.find((r) => r.id === rackId);
   if (!rack || w.owned.includes(rack.id)) { sendPulla(player); return; }
-  if (w.balance < rack.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + rack.name + ': cuesta ' + rack.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  if (w.balance < rack.price) { send(player, { type: 'chatNotice', text: i18nMsg('k1018',{p0:(rack.name),p1:(rack.price),p2:(w.balance)}) }); sendPulla(player); return; }
   w.balance -= rack.price; w.owned.push(rack.id); w.rack = rack.id; w.updatedAt = pullaNow();
   saveWalletsSoon();
   sendPulla(player);
-  send(player, { type: 'chatNotice', text: '¡' + rack.name + ' tuyo! Ya luce bajo tus fichas.' });
+  send(player, { type: 'chatNotice', text: i18nCat(i18nCat('¡', rack.name), i18nMsg('k1019')) });
 }
 function buyPhrase(player, phraseId) {
   const w = walletOf(player);
   if (!w) return;
   const price = FRASES_PREMIUM[phraseId];
   if (!price || frasesPremiumOwned(w).includes(phraseId)) { sendPulla(player); return; }
-  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: esa frase ya es tuya, sin gastar Pullas.' }); return; }
-  if (w.balance < price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para esa frase: cuesta ' + price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1020') }); return; }
+  if (w.balance < price) { send(player, { type: 'chatNotice', text: i18nMsg('k1021',{p0:(price),p1:(w.balance)}) }); sendPulla(player); return; }
   w.balance -= price; w.phrasesOwned.push(phraseId); w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
-  send(player, { type: 'chatNotice', text: 'Frase desbloqueada: ' + REACCIONES_FINAL[phraseId].text });
+  send(player, { type: 'chatNotice', text: i18nMsg('k1022',{p0:(REACCIONES_FINAL[phraseId].text)}) });
 }
 function buyTapete(player, tapeteId) {
   const w = walletOf(player);
@@ -2593,27 +2599,27 @@ function buyTapete(player, tapeteId) {
   if (!tap) { sendPulla(player); return; }
   ensureSocioFundador(w);
   const gift = ensureSocio(w);
-  if (gift && gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' es tu tapete de regalo, ya es tuyo sin gastar Pullas. Elígelo arriba.' }); return; }
-  if (gift && !gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: '⭐ Socio Fundador: el ' + tap.name + ' lo tienes provisional de tu regalo. Elige tu tapete de regalo en la Tienda: puedes quedártelo o cambiarlo una vez por otro.' }); return; }
+  if (gift && gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1023',{p0:(tap.name)}) }); return; }
+  if (gift && !gift.elegido && tap.id === gift.tapete) { sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1024',{p0:(tap.name)}) }); return; }
   if (tapetesOwned(w).includes(tap.id)) { sendPulla(player); return; }
-  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: el ' + tap.name + ' ya es tuyo, sin gastar Pullas. Elígelo arriba.' }); return; }
-  if (w.balance < tap.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + tap.name + ': cuesta ' + tap.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1025',{p0:(tap.name)}) }); return; }
+  if (w.balance < tap.price) { send(player, { type: 'chatNotice', text: i18nMsg('k1018',{p0:(tap.name),p1:(tap.price),p2:(w.balance)}) }); sendPulla(player); return; }
   w.balance -= tap.price; w.tapetesOwned.push(tap.id); if (!tapetesComprados(w).includes(tap.id)) w.tapetesComprados.push(tap.id); w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
-  send(player, { type: 'chatNotice', text: '¡' + tap.name + ' tuyo! Elígelo arriba, junto a Azul/Rojo/Blanco.' });
+  send(player, { type: 'chatNotice', text: i18nCat(i18nCat('¡', tap.name), i18nMsg('k1026')) });
 }
 function buyMarco(player, marcoId) {
   const w = walletOf(player);
   if (!w) return;
   const marco = MARCOS_AVATAR.find((m) => m.id === marcoId);
   if (!marco) { sendPulla(player); return; }
-  if (marco.founderOnly && !esFundador(w)) { send(player, { type: 'chatNotice', text: 'La ' + marco.name + ' es solo pa\' el Fundador de la casa.' }); sendPulla(player); return; }
-  if (esFundador(w)) { w.frame = marco.id; w.updatedAt = pullaNow(); saveWalletsSoon(); sendPulla(player); send(player, { type: 'chatNotice', text: '👑 Fundador · precio de socio: el ' + marco.name + ' ya es tuyo y te lo puse en tu foto.' }); return; }
+  if (marco.founderOnly && !esFundador(w)) { send(player, { type: 'chatNotice', text: i18nMsg('k1027',{p0:(marco.name)}) }); sendPulla(player); return; }
+  if (esFundador(w)) { w.frame = marco.id; w.updatedAt = pullaNow(); saveWalletsSoon(); sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1028',{p0:(marco.name)}) }); return; }
   if (marcosOwned(w).includes(marco.id)) { w.frame = marco.id; saveWalletsSoon(); sendPulla(player); return; }
-  if (w.balance < marco.price) { send(player, { type: 'chatNotice', text: 'Te faltan pullas para el ' + marco.name + ': cuesta ' + marco.price + ' y tienes ' + w.balance + '.' }); sendPulla(player); return; }
+  if (w.balance < marco.price) { send(player, { type: 'chatNotice', text: i18nMsg('k1018',{p0:(marco.name),p1:(marco.price),p2:(w.balance)}) }); sendPulla(player); return; }
   w.balance -= marco.price; w.framesOwned.push(marco.id); w.frame = marco.id; w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
-  send(player, { type: 'chatNotice', text: '¡' + marco.name + ' tuyo! Ya luce en tu foto de la sala.' });
+  send(player, { type: 'chatNotice', text: i18nCat(i18nCat('¡', marco.name), i18nMsg('k1029')) });
 }
 function selectMarco(player, marcoId) {
   const w = walletOf(player);
@@ -2623,7 +2629,7 @@ function selectMarco(player, marcoId) {
   w.frame = marcoId; w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
 }
-function buyCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];const item=c.catalog.find(x=>x.id===id);if(!item){sendPulla(player);return;}if(esFundador(w)){w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:'👑 Fundador · precio de socio: '+item.name+' ya es tuyo y te lo puse.'});return;}if(cosmeticosOwned(w,kind).includes(item.id)){w[c.selField]=item.id;saveWalletsSoon();sendPulla(player);return;}if(w.balance<item.price){send(player,{type:'chatNotice',text:'Te faltan pullas para '+item.name+': cuesta '+item.price+' y tienes '+w.balance+'.'});sendPulla(player);return;}w.balance-=item.price;w[c.ownedField].push(item.id);w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:'¡'+item.name+' tuyo! Ya luce en tu mesa.'});}
+function buyCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];const item=c.catalog.find(x=>x.id===id);if(!item){sendPulla(player);return;}if(esFundador(w)){w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:i18nMsg('k1030',{p0:(item.name)})});return;}if(cosmeticosOwned(w,kind).includes(item.id)){w[c.selField]=item.id;saveWalletsSoon();sendPulla(player);return;}if(w.balance<item.price){send(player,{type:'chatNotice',text:i18nMsg('k1031',{p0:(item.name),p1:(item.price),p2:(w.balance)})});sendPulla(player);return;}w.balance-=item.price;w[c.ownedField].push(item.id);w[c.selField]=item.id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);send(player,{type:'chatNotice',text:i18nCat(i18nCat('¡',item.name),i18nMsg('k1032'))});}
 function selectCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];if(!id||id==='ninguno'){w[c.selField]=null;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);return;}if(!cosmeticosEfectivos(w,kind).includes(id)){sendPulla(player);return;}w[c.selField]=id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);}
 function selectRack(player, rackId) {
   const w = walletOf(player);
@@ -2715,7 +2721,7 @@ function recordMatchStats(room, marks) {
           const otherScores = Object.entries(scores).filter(([s2]) => String(s2) !== String(side)).map(([, v]) => Number(v) || 0);
           recent.unshift({
             id: matchId, at: w.lastMatchAt,
-            rival: rivalNames.join(' + ') || 'Rival',
+            rival: rivalNames.join(' + ') || i18nMsg('k0135'),
             myScore: Number(scores[side]) || 0,
             rivalScore: wonSide ? Math.max(0, ...otherScores) : (Number(scores[winnerSide]) || 0),
             won: wonSide, mode, target: [100, 150, 200].includes(Number(room.settings.target)) ? Number(room.settings.target) : 150,
@@ -2745,7 +2751,7 @@ function recordMatchStats(room, marks) {
       for (const rs of rivalSides) {
         for (const rival of humans[rs] || []) {
           if (!rival.p.pid || rival.p.pid === p.pid) continue;
-          const row = versus[rival.p.pid] || (versus[rival.p.pid] = { name: rival.p.name || 'Jugador', won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0, friendId: null });
+          const row = versus[rival.p.pid] || (versus[rival.p.pid] = { name: rival.p.name || i18nMsg('k0009'), won: 0, lost: 0, pollonasGiven: 0, pollonasReceived: 0, zapatosGiven: 0, zapatosReceived: 0, friendId: null });
           row.name = rival.p.name || row.name;
           row.friendId = ensurePublicId(rival.w);
           if (wonSide) {
@@ -2778,9 +2784,9 @@ function awardMatchPullas(room, marks, forced) {
     // Hubo un abandono en un modo individual: victoria limpia, sin
     // inventar extras de pollona/zapato/Culillo.
   } else {
-    if (marks.pollonaSides && marks.pollonaSides.length) { amount += 25; extras.push('pollona +25'); }
-    if (marks.zapatoSides && marks.zapatoSides.length) { amount += 15; extras.push('zapato +15'); }
-    if (marks.culillo) { amount += 25; extras.push('Culillo +25'); }
+    if (marks.pollonaSides && marks.pollonaSides.length) { amount += 25; extras.push(i18nMsg('k1033')); }
+    if (marks.zapatoSides && marks.zapatoSides.length) { amount += 15; extras.push(i18nMsg('k1034')); }
+    if (marks.culillo) { amount += 25; extras.push(i18nMsg('k1035')); }
   }
   winSeats.forEach((seat) => {
     const p = playerAtSeat(room, seat);
@@ -2788,7 +2794,7 @@ function awardMatchPullas(room, marks, forced) {
     if (snap && !snap.bot) {
       const w = snap.pid ? wallets.get(snap.pid) : null;
       if (w) w.wins += 1;
-      if (p && !p.bot) awardPulla(p, amount, 'Victoria' + (extras.length ? ' (' + extras.join(', ') + ')' : ''));
+      if (p && !p.bot) awardPulla(p, amount, i18nMsg('k1036',{p0:((extras.length ? ' (' + extras.join(', ') + ')' : ''))}));
       else if (w) { w.balance += amount; w.lifetime += amount; saveWalletsSoon(); }
     }
   });
@@ -2807,7 +2813,7 @@ setInterval(() => {
       if (w.timeDay !== today) { w.timeDay = today; w.timeEarned = 0; }
       if (w.timeEarned >= PULLA_TIME_CAP) continue;
       w.timeEarned += 1;
-      awardPulla(p, 1, 'Tiempo en la mesa', 'tiempo');
+      awardPulla(p, 1, i18nMsg('k1037'), 'tiempo');
     }
   }
 }, PULLA_TICK_MS);
@@ -3152,7 +3158,7 @@ function addBots(room) {
   const pool = G.shuffle(BOT_NAMES.filter((x) => !usedNames.has(x)));
   for (let seat = 0; seat < n; seat++) {
     if (!playerAtSeat(room, seat)) {
-      const name = pool.shift() || ('Máquina ' + (seat + 1));
+      const name = pool.shift() || (i18nMsg('k1038',{p0:((seat + 1))}));
       usedNames.add(name);
       const bot = { id: 'bot' + nextPlayerId++, name, bot: true, seat, connected: true, token: null, ws: null };
       room.players.set(bot.id, bot);
@@ -3165,7 +3171,7 @@ function removeBots(room) {
 
 // Cierre de sala sin humanos: se paran sus relojes y se borra.
 function deleteRoom(room) {
-  cancelPartnerInvitesForRoom(room, 'La sala se cerró: la invitación de compañero caducó.');
+  cancelPartnerInvitesForRoom(room, i18nMsg('k1039'));
   clearTimeout(room.tasajoTimer);
   const m = room.match;
   if (m) {
@@ -3465,7 +3471,7 @@ function startMatch(room) {
   for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; if (p.seat !== null && p.seat !== undefined) p.watching = false; }
   room.match = {
     n, exited: [], salida: null, startedAt: Date.now(),
-    seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : 'Asiento ' + s; }),
+    seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : i18nMsg('k0139',{p0:(s)}); }),
     winsCounted: [], celebrated: [],
     scores: Array(n).fill(0), handHistory: [], handNumber: 0, dataDoble: false,
     qBoard: null, qSum: 0, qLast: null, qHandScores: Array(n).fill(0), qReachedSeat: null, lBoard: null,
@@ -3733,7 +3739,7 @@ function annulMatch(room, byName) {
   removeBots(room);
   room.phase = 'lobby'; room.match = null; room.tasajoStartAt = null;
   clearTimeout(room.tasajoTimer);
-  broadcast(room, { type: 'matchCancelled', byName: byName || 'La mesa' });
+  broadcast(room, { type: 'matchCancelled', byName: byName || i18nMsg('k1040') });
   pushState(room);
   return true;
 }
@@ -3749,7 +3755,7 @@ function requestCancel(room, player) {
   if (!m || !ACTIVE_PHASES.includes(room.phase)) return false;
   if (!player || player.bot || player.seat === null || player.seat === undefined) return false;
   if (isAbandonedSeat(room, player.seat) || player.tasajoFree) return false;
-  if (m.cancelVote) { send(player, { type: 'chatNotice', text: 'Ya hay una petición de cancelar en la mesa.' }); return false; }
+  if (m.cancelVote) { send(player, { type: 'chatNotice', text: i18nMsg('k1041') }); return false; }
   const others = seatedPlayers(room).filter((p) => !p.bot && p.id !== player.id
     && activeSeats(room).includes(p.seat));
   // Contra máquinas (o solo): cancelar no castiga estadísticas.
@@ -3763,11 +3769,11 @@ function requestCancel(room, player) {
   m.cancelVoteTimer = setTimeout(() => {
     if (!rooms.has(room.code) || !room.match || room.match !== m || !m.cancelVote) return;
     clearCancelVote(room);
-    broadcast(room, { type: 'chatNotice', text: 'La petición de cancelar caducó: la partida sigue.' });
+    broadcast(room, { type: 'chatNotice', text: i18nMsg('k1042') });
     pushState(room);
   }, CANCEL_VOTE_MS);
   m.lastEvent = { type: 'cancelRequest', seat: player.seat };
-  broadcast(room, { type: 'chatNotice', text: player.name + ' pide cancelar la partida sin que cuente. Los demás deciden.' });
+  broadcast(room, { type: 'chatNotice', text: i18nCat(player.name, i18nMsg('k1043')) });
   pushState(room);
   return true;
 }
@@ -3778,7 +3784,7 @@ function voteCancel(room, player, accept) {
   if (!m.cancelVote.pending.includes(seat)) return false;
   if (!accept) {
     clearCancelVote(room);
-    broadcast(room, { type: 'chatNotice', text: player.name + ' no acepta cancelar: la partida sigue.' });
+    broadcast(room, { type: 'chatNotice', text: i18nCat(player.name, i18nMsg('k1044')) });
     pushState(room);
     return true;
   }
@@ -4414,7 +4420,7 @@ function tasajoCountWin(room, seat) {
   if (amount && snap && !snap.bot) {
     const w = snap.pid ? wallets.get(snap.pid) : null;
     if (w) w.wins += 1;
-    if (p && !p.bot) awardPulla(p, amount, 'Carga Tasajo: ' + (place === 0 ? 'primer lugar' : place === 1 ? 'segundo lugar' : 'tercer lugar'));
+    if (p && !p.bot) awardPulla(p, amount, i18nMsg('k1045',{p0:((place === 0 ? i18nMsg('k0482') : place === 1 ? i18nMsg('k0483') : i18nMsg('k0484')))}));
     else if (w) { w.balance += amount; w.lifetime += amount; saveWalletsSoon(); }
   }
 }
@@ -5669,7 +5675,7 @@ function endHand(room, outcome) {
         m.conclusionesCount = (m.conclusionesCount || 0) + 1;
         const endJokes = [{ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS }];
         queueEndJokes(room, endJokes);
-        m.lastEvent = { type: 'tie', longana: true, message: '¡Data empatada! La siguiente data cuenta doble.', endJokes, individual };
+        m.lastEvent = { type: 'tie', longana: true, message: i18nMsg('k1046'), endJokes, individual };
         if (!outcome.tileSound) broadcast(room, { type: 'sound', sound: 'tranque' });
         room.phase = 'handEnd';
         pushState(room);
@@ -5823,7 +5829,7 @@ function endHand(room, outcome) {
     m.conclusionesCount = (m.conclusionesCount || 0) + 1;
     scored.endJokes = [{ kind: 'conclusiones', seats: [], level: drawCierrePhraseIndex(), seq: m.conclusionesCount, dur: END_SIGN_MS }];
     queueEndJokes(room, scored.endJokes);
-    m.lastEvent = { type: 'tie', message: '¡Data empatada! La siguiente data cuenta doble.', playa: scored.playa || [], endJokes: scored.endJokes };
+    m.lastEvent = { type: 'tie', message: i18nMsg('k1046'), playa: scored.playa || [], endJokes: scored.endJokes };
     room.phase = 'handEnd';
     pushState(room);
     // Pausa de conteo: todos viran sus fichas y se ven los puntos de cada
@@ -6025,7 +6031,7 @@ function endMatch(room, forced) {
     marks.winnerSide = String(G.sideOf(bestSeat, mode));
     marks.pollonaSides = []; marks.zapatoSides = []; marks.culillo = null;
     const ap2 = participantAtSeat(room, m.abandonSeat);
-    marks.abandon = { seat: m.abandonSeat, name: (m.seatNames && m.seatNames[m.abandonSeat]) || (ap2 ? ap2.name : 'Un jugador'), continued: true };
+    marks.abandon = { seat: m.abandonSeat, name: (m.seatNames && m.seatNames[m.abandonSeat]) || (ap2 ? ap2.name : i18nMsg('k1049')), continued: true };
   }
   if (forced && forced.winnerSide !== undefined) {
     // Victoria por abandono: sin pollona/zapato/culillo, el marcador
@@ -6033,7 +6039,7 @@ function endMatch(room, forced) {
     marks.winnerSide = String(forced.winnerSide);
     marks.pollonaSides = []; marks.zapatoSides = []; marks.culillo = null;
     const ap = playerAtSeat(room, forced.abandonSeat);
-    marks.abandon = { seat: forced.abandonSeat, name: (m.seatNames && m.seatNames[forced.abandonSeat]) || (ap ? ap.name : 'Un jugador'), voluntary: !!forced.voluntary, reason: forced.reason || null };
+    marks.abandon = { seat: forced.abandonSeat, name: (m.seatNames && m.seatNames[forced.abandonSeat]) || (ap ? ap.name : i18nMsg('k1049')), voluntary: !!forced.voluntary, reason: forced.reason || null };
   }
   // Serie: cada partido suma 1 al bando ganador, pollona incluida
   // (en la serie vale 1; el 2 de la pollona es solo del marcador
@@ -6177,14 +6183,14 @@ wss.on('connection', (ws) => {
       const now = Date.now();
       ws._recoverAttempts = (ws._recoverAttempts || []).filter((t) => now - t < 600000);
       if (ws._recoverAttempts.length >= 8) {
-        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: 'Demasiados intentos seguidos. Espera unos minutos y prueba otra vez. No se borró nada.' }));
+        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: i18nMsg('k1050') }));
         return;
       }
       ws._recoverAttempts.push(now);
       const wRaw = walletByPlayerCode(msg.code);
       const w = resolveMergedWallet(wRaw);
       if (!w || (w.mergedIntoPid && w === wRaw)) {
-        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: w ? 'Esa cuenta ya se unificó con ' + (w.mergedIntoName || 'otra cuenta') + ': entra con la cuenta unida. No se borró nada de este aparato.' : 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se borró nada de este aparato.' }));
+        ws.send(JSON.stringify({ type: 'recoverResult', ok: false, message: w ? i18nMsg('k1051',{p0:((w.mergedIntoName || i18nMsg('k1139')))}) : i18nMsg('k1052') }));
         return;
       }
       ensureStats(w); ensureVersus(w); ensureStreaks(w); ensurePlayerCode(w); ensureSocioFundador(w);
@@ -6192,7 +6198,7 @@ wss.on('connection', (ws) => {
         type: 'recoverResult', ok: true, pid: w.pid, name: w.name,
         playerCode: w.playerCode, avatar: validAvatar(w.avatar),
         backup: pullaPayload(w).backup,
-        message: '¡Historial recuperado, ' + w.name + '! Este aparato ya es tu jugador.',
+        message: i18nMsg('k1053',{p0:(w.name)}),
       }));
       return;
     }
@@ -6236,7 +6242,7 @@ wss.on('connection', (ws) => {
       const now = Date.now();
       ws._mergeAttempts = (ws._mergeAttempts || []).filter((t) => now - t < 600000);
       if (ws._mergeAttempts.length >= 8) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Demasiados intentos seguidos. Espera unos minutos y prueba otra vez. No se unió nada.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: i18nMsg('k1054') }));
         return;
       }
       ws._mergeAttempts.push(now);
@@ -6244,33 +6250,33 @@ wss.on('connection', (ws) => {
       const current = attachWallet(visita, msg);
       registerPresence(ws, msg, me || visita, room);
       if (!current) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Escribe tu nombre en la sala general y entra primero con tu cuenta actual. No se unió nada.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: i18nMsg('k1055') }));
         return;
       }
       ensureMerged(current);
       if (current.mergedIntoPid) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Esta cuenta ya se unificó con ' + (current.mergedIntoName || 'otra cuenta') + ': entra primero con la cuenta unida. No se unió nada.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: i18nMsg('k1056',{p0:((current.mergedIntoName || i18nMsg('k1139')))}) }));
         return;
       }
       const sourceRaw = walletByPlayerCode(msg.code);
       if (!sourceRaw) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Ese código no existe o está mal escrito. Revisa las letras y los números: no se unió nada y no se borró nada.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: i18nMsg('k1057') }));
         return;
       }
       const source = resolveMergedWallet(sourceRaw);
       if (sourceRaw.pid === current.pid || source.pid === current.pid || current.mergedFromPids.includes(sourceRaw.pid)) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, already: true, message: 'Esa cuenta ya está unida a esta (' + current.name + '). No hay nada que duplicar.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, already: true, message: i18nMsg('k1058',{p0:(current.name)}) }));
         return;
       }
       if (source.mergedIntoPid && source === sourceRaw) {
-        ws.send(JSON.stringify({ type: resultType, ok: false, message: 'Esa cuenta ya se unificó con ' + (source.mergedIntoName || 'otra cuenta') + ' y no se puede unir otra vez. No se unió nada.' }));
+        ws.send(JSON.stringify({ type: resultType, ok: false, message: i18nMsg('k1059',{p0:((source.mergedIntoName || i18nMsg('k1139')))}) }));
         return;
       }
       if (msg.type === 'mergePreview') {
         ws.send(JSON.stringify({
           type: resultType, ok: true,
           current: mergeSummary(current), source: mergeSummary(source),
-          message: 'Revisa y confirma: se sumará a tu cuenta actual.',
+          message: i18nMsg('k1060'),
         }));
         return;
       }
@@ -6285,12 +6291,12 @@ wss.on('connection', (ws) => {
       }
       const sourceEntry = presence.get('pid:' + source.pid);
       if (sourceEntry && sourceEntry.ws !== ws) {
-        sendToPresence(sourceEntry, { type: 'mergeNotice', text: '👑 Tu cuenta ' + sourceName + ' se unificó: ahora eres ' + current.name + ', con todo sumado.' });
+        sendToPresence(sourceEntry, { type: 'mergeNotice', text: i18nMsg('k1061',{p0:(sourceName),p1:(current.name)}) });
         sendToPresence(sourceEntry, pullaPayload(current));
       }
       ws.send(JSON.stringify({
         type: resultType, ok: true, name: current.name, summary: mergeSummary(current),
-        message: '👑 ¡Cuentas unificadas! Ahora eres ' + current.name + ': pullas, historial, amigos, tapetes y frases sumados, sin duplicar. Abre la app en el otro aparato para que también guarde la copia nueva.',
+        message: i18nMsg('k1062',{p0:(current.name)}),
       }));
       sendPulla(visita);
       broadcastPresence(true);
@@ -6313,7 +6319,7 @@ wss.on('connection', (ws) => {
       const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
       const myWallet = attachWallet(visita, msg);
       registerPresence(ws, msg, me || visita, room);
-      if (!myWallet) { ws.send(JSON.stringify({ type: 'friendNotice', text: 'Escribe tu nombre en la sala general para tener amigos en la mesa.' })); return; }
+      if (!myWallet) { ws.send(JSON.stringify({ type: 'friendNotice', text: i18nMsg('k1063') })); return; }
       if (msg.type === 'friendRequest') requestFriend(myWallet, msg.targetId);
       else if (msg.type === 'friendReply') replyFriend(myWallet, msg.targetId, !!msg.accept);
       else if (msg.type === 'friendRemove') removeFriend(myWallet, msg.targetId);
@@ -6343,22 +6349,22 @@ wss.on('connection', (ws) => {
       // discreto «👁️ X está mirando».
       const targetRoom = [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''));
       if (!targetRoom || !(targetRoom.settings.publicChallenge || targetRoom.settings.campeones)) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida ya no está en curso.' }));
+        ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1064') }));
         broadcastPresence(true);
         return;
       }
       if (targetRoom.phase === 'lobby') {
-        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida todavía no empezó: entra por el reto libre y siéntate.' }));
+        ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1065') }));
         broadcastPresence(true);
         return;
       }
       if (!ACTIVE_PHASES.includes(targetRoom.phase)) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Esa partida ya terminó.' }));
+        ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1066') }));
         broadcastPresence(true);
         return;
       }
       const name = censor(msg.name || '').trim().slice(0, 20);
-      if (!name) { ws.send(JSON.stringify({ type: 'error', message: 'Escribe tu nombre para mirar la partida.' })); return; }
+      if (!name) { ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1067') })); return; }
       room = targetRoom;
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
       if (existing) {
@@ -6375,7 +6381,7 @@ wss.on('connection', (ws) => {
         return;
       }
       if (spectatorsOf(room).length >= SPECTATOR_MAX) {
-        ws.send(JSON.stringify({ type: 'error', message: 'La grada está llena ahora mismo. Prueba en un rato.' }));
+        ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1068') }));
         room = null;
         return;
       }
@@ -6389,7 +6395,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.type === 'create') {
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
+      me = { id: 'p' + nextPlayerId++, name: (typeof msg.name === 'string' && censor(msg.name).trim() ? censor(msg.name).slice(0, 20) : i18nMsg('k0009')), token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: 0, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
       room = newRoom(me);
       room.settings.publicChallenge = !!msg.publicChallenge;
@@ -6404,11 +6410,11 @@ wss.on('connection', (ws) => {
       room = msg.type === 'joinPublic'
         ? [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''))
         : rooms.get(String(msg.code || '').toUpperCase());
-      if (!room) { ws.send(JSON.stringify({ type: 'error', message: msg.type === 'joinPublic' ? 'Ese reto ya no está esperando.' : 'Esa sala no existe. Revisa el código.' })); broadcastPresence(true); return; }
+      if (!room) { ws.send(JSON.stringify({ type: 'error', code: msg.type === 'joinPublic' ? 'reto-no-espera' : 'sala-no-existe', message: msg.type === 'joinPublic' ? i18nMsg('k1069') : i18nMsg('k1070') })); broadcastPresence(true); return; }
       const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
       if (msg.type === 'joinPublic' && !existing
         && (!room.settings.publicChallenge || room.phase !== 'lobby' || seatCapacity(room) - seatedPlayers(room).length <= 0)) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Ese reto ya no está esperando.' }));
+        ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1069') }));
         broadcastPresence(true);
         return;
       }
@@ -6433,7 +6439,7 @@ wss.on('connection', (ws) => {
         pushState(room);
         return;
       }
-      me = { id: 'p' + nextPlayerId++, name: censor(msg.name || 'Jugador').slice(0, 20) || 'Jugador', token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
+      me = { id: 'p' + nextPlayerId++, name: (typeof msg.name === 'string' && censor(msg.name).trim() ? censor(msg.name).slice(0, 20) : i18nMsg('k0009')), token: msg.token || ('t' + Math.random().toString(36).slice(2)), seat: null, connected: true, ws, bot: false, blocked: new Set(), muted: false, avatar: validAvatar(msg.avatar) };
       attachWallet(me, msg);
       // Asiento libre si la partida no empezó. Sin elegir
       // compañero, el emparejamiento sigue como hasta ahora:
@@ -6486,7 +6492,7 @@ wss.on('connection', (ws) => {
         if (!room.publicId) room.publicId = 'reto' + Math.random().toString(36).slice(2, 12);
         // Si la sala deja de ser Dos Pa' Dos, la invitación de
         // compañero ya no tiene sentido: caduca limpia.
-        if (room.settings.mode !== 'parejas') cancelPartnerInvitesForRoom(room, 'La sala ya no es Dos Pa\' Dos: la invitación de compañero caducó.');
+        if (room.settings.mode !== 'parejas') cancelPartnerInvitesForRoom(room, i18nMsg('k1071'));
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCapacity(room);
           for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
@@ -6502,7 +6508,7 @@ wss.on('connection', (ws) => {
         // Asiento reservado pa' un compañero invitado: no se roba.
         const reserva = pendingPartnerForSeat(room.code, seat);
         if (reserva && reserva.fromPlayerId !== me.id) {
-          send(me, { type: 'partnerNotice', text: 'Ese asiento está reservado pa\' ' + reserva.toName + ', compañero invitado de ' + reserva.fromName + '. Espera su respuesta.' });
+          send(me, { type: 'partnerNotice', text: i18nMsg('k1072',{p0:(reserva.toName),p1:(reserva.fromName)}) });
           break;
         }
         if (occupant && occupant.bot) room.players.delete(occupant.id);
@@ -6511,8 +6517,8 @@ wss.on('connection', (ws) => {
         for (const inv of [...pendingPartnerInvites.values()]) {
           if (inv.roomCode === room.code && inv.fromPlayerId === me.id && seat !== inv.fromSeat) {
             finishPartnerInvite(inv, {
-              from: 'Te cambiaste de asiento: la invitación a ' + inv.toName + ' caducó.',
-              to: 'La invitación de compañero de ' + inv.fromName + ' caducó.',
+              from: i18nMsg('k1073',{p0:(inv.toName)}),
+              to: i18nMsg('k0927',{p0:(inv.fromName)}),
             }, { noPush: true });
           }
         }
@@ -6531,7 +6537,7 @@ wss.on('connection', (ws) => {
         // Al empezar, cualquier invitación de compañero esperando
         // caduca: la mesa arranca con los sentados (y máquinas si
         // el anfitrión rellenó), como hasta ahora.
-        cancelPartnerInvitesForRoom(room, 'La partida empezó: la invitación de compañero caducó.');
+        cancelPartnerInvitesForRoom(room, i18nMsg('k1074'));
         const r = startMatch(room);
         if (r.waiting) send(me, { type: 'waiting', missing: r.missing });
         else if (r.error) send(me, { type: 'error', message: r.error });
@@ -6614,7 +6620,7 @@ wss.on('connection', (ws) => {
         const texto = CAMPEONES_REACCIONES[String(msg.reaccion || '')];
         if (!room.settings.campeones || !texto || me.bot) break;
         if (me.seat !== null && me.seat !== undefined) break;
-        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        if (me.muted) { send(me, { type: 'chatNotice', text: i18nMsg('k1075') }); break; }
         const now = Date.now();
         if (me.lastCampeonesReactionAt && now - me.lastCampeonesReactionAt < 2000) break;
         me.lastCampeonesReactionAt = now;
@@ -6642,14 +6648,14 @@ wss.on('connection', (ws) => {
       case 'campeonesReplay': {
         if (!room.settings.campeones || me.bot) break;
         const entry = campeonesArchive.find((e) => e.id === String(msg.id || ''));
-        if (!entry || !entry.replay) { send(me, { type: 'chatNotice', text: 'Esa partida del archivo no trae grabación.' }); break; }
+        if (!entry || !entry.replay) { send(me, { type: 'chatNotice', text: i18nMsg('k1076') }); break; }
         send(me, { type: 'campeonesReplay', id: entry.id, replay: entry.replay });
         break;
       }
       case 'chat': {
-        const text = censor(msg.text);
-        if (!text.trim()) break;
-        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        const text = QUICK_CHAT_KEYS.includes(msg.quickKey) ? i18nMsg(msg.quickKey) : censor(msg.text);
+        if (typeof text === 'string' && !text.trim()) break;
+        if (me.muted) { send(me, { type: 'chatNotice', text: i18nMsg('k1075') }); break; }
         const chatMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text, seat: me.seat, at: Date.now() };
         // Cada quien recibe el chat salvo de las personas que haya bloqueado.
         for (const p of room.players.values()) {
@@ -6662,11 +6668,11 @@ wss.on('connection', (ws) => {
       case 'sticker': {
         const sticker = String(msg.sticker || '');
         if (!Object.prototype.hasOwnProperty.call(STICKERS, sticker)) break;
-        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        if (me.muted) { send(me, { type: 'chatNotice', text: i18nMsg('k1075') }); break; }
         const now = Date.now();
         if (me.lastStickerAt && now - me.lastStickerAt < 2000) break; // antispam: 1 cada 2 s
         me.lastStickerAt = now;
-        const stickerMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: '[Sticker] ' + STICKERS[sticker], sticker, seat: me.seat, at: now };
+        const stickerMsg = { type: 'chat', id: room.nextChatId++, fromId: me.id, name: me.name, text: i18nMsg('k1077',{p0:(STICKERS[sticker])}), sticker, seat: me.seat, at: now };
         for (const p of room.players.values()) {
           if (p.bot) continue;
           if (p.blocked && p.blocked.has(me.id)) continue;
@@ -6686,8 +6692,8 @@ wss.on('connection', (ws) => {
         if (esPerdedor && !reaccionesPerdedor(room, me.seat).includes(reaccion)) break;
         if (esMesa && !reaccionesMesa(room, me.seat).includes(reaccion)) break;
         if (esFinal && !reaccionesFinal(room, me.seat).includes(reaccion)) break;
-        if (esFinal && reaccion in FRASES_PREMIUM && !frasesPremiumEfectivas(walletOf(me)).includes(reaccion)) { send(me, { type: 'chatNotice', text: 'Esa frase es premium: desbloquéala con ' + FRASES_PREMIUM[reaccion] + ' pullas en Tu Pulla.' }); break; }
-        if (me.muted) { send(me, { type: 'chatNotice', text: 'Tu chat está silenciado en esta sala por reportes de la mesa.' }); break; }
+        if (esFinal && reaccion in FRASES_PREMIUM && !frasesPremiumEfectivas(walletOf(me)).includes(reaccion)) { send(me, { type: 'chatNotice', text: i18nMsg('k1078',{p0:(FRASES_PREMIUM[reaccion])}) }); break; }
+        if (me.muted) { send(me, { type: 'chatNotice', text: i18nMsg('k1075') }); break; }
         const now = Date.now();
         if (me.lastReaccionAt && now - me.lastReaccionAt < 3000) break; // antispam: 1 cada 3 s
         me.lastReaccionAt = now;
@@ -6708,13 +6714,13 @@ wss.on('connection', (ws) => {
         const reason = ['insulto', 'acoso', 'sexual', 'spam', 'otro'].includes(msg.reason) ? msg.reason : 'otro';
         room.reports.push({ by: me.id, byName: me.name, targetId: target.id, targetName: target.name, chatId: Number(msg.chatId) || null, text: censor(msg.text || '').slice(0, 300), reason, at: Date.now() });
         if (room.reports.length > 200) room.reports.splice(0, room.reports.length - 200);
-        send(me, { type: 'chatNotice', text: 'Reporte enviado. Gracias por cuidar la mesa.' });
+        send(me, { type: 'chatNotice', text: i18nMsg('k1079') });
         const distinctReporters = new Set(room.reports.filter((r) => r.targetId === target.id).map((r) => r.by));
         if (distinctReporters.size >= 2 && !target.muted) {
           target.muted = true;
-          send(target, { type: 'chatNotice', text: 'Tu chat quedó silenciado en esta sala por reportes de la mesa. Puedes seguir jugando.' });
+          send(target, { type: 'chatNotice', text: i18nMsg('k1080') });
           const host = room.players.get(room.hostId);
-          if (host && host.id !== target.id) send(host, { type: 'chatNotice', text: 'Moderación: el chat de ' + target.name + ' quedó silenciado por reportes.' });
+          if (host && host.id !== target.id) send(host, { type: 'chatNotice', text: i18nMsg('k1081',{p0:(target.name)}) });
         }
         break;
       }
@@ -6744,7 +6750,7 @@ wss.on('connection', (ws) => {
           sendPullaToWallet(targetWallet);
           broadcastPresence(true);
         }
-        send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : ('Bloqueaste a ' + target.name + '. No verás sus mensajes ni podrá pedirte amistad.') });
+        send(me, { type: 'chatNotice', text: msg.unblock ? ('Desbloqueaste a ' + target.name + '.') : (i18nCat(i18nCat('Bloqueaste a ', target.name), i18nMsg('k1082'))) });
         break;
       }
       case 'avatar': {
