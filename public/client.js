@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-29-53';
+const CLIENT_BUILD = '2026-12-29-54';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -5302,9 +5302,11 @@ window.__dominoUiSounds = {
 // Principio de salsa libre de derechos que Renier trajo y aprobó de
 // oído (2026-12-22, «la musica esta perfecta»): assets/musica-sala.mp3,
 // bucle de ~40 s con enlace suave, bajito de fondo mientras se
-// configura la mesa (pantalla inicial y sala); al empezar la partida
-// se apaga para no distraer ni tapar el toc toc, y vuelve a la sala
-// al terminar. Si el archivo no carga, cae a la timba sintetizada de
+// configura la mesa (pantalla inicial y sala) y, desde el
+// 2026-12-29 a petición de Renier, también durante la partida pero
+// más bajo todavía, con botón 🎵 Música en la barra de la mesa para
+// silenciarla quien no la quiera escuchar. Si el archivo no carga,
+// cae a la timba sintetizada de
 // abajo (bucle original de 2 compases a 122 bpm con WebAudio).
 const MUSIC_BPM = 122;
 const MUSIC_STEP_DUR = 60 / MUSIC_BPM / 2; // una corchea
@@ -5328,6 +5330,9 @@ const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
 const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null, pageHidden: false };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
 const MUSIC_FILE_VOLUME = 0.35; // bajito de sala
+const MUSIC_FILE_VOLUME_TABLE = 0.12; // en la partida, más bajo todavía
+const MUSIC_SYNTH_GAIN = 0.72; // timba de respaldo en sala
+const MUSIC_SYNTH_GAIN_TABLE = 0.25; // timba de respaldo en la partida
 function musicFile() {
   if (!MUSIC.file) {
     const a = new Audio('assets/musica-sala.mp3');
@@ -5402,13 +5407,22 @@ function musicBus() {
   }
   return MUSIC.gainNode;
 }
-// Solo suena configurando la mesa: pantalla inicial (sin sala) y sala,
-// y solo con la app a la vista: al minimizar, cambiar de pestaña o
-// bloquear la pantalla se calla (fallo cazado por Renier el
-// 2026-12-22: «al minimizar la app, sigue sonando la musica»).
+// Suena en la pantalla inicial, en la sala y también en la mesa de
+// la partida (Renier, 2026-12-29), ahí más bajo y con su botón para
+// silenciarla. Solo con la app a la vista: al minimizar, cambiar de
+// pestaña o bloquear la pantalla se calla (fallo cazado por Renier
+// el 2026-12-22: «al minimizar la app, sigue sonando la musica»).
+function musicInTable() {
+  return !!(state && state.phase && state.phase !== 'lobby');
+}
+function musicTargetVolume() {
+  return musicInTable() ? MUSIC_FILE_VOLUME_TABLE : MUSIC_FILE_VOLUME;
+}
+function musicTargetGain() {
+  return musicInTable() ? MUSIC_SYNTH_GAIN_TABLE : MUSIC_SYNTH_GAIN;
+}
 function musicShouldPlay() {
-  return MUSIC.enabled && !MUSIC.pageHidden && !document.hidden &&
-    (!state || state.phase === 'lobby');
+  return MUSIC.enabled && !MUSIC.pageHidden && !document.hidden;
 }
 // Pausa inmediata, sin fundido: el mp3 se para en seco y la timba
 // sintetizada de respaldo corta su bucle y su ganancia a cero, para
@@ -5426,8 +5440,8 @@ function musicPauseNow() {
     }
   } catch (e) { /* sin audio: el juego sigue */ }
 }
-// Al volver a la vista reanuda solo si sigue en sala, la preferencia
-// sigue activada y no está en partida (eso lo decide updateMusic).
+// Al volver a la vista reanuda solo si la preferencia sigue
+// activada (eso lo decide updateMusic, con el volumen de cada sitio).
 function musicResumeIfVisible() {
   if (document.hidden) return;
   MUSIC.pageHidden = false;
@@ -5461,12 +5475,16 @@ function updateMusic() {
     const now = ctx.currentTime;
     if (musicShouldPlay() && MUSIC.fileOk) {
       // Salsa de Renier en bucle bajito; la timba sintetizada calla.
+      // En la mesa baja a MUSIC_FILE_VOLUME_TABLE y al volver a la
+      // sala sube otra vez, con fundido, sin cortar el bucle.
       musicSynthStop(ctx, bus);
       const a = musicFile();
       if (a.paused) {
         const p = a.play();
         if (p && p.catch) p.catch(() => { /* sin gesto aún: reintenta al próximo toque */ });
-        musicFileFade(MUSIC_FILE_VOLUME);
+        musicFileFade(musicTargetVolume());
+      } else if (Math.abs(a.volume - musicTargetVolume()) > 0.01 && !MUSIC.fadeTimer) {
+        musicFileFade(musicTargetVolume());
       }
     } else if (musicShouldPlay() && !MUSIC.timer) {
       // El archivo no cargó: timba sintetizada de respaldo.
@@ -5474,13 +5492,20 @@ function updateMusic() {
       MUSIC.step = 0; MUSIC.nextTime = now + 0.08;
       bus.gain.cancelScheduledValues(now);
       bus.gain.setValueAtTime(bus.gain.value, now);
-      bus.gain.linearRampToValueAtTime(0.72, now + 1.2); // entra suave, un pelín más alto
+      bus.gain.linearRampToValueAtTime(musicTargetGain(), now + 1.2); // entra suave
       MUSIC.timer = setInterval(() => {
         while (MUSIC.nextTime < ctx.currentTime + 0.35) {
           musicScheduleStep(ctx, bus, MUSIC.step % MUSIC_STEPS, MUSIC.nextTime);
           MUSIC.scheduled++; MUSIC.step++; MUSIC.nextTime += MUSIC_STEP_DUR;
         }
       }, 100);
+    } else if (musicShouldPlay() && MUSIC.timer) {
+      // La timba ya suena: solo ajustar su volumen al sitio (sala/mesa).
+      if (Math.abs(bus.gain.value - musicTargetGain()) > 0.01) {
+        bus.gain.cancelScheduledValues(now);
+        bus.gain.setValueAtTime(bus.gain.value, now);
+        bus.gain.linearRampToValueAtTime(musicTargetGain(), now + 0.6);
+      }
     } else if (!musicShouldPlay()) {
       musicSynthStop(ctx, bus);
       if (MUSIC.file && !MUSIC.file.paused) musicFileFade(0, () => MUSIC.file.pause());
@@ -5489,11 +5514,14 @@ function updateMusic() {
   } catch (e) { /* sin audio: el juego sigue */ }
 }
 function updateMusicBtn() {
-  const b = $('musicBtn'); if (!b) return;
-  b.textContent = MUSIC.enabled ? tx('k0847') : tx('k0848');
-  b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
+  // Los dos botones (cabecera y barra de la mesa) siempre a la par.
+  for (const id of ['musicBtn', 'musicBtnTable']) {
+    const b = $(id); if (!b) continue;
+    b.textContent = MUSIC.enabled ? tx('k0847') : tx('k0848');
+    b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
+  }
 }
-$('musicBtn').onclick = () => {
+function toggleMusic() {
   // Clic distinto por estado: al apagar suena antes de silenciar y
   // al encender, ya con el sonido activado.
   if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOff');
@@ -5501,7 +5529,10 @@ $('musicBtn').onclick = () => {
   if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOn');
   try { localStorage.setItem('dominoMusica', MUSIC.enabled ? 'on' : 'off'); } catch (e) {}
   updateMusic();
-};
+}
+$('musicBtn').onclick = toggleMusic;
+const musicBtnTableEl = $('musicBtnTable');
+if (musicBtnTableEl) musicBtnTableEl.onclick = toggleMusic;
 updateMusicBtn();
 // Acceso para las comprobaciones automáticas y la muestra de audio.
 window.__dominoMusic = {
@@ -5512,6 +5543,7 @@ window.__dominoMusic = {
     fileVolume: MUSIC.file ? MUSIC.file.volume : 0,
     scheduled: MUSIC.scheduled,
     gain: MUSIC.gainNode ? MUSIC.gainNode.gain.value : 0, phase: state ? state.phase : null,
+    inTable: musicInTable(), targetVolume: musicTargetVolume(), targetGain: musicTargetGain(),
     pageHidden: MUSIC.pageHidden,
   }),
 };
@@ -5721,6 +5753,7 @@ function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&a
 // sin recargar ni perder la partida; la mesa queda igual.
 window.addEventListener('domino-langchange', () => {
   try { paintTapete(); } catch (e) {}
+  try { updateMusicBtn(); } catch (e) {}
   try { renderNickChips(); } catch (e) {}
   try { buildStickerPanel(); } catch (e) {}
   try { if (presenceData && (presenceData.connected.length || presenceData.challenges.length || presenceData.liveMatches.length || presenceData.friends)) renderPresence(presenceData); } catch (e) {}
