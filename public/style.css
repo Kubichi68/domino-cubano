@@ -501,8 +501,16 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 @media (max-width:480px){
   .quickBtn{font-size:13px;padding:9px 1px}
 }
-#challengeBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:90;overflow:auto}
-#challengeBox.hidden{display:none}
+#challengeBox,#challengeCfgBox{position:fixed;inset:0;background:rgba(0,10,40,.62);z-index:90;overflow:auto}
+#challengeBox.hidden,#challengeCfgBox.hidden{display:none}
+/* Configurar la sala al retar a un amigo (Renier, 2026-12-29):
+   mismo modal y mismas tarjetas de colores que la sala de espera,
+   sin cambiar el diseño; solo se apilan los selectores. */
+.challengeCfgCard{margin:4vh auto}
+.challengeCfgGrid{display:grid;gap:8px;text-align:left;margin:10px 0}
+.challengeCfgGrid .selBox{display:block}
+.challengeCfgGrid select{width:100%}
+#challengeCfg{font-weight:800;font-size:16px}
 .challengeCard{max-width:420px;margin:12vh auto;text-align:center}
 .challengeCard h3{margin-top:0}
 #challengeText{font-size:20px;font-weight:800}

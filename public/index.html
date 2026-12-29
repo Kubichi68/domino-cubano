@@ -14,7 +14,7 @@
 <meta property="og:title" content="" data-i18n-content="k1140">
 <meta property="og:description" content="" data-i18n-content="k1142">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-29-43">
+<link rel="stylesheet" href="style.css?v=2026-12-29-44">
 </head>
 <body>
 <header>
@@ -166,6 +166,13 @@
     <div id="partnerList" class="presenceList"></div>
   </div>
   <div id="hostSettings" class="hidden">
+    <label class="selBox selSerie"><span data-i18n="k1248"></span>
+      <select id="serieSel">
+        <option value="libre" selected data-i18n="k1249"></option>
+        <option value="uno" data-i18n="k1250"></option>
+        <option value="mejor3" data-i18n="k1251"></option>
+      </select>
+    </label>
     <label class="selBox selModalidad"><span data-i18n="k1242"></span> <img id="tasajoSack" class="hidden" src="assets/saco-tasajo.png" alt="" data-i18n-alt="k1243">
       <select id="modeSel">
         <option value="parejas" data-i18n="k0091"></option>
@@ -184,13 +191,6 @@
     </label>
     <label id="jugadoresBox" class="selBox selModalidad hidden"><span data-i18n="k1247"></span>
       <select id="jugadoresSel"><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select>
-    </label>
-    <label class="selBox selSerie"><span data-i18n="k1248"></span>
-      <select id="serieSel">
-        <option value="libre" selected data-i18n="k1249"></option>
-        <option value="uno" data-i18n="k1250"></option>
-        <option value="mejor3" data-i18n="k1251"></option>
-      </select>
     </label>
     <label class="optCard optCampeones"><input type="checkbox" id="campeonesChk"><span class="optIcon" aria-hidden="true">🏆</span><span class="optText"><span data-i18n="k1252"></span></span></label>
     <label class="optCard"><input type="checkbox" id="sinMaquinasChk" checked><span class="optIcon" aria-hidden="true">👥</span><span class="optText"><span data-i18n="k1253"></span></span></label>
@@ -363,8 +363,46 @@
   <div class="card challengeCard">
     <h3><span data-i18n="k1337"></span></h3>
     <p id="challengeText"></p>
+    <p id="challengeCfg" class="hint"></p>
     <p class="hint"><span data-i18n="k1338"></span> <b id="challengeSecs">30</b> <span data-i18n="k1339"></span></p>
     <div class="row"><button id="challengeAcceptBtn" class="big"><span data-i18n="k1340"></span></button><button id="challengeRejectBtn" class="big alt"><span data-i18n="k0084"></span></button></div>
+  </div>
+</div>
+
+<div id="challengeCfgBox" class="modal hidden" role="dialog" aria-live="polite">
+  <div class="card challengeCard challengeCfgCard">
+    <h3 id="challengeCfgTitle"></h3>
+    <p class="hint"><span data-i18n="k1468"></span></p>
+    <div class="challengeCfgGrid">
+      <label class="selBox selSerie"><span data-i18n="k1248"></span>
+        <select id="cfgSerieSel">
+          <option value="libre" selected data-i18n="k1249"></option>
+          <option value="uno" data-i18n="k1250"></option>
+          <option value="mejor3" data-i18n="k1251"></option>
+        </select>
+      </label>
+      <label class="selBox selModalidad"><span data-i18n="k1242"></span>
+        <select id="cfgModeSel">
+          <option value="1v1" data-i18n="k0092"></option>
+          <option value="parejas" data-i18n="k0091"></option>
+          <option value="solo" data-i18n="k0093"></option>
+          <option value="tasajo" data-i18n="k0094"></option>
+          <option value="quincena" data-i18n="k0095"></option>
+          <option value="longana" data-i18n="k0096"></option>
+        </select>
+      </label>
+      <label class="selBox selTantos"><span data-i18n="k1244"></span>
+        <select id="cfgTargetSel"><option>100</option><option selected>150</option><option>200</option></select>
+      </label>
+      <label class="selBox selRitmo"><span data-i18n="k1245"></span>
+        <select id="cfgPaceSel"><option value="clasica" data-i18n="k0097"></option><option value="expres" data-i18n="k1246"></option><option value="minuto" data-i18n="k0099"></option></select>
+      </label>
+      <label id="cfgJugadoresBox" class="selBox selModalidad hidden"><span data-i18n="k1247"></span>
+        <select id="cfgJugadoresSel"><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select>
+      </label>
+    </div>
+    <p class="hint"><span data-i18n="k1473"></span></p>
+    <div class="row"><button id="challengeCfgSendBtn" type="button" class="big"><span data-i18n="k1469"></span></button><button id="challengeCfgCancelBtn" type="button" class="big alt"><span data-i18n="k1470"></span></button></div>
   </div>
 </div>
 
@@ -429,7 +467,7 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="i18n.js?v=2026-12-29-43"></script>
-<script src="client.js?v=2026-12-29-43"></script>
+<script src="i18n.js?v=2026-12-29-44"></script>
+<script src="client.js?v=2026-12-29-44"></script>
 </body>
 </html>

@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-29-43';
+const CLIENT_BUILD = '2026-12-29-44';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -786,11 +786,8 @@ function renderFriends(data) {
     row.appendChild(left);
     if (friend.canChallenge && friend.presenceId) {
       const btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = '⚔️ Retar';
-      btn.onclick = () => {
-        const n = myName(); if (!n) return;
-        withNormas(() => send({ type: 'challenge', targetId: friend.presenceId, ...identityPayload(), name: n }));
-      };
+      btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = tx('k1466');
+      btn.onclick = () => openChallengeConfig(friend.presenceId, friend.name);
       row.appendChild(btn);
     }
     const quitar = document.createElement('button');
@@ -850,11 +847,8 @@ function renderPresence(msg) {
       row.appendChild(left);
       if (person.canChallenge) {
         const btn = document.createElement('button');
-        btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = '⚔️ Retar';
-        btn.onclick = () => {
-          const n = myName(); if (!n) return;
-          withNormas(() => send({ type: 'challenge', targetId: person.id, ...identityPayload(), name: n }));
-        };
+        btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = tx('k1466');
+        btn.onclick = () => openChallengeConfig(person.id, person.name);
         row.appendChild(btn);
       }
       const fctl = friendControl(person.friendState, person.friendId, person.name);
@@ -932,9 +926,83 @@ function renderPresence(msg) {
   }
   renderPartnerPanel();
 }
+
+// Configurar la sala al retar a un amigo (Renier, 2026-12-29):
+// antes de enviar el reto eliges modalidad, tantos, ritmo y serie
+// (y jugadores en Quincena/Longana), con las mismas tarjetas de
+// colores de la sala de espera. El invitado ve esa configuración
+// en la invitación y la sala nace ya así si acepta. Reglas fijas
+// de cada modalidad como en la sala: Tasajo Exprés sin tantos ni
+// serie, Quincena 1 minuto a 150/200 sin serie, Longana a 100.
+let challengeCfgTarget = null;
+const SERIE_LABELS = i18nMap({ libre: 'k1249', uno: 'k1250', mejor3: 'k1251' });
+function challengeCfgSummary(cfg) {
+  if (!cfg || !cfg.mode) return '';
+  const parts = [MODE_LABELS[cfg.mode] || cfg.mode];
+  parts.push(cfg.mode === 'tasajo' ? tx('k0103').replace(/^ · /, '') : cfg.target + tx('k1404'));
+  parts.push(PACE_LABELS[cfg.pace] || cfg.pace);
+  if (cfg.mode === 'quincena' || cfg.mode === 'longana') parts.push(cfg.players + ' · ' + tx('k1247'));
+  parts.push(SERIE_LABELS[cfg.serie] || SERIE_LABELS.libre);
+  return parts.join(' · ');
+}
+function refreshChallengeCfg() {
+  const mode = $('cfgModeSel').value;
+  const esTasajo = mode === 'tasajo';
+  const esQuincena = mode === 'quincena';
+  const esLongana = mode === 'longana';
+  $('cfgPaceSel').disabled = esTasajo || esQuincena;
+  if (esTasajo) $('cfgPaceSel').value = 'expres';
+  if (esQuincena) $('cfgPaceSel').value = 'minuto';
+  if (!esTasajo && !esQuincena && $('cfgPaceSel').value === 'minuto') $('cfgPaceSel').value = 'clasica';
+  $('cfgTargetSel').disabled = esTasajo || esLongana;
+  if (esLongana) $('cfgTargetSel').value = '100';
+  if (esQuincena && $('cfgTargetSel').value === '100') $('cfgTargetSel').value = '150';
+  $('cfgSerieSel').disabled = esTasajo || esQuincena;
+  if (esTasajo || esQuincena) $('cfgSerieSel').value = 'libre';
+  $('cfgJugadoresBox').classList.toggle('hidden', !esQuincena && !esLongana);
+}
+function openChallengeConfig(targetId, name) {
+  const n = myName(); if (!n) return;
+  challengeCfgTarget = { id: targetId, name: name || '' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('dominoChallengeCfg') || 'null');
+    if (saved && saved.mode) {
+      $('cfgModeSel').value = saved.mode;
+      $('cfgTargetSel').value = String(saved.target || 150);
+      $('cfgPaceSel').value = saved.pace || 'clasica';
+      $('cfgSerieSel').value = saved.serie || 'libre';
+      $('cfgJugadoresSel').value = String(saved.players || 2);
+    }
+  } catch (e) { /* sin memoria: defecto 1 contra 1 a 150 */ }
+  $('challengeCfgTitle').textContent = tx('k1467', { p0: challengeCfgTarget.name });
+  refreshChallengeCfg();
+  $('challengeCfgBox').classList.remove('hidden');
+}
+function closeChallengeConfig() {
+  challengeCfgTarget = null;
+  $('challengeCfgBox').classList.add('hidden');
+}
+$('cfgModeSel').onchange = refreshChallengeCfg;
+$('challengeCfgCancelBtn').onclick = closeChallengeConfig;
+$('challengeCfgSendBtn').onclick = () => {
+  if (!challengeCfgTarget) return;
+  const n = myName(); if (!n) return;
+  const settings = {
+    mode: $('cfgModeSel').value,
+    target: Number($('cfgTargetSel').value),
+    pace: $('cfgPaceSel').value,
+    serie: $('cfgSerieSel').value,
+    players: Number($('cfgJugadoresSel').value),
+  };
+  try { localStorage.setItem('dominoChallengeCfg', JSON.stringify(settings)); } catch (e) { /* idem */ }
+  const targetId = challengeCfgTarget.id;
+  closeChallengeConfig();
+  withNormas(() => send({ type: 'challenge', targetId, settings, ...identityPayload(), name: n }));
+};
 function showChallengeInvite(msg) {
   challengeInvite = msg;
-  $('challengeText').textContent = msg.fromName + tx('k0112');
+  $('challengeText').textContent = msg.fromName + tx('k1471');
+  $('challengeCfg').textContent = challengeCfgSummary(msg.settings);
   $('challengeBox').classList.remove('hidden');
   vibrar(200);
   const tick = () => {
