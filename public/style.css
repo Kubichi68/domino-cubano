@@ -552,6 +552,10 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
    dorada, tarjeta blanca de nombre, Crear sala rojo y Entrar azul en
    píldora con borde dorado. Solo presentación de inicio/header. */
 header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00308f,#001a5e 70%,#00113d);border-bottom:3px solid #d9a514;box-shadow:0 4px 14px rgba(0,17,61,.45);position:relative;z-index:5}
+/* Botón de música en la esquina superior derecha, como estaba
+   (Renier, 2026-12-29: «déjalo como estaba en la esquina superior
+   derecha, sólo centra el texto»): marca a la izquierda, botón
+   redondo a la derecha y solo su texto centrado dentro del círculo. */
 .brandRow{display:flex;align-items:center;gap:8px}
 .brand{flex:1 1 auto;min-width:0;gap:10px}
 .brandLogo{width:46px;height:46px;border:3px solid #d9a514;border-radius:14px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
@@ -561,7 +565,7 @@ header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00
 .brandName em{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-weight:700;color:#fff}
 .brandName strong{font-weight:900;font-style:italic;background:linear-gradient(180deg,#fff3b0,#ffd54d 55%,#ffb300);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
 .brandMotto{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:clamp(14px,4vw,19px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
-.musicBtn{flex:0 0 auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.15;padding:4px;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+.musicBtn{flex:0 0 auto;margin-left:auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.15;padding:4px;box-shadow:0 3px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;text-align:center}
 .musicBtn[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.45),0 3px 10px rgba(0,0,0,.5)}
 .headerRow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .tapetes{gap:8px;font-size:15px}
@@ -587,6 +591,12 @@ header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00
 .nameLabel input{border:0;background:transparent;padding:0;font-size:clamp(24px,7vw,32px);font-weight:900;color:#0b2a63;width:100%;min-width:0;outline:none}
 .nameLabel input::placeholder{color:#7d93b8}
 .namePencil{flex:0 0 auto;font-size:22px;background:#0b3d91;border-radius:10px;padding:7px 9px;line-height:1}
+.nickChips{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:0 2px 8px}
+.nickChipsLabel{font-size:13px;font-weight:800;color:#fff;text-shadow:0 1px 3px rgba(0,17,61,.9);background:rgba(0,26,94,.55);border-radius:999px;padding:5px 10px}
+.nickChip{display:inline-flex;align-items:stretch;border:2px solid #d9a514;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.94);box-shadow:0 2px 6px rgba(0,17,61,.35)}
+.nickChip button{border:0;background:transparent;color:#0b2a63;font-weight:800;font-size:15px;padding:6px 4px 6px 12px;cursor:pointer;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nickChip .nickForget{padding:6px 10px 6px 4px;color:#8a1c1c;font-size:14px}
+.nickChip.actual{background:linear-gradient(180deg,#ffe9a8,#f5c542)}
 .avatarHint{font-size:13px;color:#fff;opacity:1;text-shadow:0 1px 3px rgba(0,17,61,.85);background:rgba(0,26,94,.55);border-radius:999px;padding:6px 12px;text-align:center}
 #home .optCard{background:rgba(255,255,255,.94);border:3px solid #d9a514;border-radius:18px;color:#0b2a63;box-shadow:0 5px 14px rgba(0,17,61,.35);font-weight:700}
 #home .optCard input[type="checkbox"]:checked{background:#0b5ed7;border-color:#0b3d91}

@@ -14,7 +14,7 @@
 <meta property="og:title" content="Dominó Cubano — Juega con tu gente">
 <meta property="og:description" content="Doble 9 cubano entre personas reales. Crea tu sala y comparte el enlace.">
 <meta property="og:image" content="assets/logo-512.png">
-<link rel="stylesheet" href="style.css?v=2026-12-28-39">
+<link rel="stylesheet" href="style.css?v=2026-12-29-42">
 </head>
 <body>
 <header>
@@ -39,8 +39,9 @@
   <h2>Juega con tu gente</h2>
   <div class="nameRow" id="nameRow">
     <button type="button" id="avatarBtn" class="avatarBtn" title="Tu foto de perfil: toca para ponerla" aria-label="Tu foto de perfil" style="width:58px;height:58px;min-width:58px;border-radius:50%;padding:0;flex:0 0 auto;background:linear-gradient(135deg,#002a8f 55%,#cf142b 55%);color:#fff;font-size:26px;border:3px solid rgba(255,255,255,.85);box-shadow:0 1px 4px rgba(0,0,0,.35);display:inline-flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer"><span class="avatar avatarInicial" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%">📸</span></button>
-    <label class="nameLabel"><span class="nameCaption">Tu nombre</span><input id="name" maxlength="20" placeholder="Renier"></label><span class="namePencil" aria-hidden="true">✏️</span>
+    <label class="nameLabel"><span class="nameCaption">Tu nombre</span><input id="name" maxlength="20" placeholder="Renier" autocomplete="off"></label><span class="namePencil" aria-hidden="true">✏️</span>
   </div>
+  <div id="nickChips" class="nickChips hidden" aria-label="Tus nicks guardados en este aparato"></div>
   <input type="file" id="avatarFile" accept="image/*" class="hidden">
   <div id="avatarMenu" class="avatarMenu hidden">
     <button type="button" id="avatarChangeBtn" class="alt">Cambiar foto</button>
@@ -427,6 +428,6 @@
 <div id="celebration" class="hidden"></div>
 <div id="reaccionSign" class="hidden" aria-live="polite"></div>
 <audio id="kikiriki" src="assets/kikiriki.mp3" preload="auto"></audio>
-<script src="client.js?v=2026-12-28-39"></script>
+<script src="client.js?v=2026-12-29-42"></script>
 </body>
 </html>

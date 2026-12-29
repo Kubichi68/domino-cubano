@@ -146,7 +146,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-28-39';
+const CLIENT_BUILD = '2026-12-29-42';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -285,7 +285,7 @@ function connect() {
       if (msg.pid && msg.pid !== pid) {
         pid = msg.pid;
         try { localStorage.setItem('dominoPid', pid); if (msg.name) localStorage.setItem('dominoName', msg.name); } catch (e) {}
-        if (msg.name) $('name').value = msg.name;
+        if (msg.name) { $('name').value = msg.name; recordarNick(msg.name); }
       }
       pulla = msg; try { localStorage.setItem('dominoPulla', JSON.stringify(msg.backup || {})); } catch (e) {} renderPulla(); socioEleccionConfirmada(); maybeShowSocioAviso(); maybeAutoPulla();
     }
@@ -322,11 +322,69 @@ function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj))
 connect();
 
 // Nombre obligatorio: se precarga el último usado y no se entra como «Jugador».
+// Memoria de nicks (Renier, 2026-12-29: «Al poner el nombre, sería
+// conveniente que tuviera memoria con los nicks»): los nicks usados
+// en este aparato quedan guardados (máx. 8, el último primero) y se
+// ofrecen en pastillas bajo el nombre pa' elegir sin teclear. El
+// actual nunca se pierde: sigue precargado y marcado en dorado.
+// Solo vive en este aparato (localStorage), nada viaja al servidor.
+const NICKS_KEY = 'dominoNicks';
+const NICKS_MAX = 8;
+function nicksGuardados() {
+  let lista = [];
+  try { lista = JSON.parse(localStorage.getItem(NICKS_KEY) || '[]'); } catch (e) { lista = []; }
+  if (!Array.isArray(lista)) lista = [];
+  const vistos = new Set(); const limpios = [];
+  for (const n of lista) {
+    const nick = String(n || '').trim().slice(0, 20);
+    if (!nick || vistos.has(nick.toLowerCase())) continue;
+    vistos.add(nick.toLowerCase()); limpios.push(nick);
+    if (limpios.length >= NICKS_MAX) break;
+  }
+  return limpios;
+}
+function guardarNicks(lista) { try { localStorage.setItem(NICKS_KEY, JSON.stringify(lista.slice(0, NICKS_MAX))); } catch (e) {} }
+function recordarNick(n) {
+  const nick = String(n || '').trim().slice(0, 20);
+  if (!nick) return;
+  const lista = [nick].concat(nicksGuardados().filter((x) => x.toLowerCase() !== nick.toLowerCase()));
+  guardarNicks(lista);
+  renderNickChips();
+}
+function olvidarNick(n) {
+  guardarNicks(nicksGuardados().filter((x) => x.toLowerCase() !== String(n || '').toLowerCase()));
+  renderNickChips();
+}
+function renderNickChips() {
+  const box = $('nickChips'); if (!box) return;
+  const lista = nicksGuardados();
+  const actual = ($('name').value || '').trim().toLowerCase();
+  box.classList.toggle('hidden', !lista.length);
+  if (!lista.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<span class="nickChipsLabel">Tus nicks:</span>' + lista.map((nick) =>
+    '<span class="nickChip' + (nick.toLowerCase() === actual ? ' actual' : '') + '">' +
+    '<button type="button" class="nickPick" data-nick="' + escapeHtml(nick) + '" aria-pressed="' + (nick.toLowerCase() === actual) + '" title="Usar este nick">' + escapeHtml(nick) + '</button>' +
+    '<button type="button" class="nickForget" data-nick="' + escapeHtml(nick) + '" aria-label="Olvidar el nick ' + escapeHtml(nick) + '" title="Olvidar este nick">✕</button></span>'
+  ).join('');
+  box.querySelectorAll('.nickPick').forEach((b) => { b.onclick = () => elegirNick(b.dataset.nick); });
+  box.querySelectorAll('.nickForget').forEach((b) => { b.onclick = () => olvidarNick(b.dataset.nick); });
+}
+function elegirNick(nick) {
+  if (!nick) return;
+  $('name').value = nick;
+  try { localStorage.setItem('dominoName', nick); } catch (e) {}
+  $('homeErr').textContent = '';
+  recordarNick(nick);
+  $('name').dispatchEvent(new Event('input'));
+}
 $('name').value = localStorage.getItem('dominoName') || '';
+if ($('name').value.trim()) recordarNick($('name').value); else renderNickChips();
+$('name').addEventListener('input', renderNickChips);
 function myName() {
   const n = $('name').value.trim();
   if (!n) { $('homeErr').textContent = 'Escribe tu nombre para jugar.'; $('name').focus(); return null; }
   localStorage.setItem('dominoName', n);
+  recordarNick(n);
   $('homeErr').textContent = '';
   return n;
 }
@@ -1559,7 +1617,7 @@ function applyRecovered(msg) {
     if (msg.avatar) localStorage.setItem('dominoFotoPerfil', msg.avatar);
     else localStorage.removeItem('dominoFotoPerfil');
   } catch (e) { /* queda para esta visita */ }
-  if (msg.name) $('name').value = msg.name;
+  if (msg.name) { $('name').value = msg.name; recordarNick(msg.name); }
   myAvatar = msg.avatar || null;
   $('recoverCode').value = '';
   if (msgEl) msgEl.textContent = msg.message || '¡Historial recuperado!';
@@ -1616,6 +1674,7 @@ function applyMergeResult(msg) {
   if (msg.name) {
     $('name').value = msg.name;
     try { localStorage.setItem('dominoName', msg.name); } catch (e) {}
+    recordarNick(msg.name);
   }
   $('mergeCode').value = '';
   if (msgEl) msgEl.textContent = msg.message || '👑 ¡Cuentas unificadas!';
