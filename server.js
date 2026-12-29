@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-29-43';
+const BUILD = '2026-12-29-44';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -869,7 +869,28 @@ function broadcastPresence(force) {
     });
   }
 }
-function createDirectChallenge(entry, targetId) {
+// Reto a un amigo con sala configurada (Renier, 2026-12-29):
+// «Cuando Retas a un Amigo que te de la opción de configurar la
+// sala, a 1 contra 1, tantos, expréss o demás, libre o a 1
+// partida o de 3 a ganar 2». El que reta elige modalidad, tantos,
+// ritmo, serie (y jugadores en Quincena/Longana) antes de enviar;
+// el invitado ve esa configuración en la invitación y, si acepta,
+// la sala nace ya así. Mismas reglas fijas de cada modalidad que
+// en la sala de espera: Tasajo Exprés sin tantos ni serie,
+// Quincena 1 minuto a 150/200 sin serie, Longana a 100.
+function normalizeChallengeSettings(input) {
+  const src = (input && typeof input === 'object') ? input : {};
+  const mode = ['parejas', '1v1', 'solo', 'tasajo', 'quincena', 'longana'].includes(src.mode) ? src.mode : '1v1';
+  const target = mode === 'longana' ? 100
+    : mode === 'quincena' ? ([150, 200].includes(Number(src.target)) ? Number(src.target) : 150)
+    : ([100, 150, 200].includes(Number(src.target)) ? Number(src.target) : 150);
+  const pace = mode === 'tasajo' ? 'expres' : mode === 'quincena' ? 'minuto' : (src.pace === 'expres' ? 'expres' : 'clasica');
+  const serie = ['uno', 'mejor3'].includes(src.serie) && mode !== 'tasajo' && mode !== 'quincena' ? src.serie : 'libre';
+  const players = (mode === 'quincena' || mode === 'longana')
+    ? ([2, 3, 4].includes(Number(src.players)) ? Number(src.players) : 2) : 2;
+  return { mode, target, pace, serie, players };
+}
+function createDirectChallenge(entry, targetId, settingsInput) {
   if (!entry || !entry.name) return;
   expireInvalidChallenges();
   const snap = connectedSnapshot();
@@ -891,6 +912,7 @@ function createDirectChallenge(entry, targetId) {
     id: 'r' + Math.random().toString(36).slice(2, 12),
     fromKey: entry.key, toKey: target.key,
     fromName: entry.name, toName: target.name,
+    settings: normalizeChallengeSettings(settingsInput),
     expiresAt: Date.now() + CHALLENGE_MS, timer: null,
   };
   ch.timer = setTimeout(() => {
@@ -902,8 +924,8 @@ function createDirectChallenge(entry, targetId) {
   }, CHALLENGE_MS);
   if (ch.timer.unref) ch.timer.unref();
   pendingChallenges.set(ch.id, ch);
-  sendToPresence(entry, { type: 'challengeSent', id: ch.id, toName: ch.toName, expiresAt: ch.expiresAt });
-  sendToPresence(targetEntry, { type: 'challengeInvite', id: ch.id, fromName: ch.fromName, expiresAt: ch.expiresAt });
+  sendToPresence(entry, { type: 'challengeSent', id: ch.id, toName: ch.toName, settings: ch.settings, expiresAt: ch.expiresAt });
+  sendToPresence(targetEntry, { type: 'challengeInvite', id: ch.id, fromName: ch.fromName, settings: ch.settings, expiresAt: ch.expiresAt });
   broadcastPresence(true);
 }
 function playerFromPresence(entry, seat) {
@@ -939,7 +961,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
   const challenger = playerFromPresence(fromEntry, 0);
   const challenged = playerFromPresence(entry, 1);
   const room = newRoom(challenger);
-  room.settings = { mode: '1v1', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false, serie: 'libre' };
+  room.settings = { ...normalizeChallengeSettings(ch.settings), campeones: false, fillBots: false, sinMaquinas: true, publicChallenge: false };
   room.players.set(challenger.id, challenger);
   room.players.set(challenged.id, challenged);
   for (const [e, player] of [[fromEntry, challenger], [entry, challenged]]) {
@@ -6328,7 +6350,7 @@ wss.on('connection', (ws) => {
     }
     if (msg.type === 'challenge' || msg.type === 'challengeReply') {
       const entry = registerPresence(ws, msg, me, room);
-      if (msg.type === 'challenge') createDirectChallenge(entry, msg.targetId);
+      if (msg.type === 'challenge') createDirectChallenge(entry, msg.targetId, msg.settings);
       else replyDirectChallenge(entry, msg.id, !!msg.accept);
       return;
     }
@@ -6883,4 +6905,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
