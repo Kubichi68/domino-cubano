@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-29-44';
+const CLIENT_BUILD = '2026-12-29-45';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -289,7 +289,19 @@ function connect() {
     if (msg.type === 'partnerNotice') pullaToast(msg.text);
     if (msg.type === 'partnerDone') hidePartnerInvite(msg.id);
     if (msg.type === 'friendNotice') pullaToast(msg.text);
-    if (msg.type === 'friendRequestIn') { pullaToast('👥 ' + msg.fromName + tx('k0039')); vibrar(200); }
+    if (msg.type === 'friendRequestIn') {
+      pullaToast('👥 ' + msg.fromName + tx('k0039')); vibrar(200);
+      try { uiSound('msgIn'); } catch (e) {}
+      // Que se vea (Renier, 2026-12-29): si estás en la sala
+      // general, la pantalla sube al aviso de arriba en cuanto
+      // la solicitud llega pintada; en sala/mesa no se mueve nada.
+      setTimeout(() => {
+        const b = $('friendReqBanner');
+        if (b && !b.classList.contains('hidden') && !$('home').classList.contains('hidden')) {
+          b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 400);
+    }
   };
 }
 // Latido (Renier, 2026-12-24: «Se volvió a bloquear» en plena
@@ -736,6 +748,54 @@ function friendControl(state, friendId, name) {
   return chip;
 }
 const FRIEND_STATUS = i18nMap({ libre: 'k0077', sala: 'k0078', mirando: 'k0079', partida: 'k0080', desconectado: 'k0081' });
+// Fila de una solicitud recibida, con Aceptar/Rechazar a mano.
+// La misma fila va en 👥 Mis amigos y en el aviso de arriba.
+function friendReqRow(req) {
+  const row = document.createElement('div');
+  row.className = 'presenceRow friendReqRow';
+  const left = document.createElement('span');
+  left.className = 'presenceName';
+  left.innerHTML = '📩 <b>' + escapeHtml(req.name) + tx('k0082');
+  row.appendChild(left);
+  const ok = document.createElement('button');
+  ok.type = 'button'; ok.className = 'presenceBtn friendAcceptBtn'; ok.textContent = tx('k0083');
+  ok.onclick = () => {
+    const n = myName(); if (!n) return;
+    withNormas(() => send({ type: 'friendReply', targetId: req.id, accept: true, ...identityPayload(), name: n }));
+  };
+  const no = document.createElement('button');
+  no.type = 'button'; no.className = 'presenceBtn friendRejectBtn'; no.textContent = tx('k0084');
+  no.onclick = () => send({ type: 'friendReply', targetId: req.id, accept: false, ...identityPayload() });
+  row.appendChild(ok); row.appendChild(no);
+  return row;
+}
+// Solicitudes bien visibles (Renier, 2026-12-29: «la solicitud
+// queda abajo y ni se enteran»): aviso destacado arriba del
+// todo en la sala general al entrar, con Aceptar/Rechazar ahí
+// mismo, y distintivo con el número en el botón 👥 Amigos.
+// Sin solicitudes no se ve nada y el inicio queda como estaba.
+function renderFriendReqBanner(requests) {
+  const banner = $('friendReqBanner');
+  const badge = $('friendReqBadge');
+  const n = (requests || []).length;
+  if (badge) {
+    badge.textContent = n ? String(n) : '';
+    badge.title = n ? tx('k1476', { p0: n }) : '';
+    badge.classList.toggle('hidden', !n);
+  }
+  if (!banner) return;
+  banner.innerHTML = '';
+  banner.classList.toggle('hidden', !n);
+  if (!n) return;
+  const title = document.createElement('h3');
+  title.className = 'friendReqBannerTitle';
+  title.textContent = n === 1 ? tx('k1474') : tx('k1475', { p0: n });
+  banner.appendChild(title);
+  const list = document.createElement('div');
+  list.className = 'presenceList friendRequestsList friendReqBannerList';
+  for (const req of requests) list.appendChild(friendReqRow(req));
+  banner.appendChild(list);
+}
 function renderFriends(data) {
   if (!data) return;
   presenceData.friends = data;
@@ -752,26 +812,9 @@ function renderFriends(data) {
   if (reqBox) {
     reqBox.innerHTML = '';
     reqBox.classList.toggle('hidden', !requests.length);
-    for (const req of requests) {
-      const row = document.createElement('div');
-      row.className = 'presenceRow friendReqRow';
-      const left = document.createElement('span');
-      left.className = 'presenceName';
-      left.innerHTML = '📩 <b>' + escapeHtml(req.name) + tx('k0082');
-      row.appendChild(left);
-      const ok = document.createElement('button');
-      ok.type = 'button'; ok.className = 'presenceBtn friendAcceptBtn'; ok.textContent = tx('k0083');
-      ok.onclick = () => {
-        const n = myName(); if (!n) return;
-        withNormas(() => send({ type: 'friendReply', targetId: req.id, accept: true, ...identityPayload(), name: n }));
-      };
-      const no = document.createElement('button');
-      no.type = 'button'; no.className = 'presenceBtn friendRejectBtn'; no.textContent = tx('k0084');
-      no.onclick = () => send({ type: 'friendReply', targetId: req.id, accept: false, ...identityPayload() });
-      row.appendChild(ok); row.appendChild(no);
-      reqBox.appendChild(row);
-    }
+    for (const req of requests) reqBox.appendChild(friendReqRow(req));
   }
+  renderFriendReqBanner(requests);
   list.innerHTML = '';
   if (!friends.length) {
     list.innerHTML = tx('k0085');

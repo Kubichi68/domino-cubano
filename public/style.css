@@ -485,6 +485,19 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
 #friendsBox{scroll-margin-top:12px}
 .friendsCount{font-size:15px;color:#14703a}
 .friendRequestsList{border:2px solid #d9a514;background:#fff8e1;margin-bottom:8px}
+/* Solicitudes arriba (Renier, 2026-12-29): aviso destacado al
+   entrar en la sala general, misma tarjeta blanca/dorada de
+   presencia, sin cambiar el diseño; sin solicitudes, invisible.
+   Distintivo con el número en la esquina del botón Amigos. */
+.friendReqBanner{background:rgba(255,255,255,.96);border:3px solid #d9a514;border-radius:18px;padding:12px 14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin:0 0 12px;text-align:left;scroll-margin-top:12px;animation:friendReqPulse .6s infinite alternate ease-in-out}
+.friendReqBanner.hidden{display:none}
+.friendReqBannerTitle{margin:0 0 8px;color:#0b2a63;font-size:20px}
+.friendReqBannerList{margin-bottom:0}
+@keyframes friendReqPulse{from{box-shadow:0 6px 18px rgba(0,17,61,.4)}to{box-shadow:0 6px 26px rgba(217,165,20,.95)}}
+.friendsQuickBtn{position:relative}
+.friendReqBadge{position:absolute;top:-9px;right:-5px;background:#cf142b;color:#fff;border:2px solid #fff;border-radius:999px;min-width:24px;height:24px;line-height:20px;text-align:center;font-size:14px;font-weight:900;padding:0 5px;box-shadow:0 3px 8px rgba(0,17,61,.5);animation:chatCentelleo .5s infinite alternate ease-in-out}
+.friendReqBadge.hidden{display:none}
+@media (prefers-reduced-motion:reduce){.friendReqBanner,.friendReqBadge{animation:none}}
 .friendReqRow{flex-wrap:wrap}
 .friendAcceptBtn{background:#14703a;font-weight:800}
 .friendRejectBtn{background:#5b6b82}
