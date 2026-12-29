@@ -604,7 +604,15 @@ header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00
 #home::before{content:"";position:fixed;inset:0;z-index:-1;background:url("assets/fondo-habana.jpg") center top/cover no-repeat #35a7e8}
 .heroLogo{margin:4px 0 6px}
 .heroLogo img{width:min(252px,68vw);border:4px solid #d9a514;border-radius:30px;box-shadow:0 10px 26px rgba(0,17,61,.5)}
-#home h2{text-align:center;margin:0 0 7px;font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:25px;color:#fff;text-shadow:0 2px 3px rgba(0,17,61,.75)}
+/* «Juega con tu gente» grande, dorado script con contorno oscuro,
+   y la isla de Cuba dorada debajo, exactamente como la imagen de
+   Renier (2026-12-29: «Así Bro», «Hazlo exactamente así»,
+   «Letras e isla»): Pinar del Río a la izquierda subiendo, centro,
+   oriente a la derecha bajando e Isla de la Juventud debajo a la
+   izquierda, trazada de su imagen. En los 7 idiomas queda centrado
+   bajo el lema. */
+#home h2{text-align:center;margin:2px 0 0;font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-weight:900;font-size:clamp(34px,10vw,48px);line-height:1.08;color:#ffcf1f;-webkit-text-stroke:1.5px #ffcf1f;text-shadow:-3px -3px 0 #001a5e,0 -3px 0 #001a5e,3px -3px 0 #001a5e,3px 0 0 #001a5e,3px 3px 0 #001a5e,0 3px 0 #001a5e,-3px 3px 0 #001a5e,-3px 0 0 #001a5e,-2px -2px 0 #001a5e,2px -2px 0 #001a5e,-2px 2px 0 #001a5e,2px 2px 0 #001a5e,0 4px 0 #001a5e,0 5px 10px rgba(0,17,61,.55)}
+#home h2::after{content:"";display:block;width:min(200px,54vw);height:calc(min(200px,54vw)*0.309);margin:3px auto 2px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 362 112'><path d='M100 1.7 L118 1.5 L134 3 L141 6.5 L163 6.7 L175 11.7 L191 26.3 L207 30.5 L220 30.7 L244 39.5 L247.3 37 L238.4 29 L225.8 24 L225.3 21 L229 20.7 L280 54.3 L308 59.7 L310.5 63 L308.7 69 L312 72.3 L337 74.7 L346 83.3 L357.4 87 L358.3 91 L353 94.3 L335 95.7 L326 101.5 L301 97.5 L248 108 L242.7 102 L252.3 91 L254.3 85 L251 81.7 L232 76.3 L221 61.7 L200 62.5 L174 57.3 L161.6 51 L152 40.7 L136 40.3 L132 36.8 L115 33.3 L113.2 31 L120.4 28 L121.3 24 L111 19.5 L89 18.7 L79.6 23 L66 36.3 L47 39.7 L41 48.3 L27 53 L23 48.7 L16 48.5 L3 54.3 L1.7 52 L4 49.7 L26 42.2 L29 30.6 L47 16.8 L62 10.7 L90 6.3 L100 1.7 Z' fill='%23ffcf1f' stroke='%23001a5e' stroke-width='5' stroke-linejoin='round'/><path d='M89 48.7 L101 52.6 L106.3 63 L104.4 67 L91 71.3 L83.5 67 L82.9 65 L86.5 63 L82.7 53 L89 48.7 Z' fill='%23ffcf1f' stroke='%23001a5e' stroke-width='5' stroke-linejoin='round'/></svg>") center no-repeat;background-size:100% 100%;filter:drop-shadow(0 3px 4px rgba(0,17,61,.45))}
 .nameRow{background:linear-gradient(180deg,#ffffff,#f2f6fd);border:3px solid #d9a514;border-radius:999px;padding:8px 16px 8px 8px;box-shadow:0 6px 18px rgba(0,17,61,.4);gap:14px;margin:0 0 8px}
 .nameRow .avatarBtn{width:62px!important;height:62px!important;min-width:62px!important;border:4px solid #d9a514!important;box-shadow:0 3px 10px rgba(0,0,0,.4)!important;font-size:34px}
 .nameLabel{display:flex;flex-direction:column;min-width:0}
