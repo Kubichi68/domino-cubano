@@ -15,35 +15,54 @@ function refreshTapeteLocks() {
   if (myTapete in TAPETES_PREMIUM && !tapeteOwned(myTapete)) applyTapete('azul'); else paintTapete();
 }
 let myTapete = 'azul'; let roomTapete = null;
+// Renier (2026-12-30, foto en partida contra Bea): «aquí no deja
+// cambiar a rojo o blanco». Era el tapete premium del anfitrión:
+// paintTapete lo pintaba siempre encima de tu elección, así que
+// tocar Azul/Rojo/Blanco en partida no cambiaba nada en tu
+// pantalla. Ahora tu toque explícito manda en TU pantalla en esa
+// sala; el premium del anfitrión sigue viéndose pa' los demás
+// («para que se antojen») y al entrar en otra sala vuelve a
+// mandar hasta que toques otra vez.
+let tapeteSalaCodigo = null; let tapetePersonalSala = null;
+function tapetePersonalActivo() { return !!(tapetePersonalSala && tapeteSalaCodigo && tapetePersonalSala === tapeteSalaCodigo); }
 // Sello «Edición Tester» (Renier, 2026-12-27): solo en el tapete
 // de regalo ya elegido por un Socio Fundador, visible en la mesa
 // pa' toda la sala y en su tarjeta de la Tienda. El comprado
 // normal no lo lleva.
 let roomTapeteEdicionTester = false; let myTapeteEdicionTester = null;
 function paintTapete() {
-  const t = roomTapete || myTapete;
+  const personal = tapetePersonalActivo();
+  const t = personal ? myTapete : (roomTapete || myTapete);
   document.body.dataset.tapete = t;
   document.querySelectorAll('.tapeteBtn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tapete === myTapete)));
   const sello = document.getElementById('edicionTesterSello');
   if (sello) {
-    const conSello = roomTapete ? roomTapeteEdicionTester : (myTapeteEdicionTester && myTapeteEdicionTester === t);
+    const conSello = (!personal && roomTapete) ? roomTapeteEdicionTester : (myTapeteEdicionTester && myTapeteEdicionTester === t);
     sello.classList.toggle('hidden', !conSello);
   }
   const aviso = document.getElementById('tapeteAviso');
   if (aviso) {
-    if (roomTapete && roomTapete !== myTapete) { aviso.textContent = tx('k0008',{p0:((TAPETE_NOMBRES[roomTapete] || roomTapete))}); aviso.classList.remove('hidden'); }
+    if (!personal && roomTapete && roomTapete !== myTapete) { aviso.textContent = tx('k0008',{p0:((TAPETE_NOMBRES[roomTapete] || roomTapete))}); aviso.classList.remove('hidden'); }
     else aviso.classList.add('hidden');
   }
 }
-function applyTapete(name) {
+function applyTapete(name, explicito) {
   const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano', 'verde-capitolio', 'bandera-azul', 'atardecer-morro', 'verde-palmeras', 'bandera-gala', 'madera-habana'].includes(name) ? name : 'azul';
   myTapete = t;
   localStorage.setItem('dominoTapete', t);
+  if (explicito) {
+    // Toque tuyo (Azul/Rojo/Blanco arriba o «Usar este tapete» en
+    // la Tienda): en esta sala manda tu elección en tu pantalla,
+    // también en mitad de la partida. Se recuerda en la pestaña
+    // pa' que una recarga en la misma sala no te lo quite.
+    tapetePersonalSala = tapeteSalaCodigo;
+    try { if (tapetePersonalSala) sessionStorage.setItem('dominoTapetePersonalSala', tapetePersonalSala); else sessionStorage.removeItem('dominoTapetePersonalSala'); } catch (e) { /* sin sessionStorage: vale igual en memoria */ }
+  }
   paintTapete();
   try { send({ type: 'setTapete', tapete: t }); } catch (e) { /* aún sin conexión: se manda al entrar */ }
 }
 applyTapete(localStorage.getItem('dominoTapete') || 'azul');
-document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete); });
+document.querySelectorAll('.tapeteBtn').forEach((b) => { b.onclick = () => applyTapete(b.dataset.tapete, true); });
 const token = localStorage.getItem('dominoToken') || ('t' + Math.random().toString(36).slice(2) + Date.now());
 localStorage.setItem('dominoToken', token);
 // La Pulla (Renier, 2026-12-21): moneda de la casa sin valor
@@ -129,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-70';
+const CLIENT_BUILD = '2026-12-30-71';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -232,6 +251,11 @@ function connect() {
     if (msg.type === 'joined') { myId = msg.id; wantRejoin = true; intentoJoin = null; $('homeErr').textContent = ''; localStorage.setItem('dominoRoom', msg.code); if (uiLastJoinedCode !== msg.code) { uiLastJoinedCode = msg.code; uiSound('openRoom'); } send({ type: 'setTapete', tapete: myTapete }); if (pendingSettings) { const ps = pendingSettings; pendingSettings = null; send(ps); } }
     if (msg.type === 'state') {
       state = msg;
+      tapeteSalaCodigo = msg.code || null;
+      // Tu toque personal vale solo en la sala donde tocaste: en
+      // otra sala vuelve a mandar el premium del anfitrión.
+      try { if (!tapetePersonalSala && sessionStorage.getItem('dominoTapetePersonalSala') === tapeteSalaCodigo) tapetePersonalSala = tapeteSalaCodigo; } catch (e) { /* idem */ }
+      if (tapetePersonalSala && tapetePersonalSala !== tapeteSalaCodigo) { tapetePersonalSala = null; try { sessionStorage.removeItem('dominoTapetePersonalSala'); } catch (e) { /* idem */ } }
       roomTapete = msg.hostTapete && msg.hostTapete.id !== myTapete ? msg.hostTapete.id : (msg.hostTapete ? msg.hostTapete.id : null);
       roomTapeteEdicionTester = !!(msg.hostTapete && msg.hostTapete.edicionTester);
       paintTapete();
@@ -1959,7 +1983,7 @@ function renderShop(shop) {
   shop.querySelectorAll('.socioGiftBtn').forEach((b) => { b.onclick = () => openSocioAviso(b.dataset.tapete); });
   shop.querySelectorAll('.buyMarco').forEach((b) => { b.onclick = () => send({ type: 'buyMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useMarco').forEach((b) => { b.onclick = () => send({ type: 'selectMarco', marco: b.dataset.marco, ...identityPayload() }); });
-  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => { applyTapete(b.dataset.tapete); try { renderPulla(); } catch (e) {} }; });
+  shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => { applyTapete(b.dataset.tapete, true); try { renderPulla(); } catch (e) {} }; });
   shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase, ...identityPayload() }); });
   shop.querySelectorAll('.buySticker').forEach((b) => { b.onclick = () => send({ type: 'buySticker', sticker: b.dataset.sticker, ...identityPayload() }); });
   shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack, ...identityPayload() }); });
@@ -4794,6 +4818,9 @@ function fallbackCopy(text, done) {
 function exitToHome() { uiLastJoinedCode = null;
   // Salida a propósito: no volver solo a esta sala al reconectar.
   wantRejoin = false; localStorage.removeItem('dominoRoom');
+  tapeteSalaCodigo = null; tapetePersonalSala = null; roomTapete = null;
+  try { sessionStorage.removeItem('dominoTapetePersonalSala'); } catch (e) { /* idem */ }
+  paintTapete();
   send({ type: 'leave' });
   state = null;
   $('celebration').classList.add('hidden');
