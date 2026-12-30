@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-29-54';
+const CLIENT_BUILD = '2026-12-29-55';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -2869,6 +2869,17 @@ function renderLobby() {
   $('jugadoresBox').classList.toggle('hidden', state.settings.mode !== 'quincena' && state.settings.mode !== 'longana');
   if ([2, 3, 4].includes(state.settings.players)) $('jugadoresSel').value = String(state.settings.players);
   $('modeSel').value = state.settings.mode;
+  // Tantos, ritmo y Campeones también se sincronizan con la sala
+  // real (Renier, 2026-12-29: retó a Bea a 100 y salió a 150):
+  // si el selector se quedaba en el 150 de antes, al tocar
+  // Comenzar (que reenvía el ajuste en pantalla) pisaba los 100
+  // del reto configurado.
+  if ([100, 150, 200].includes(Number(state.settings.target))) $('targetSel').value = String(state.settings.target);
+  $('targetSel').disabled = state.settings.mode === 'tasajo' || state.settings.mode === 'longana';
+  if (['clasica', 'expres', 'minuto'].includes(state.settings.pace)) $('paceSel').value = state.settings.pace;
+  $('paceSel').disabled = state.settings.mode === 'tasajo' || state.settings.mode === 'quincena';
+  $('campeonesChk').checked = !!state.settings.campeones;
+  $('campeonesChk').disabled = state.settings.mode === 'tasajo' || state.settings.mode === 'quincena' || state.settings.mode === 'longana';
   $('sinMaquinasChk').checked = !!state.settings.sinMaquinas;
   $('botsChk').checked = !!state.settings.fillBots;
   if ($('publicChallengeLobbyChk')) $('publicChallengeLobbyChk').checked = !!state.settings.publicChallenge;
