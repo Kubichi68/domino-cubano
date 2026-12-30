@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-61';
+const BUILD = '2026-12-30-62';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -3256,6 +3256,14 @@ function seatedPlayers(room) {
     .sort((a, b) => a.seat - b.seat);
 }
 function playerAtSeat(room, seat) { return [...room.players.values()].find((p) => p.seat === seat); }
+// Reincorporación (Renier, 2026-12-30: cambió de soporte y «No salen
+// mis Fichas y juega automático»): la misma cuenta (pid) que vuelve
+// con otra conexión/token es el mismo jugador sentado, no un
+// duplicado sin mano mirando su propia partida.
+function existingPlayerInRoom(room, msg) {
+  const pid = sanitizePid(msg && msg.pid);
+  return [...room.players.values()].find((p) => !p.bot && ((p.token && msg.token && p.token === msg.token) || (pid && p.pid === pid))) || null;
+}
 
 function addBots(room) {
   const n = seatCapacity(room);
@@ -3351,7 +3359,7 @@ function publicState(room, forPlayer) {
       ? [...pendingPartnerInvites.values()].filter((inv) => inv.roomCode === room.code)
         .map((inv) => ({ fromSeat: inv.fromSeat, toSeat: inv.toSeat, fromName: inv.fromName, toName: inv.toName, expiresAt: inv.expiresAt }))
       : [],
-    youWatching: !!(forPlayer && forPlayer.watching && (forPlayer.seat === null || forPlayer.seat === undefined)),
+    youWatching: !!(forPlayer && (forPlayer.seat === null || forPlayer.seat === undefined) && (forPlayer.watching || room.phase !== 'lobby')),
     campeones: room.settings.campeones ? campeonesPayload(room, forPlayer) : null,
   };
   if (m) {
@@ -3573,7 +3581,7 @@ function startMatch(room) {
   } else if (seatedPlayers(room).length < n) return { waiting: true, missing: n - seatedPlayers(room).length };
   // Nadie arrastra la libertad de la partida anterior: al empezar,
   // todos los sentados vuelven a estar dentro del juego.
-  for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; if (p.seat !== null && p.seat !== undefined) p.watching = false; }
+  for (const p of room.players.values()) { p.tasajoFree = false; p.freedSeat = null; p.watching = (p.seat === null || p.seat === undefined); }
   room.match = {
     n, exited: [], salida: null, startedAt: Date.now(),
     seatNames: Array.from({ length: n }, (_, s) => { const p = playerAtSeat(room, s); return p ? p.name : i18nMsg('k0139',{p0:(s)}); }),
@@ -6472,10 +6480,10 @@ wss.on('connection', (ws) => {
       const name = censor(msg.name || '').trim().slice(0, 20);
       if (!name) { ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1067') })); return; }
       room = targetRoom;
-      const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
+      const existing = existingPlayerInRoom(room, msg);
       if (existing) {
         const oldWs = existing.ws;
-        me = existing; me.ws = ws; me.connected = true;
+        me = existing; me.ws = ws; me.connected = true; if (msg.token) me.token = msg.token; if (msg.name) me.name = censor(msg.name).trim().slice(0, 20) || me.name;
         if (oldWs && oldWs !== ws) { try { oldWs.close(); } catch (e) { /* ya cerrado */ } }
         if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
         if (!me.pid) attachWallet(me, msg);
@@ -6517,7 +6525,7 @@ wss.on('connection', (ws) => {
         ? [...rooms.values()].find((r) => r.publicId === String(msg.challengeId || ''))
         : rooms.get(String(msg.code || '').toUpperCase());
       if (!room) { ws.send(JSON.stringify({ type: 'error', code: msg.type === 'joinPublic' ? 'reto-no-espera' : 'sala-no-existe', message: msg.type === 'joinPublic' ? i18nMsg('k1069') : i18nMsg('k1070') })); broadcastPresence(true); return; }
-      const existing = [...room.players.values()].find((p) => p.token && msg.token && p.token === msg.token);
+      const existing = existingPlayerInRoom(room, msg);
       if (msg.type === 'joinPublic' && !existing
         && (!room.settings.publicChallenge || room.phase !== 'lobby' || seatCapacity(room) - seatedPlayers(room).length <= 0)) {
         ws.send(JSON.stringify({ type: 'error', message: i18nMsg('k1069') }));
@@ -6526,7 +6534,7 @@ wss.on('connection', (ws) => {
       }
       if (existing) {
         const oldWs = existing.ws;
-        me = existing; me.ws = ws; me.connected = true;
+        me = existing; me.ws = ws; me.connected = true; if (msg.token) me.token = msg.token; if (msg.name) me.name = censor(msg.name).trim().slice(0, 20) || me.name;
         if (oldWs && oldWs !== ws) { try { oldWs.close(); } catch (e) { /* ya cerrado */ } }
         if (msg.avatar !== undefined) me.avatar = validAvatar(msg.avatar);
         if (!me.pid) attachWallet(me, msg);
@@ -6555,7 +6563,7 @@ wss.on('connection', (ws) => {
         const n = seatCapacity(room);
         for (let s = 0; s < n; s++) if (!playerAtSeat(room, s) && !pendingPartnerForSeat(room.code, s)) { me.seat = s; break; }
       }
-      if (me.seat === null || me.seat === undefined) me.watching = room.phase !== 'lobby';
+      if (me.seat === null || me.seat === undefined) me.watching = true;
       room.players.set(me.id, me);
       registerPresence(ws, msg, me, room);
       send(me, { type: 'joined', code: room.code, token: me.token, id: me.id, watching: !!me.watching });
@@ -6601,7 +6609,7 @@ wss.on('connection', (ws) => {
         if (room.settings.mode !== 'parejas') cancelPartnerInvitesForRoom(room, i18nMsg('k1071'));
         // Reasignar asientos si cambió el tamaño de la mesa.
         { const n = seatCapacity(room);
-          for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) p.seat = null; }
+          for (const p of room.players.values()) if (!p.bot && p.seat !== null && p.seat >= n) { p.seat = null; p.watching = true; } }
         pushState(room);
         tasajoCountdownCheck(room);
         break;
