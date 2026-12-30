@@ -186,7 +186,13 @@ body[data-tapete="blanco"] .tile{border-color:#b3a992;box-shadow:0 2px 6px var(-
 /* Soporte de fichas (Renier, 2026-12-21): las fichas de la mano se
    colocan de pie sobre su soporte, como en la mesa de verdad. La
    base de madera con su carril sostiene las fichas por abajo. */
-#myHand{display:flex;gap:4px;overflow-x:auto;align-items:flex-end;padding:10px 8px 16px;min-height:96px;border-radius:10px;
+/* Soporte justo y centrado (Renier, 2026-12-30: «Que el soporte sólo
+   sobresalga mínima cosa por ambos lados de las fichas y que quede
+   centrado en el centro, no a la izquierda»): la caja se ajusta a las
+   fichas de la mano (fit-content), centrada con margin auto y solo
+   6px de respiro por lado; si la mano no cabe, safe center deja
+   desplazar sin recortar la primera ficha. */
+#myHand{display:flex;gap:4px;overflow-x:auto;align-items:flex-end;justify-content:center;justify-content:safe center;width:fit-content;max-width:100%;min-width:64px;margin:0 auto;box-sizing:border-box;padding:10px 6px 16px;min-height:96px;border-radius:10px;
   box-shadow:inset 0 -3px 0 rgba(0,0,0,.35),inset 0 2px 0 rgba(255,255,255,.25),0 4px 10px rgba(0,0,0,.35)}
 /* Soportes por niveles (La Pulla): la base bajo las fichas cambia
    según el material que luzca cada jugador. */
@@ -274,7 +280,7 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
   #opponents{padding:2px}.backs .back{width:16px;height:30px}
   .tile.mini{width:18px;height:32px}.tile.mini .face{width:15px;height:15px}
   #countBox{margin:4px;padding:6px 8px;font-size:13px}.countRow b{min-width:56px}
-  #myHand{min-height:64px;padding:4px 2px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
+  #myHand{min-height:64px;padding:4px 5px}#myHand .tile{width:36px;height:62px}#myHand .face{width:29px;height:29px}
   #chatBox{margin:4px auto;padding:8px}#chatLog{height:56px}
   .card{margin:6px auto;padding:10px}
 }
