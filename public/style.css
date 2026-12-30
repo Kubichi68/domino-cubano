@@ -1436,3 +1436,11 @@ body.inLobby .langBtn{padding:2px 9px;font-size:11px}
 body.lang-ar p,body.lang-ar li,body.lang-ar h2,body.lang-ar h3,body.lang-ar h4,body.lang-ar td,body.lang-ar th,body.lang-ar label,body.lang-ar .hint,body.lang-ar .chatLine,body.lang-ar .presenceStatus,body.lang-ar .campeonesHistorial,body.lang-ar .campeonesArchivo{direction:rtl;unicode-bidi:plaintext}
 body.lang-ar input{direction:rtl}
 body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:ltr}
+
+/* Cancelar visible (Renier, 2026-12-30: «No me salió el aceptar»,
+   «Debe estar visible»): aviso fijo arriba, encima de mesa y sala,
+   con Aceptar/Rechazar grandes pa' quien tiene que votar. */
+#cancelVoteBox{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:1300;width:min(94vw,560px);background:#fff8e1;color:#123;border:4px solid #d9a514;border-radius:18px;box-shadow:0 10px 34px rgba(0,0,0,.55);padding:14px 16px;text-align:center;font-size:clamp(17px,4.6vw,22px);font-weight:800;line-height:1.35}
+#cancelVoteBox button{font-size:clamp(17px,4.6vw,21px);font-weight:900;padding:13px 20px;margin:10px 5px 2px;border-radius:999px;min-height:52px;touch-action:manipulation}
+#cancelVoteBox #cancelYesBtn{background:#1e8e3e;color:#fff;border:3px solid #0d5c24}
+#cancelVoteBox #cancelNoBtn{background:#fff;color:#123;border:3px solid #2471a3}

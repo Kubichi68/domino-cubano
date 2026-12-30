@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-65';
+const CLIENT_BUILD = '2026-12-30-66';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -2739,6 +2739,7 @@ function render() {
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
   renderSpectatorsBar();
+  renderIdleCancel(state.match, me());
   renderCampeonesPanel();
   renderReaccionesMesa();
   // La Pulla: mi mano luce sobre mi soporte elegido.
@@ -3589,23 +3590,37 @@ function renderIdleCancel(m, mine) {
     } else idleEl.classList.add('hidden');
   }
   const cancelEl = $('cancelInfo');
-  if (cancelEl) {
-    const v = m && m.cancelVote;
-    if (!v) { cancelEl.classList.add('hidden'); cancelEl.dataset.sig = ''; }
-    else {
-      const secs = Math.max(0, Math.ceil((v.expiresAt - Date.now()) / 1000));
-      const sig = v.bySeat + '|' + v.accepts.join(',') + '|' + v.pending.join(',') + '|' + secs;
-      if (cancelEl.dataset.sig !== sig) {
-        cancelEl.dataset.sig = sig;
-        const iVote = mine && v.pending.includes(mine.seat);
-        const iAsked = mine && mine.seat === v.bySeat;
-        cancelEl.innerHTML = '🤝 <b>' + escapeHtml(v.byName) + tx('k0443',{p0:(v.accepts.map(seatName).join(', ')),p1:((v.pending.length ? tx('k1106',{p0:(v.pending.map(seatName).join(', '))}) : '')),p2:(secs),p3:((iVote ? tx('k1107')
-            : iAsked ? tx('k1108') : ''))});
-        const yes = $('cancelYesBtn'); const no = $('cancelNoBtn');
-        if (yes) yes.onclick = () => send({ type: 'cancelVote', accept: true });
-        if (no) no.onclick = () => send({ type: 'cancelVote', accept: false });
-      }
+  const voteBox = $('cancelVoteBox');
+  const v = m && m.cancelVote;
+  if (!v) {
+    if (cancelEl) { cancelEl.classList.add('hidden'); cancelEl.dataset.sig = ''; }
+    if (voteBox) { voteBox.classList.add('hidden'); voteBox.dataset.sig = ''; voteBox.innerHTML = ''; }
+  } else {
+    const secs = Math.max(0, Math.ceil((v.expiresAt - Date.now()) / 1000));
+    const iVote = !!(mine && v.pending.includes(mine.seat));
+    const iAsked = !!(mine && mine.seat === v.bySeat);
+    const sig = v.bySeat + '|' + v.accepts.join(',') + '|' + v.pending.join(',') + '|' + secs + '|' + (mine ? mine.seat : '-') + '|' + document.documentElement.lang;
+    const texto = '🤝 <b>' + escapeHtml(v.byName) + tx('k0443',{p0:(v.accepts.map(seatName).join(', ')),p1:((v.pending.length ? tx('k1106',{p0:(v.pending.map(seatName).join(', '))}) : '')),p2:(secs),p3:(iAsked ? tx('k1108') : '')});
+    if (cancelEl) {
+      if (cancelEl.dataset.sig !== sig) { cancelEl.dataset.sig = sig; cancelEl.innerHTML = texto; }
       cancelEl.classList.remove('hidden');
+    }
+    // Bien visible (Renier, 2026-12-30): quien vota ve el aviso fijo
+    // arriba con Aceptar/Rechazar grandes, en mesa y en sala, sin
+    // depender de bajar la pantalla ni del chat.
+    if (voteBox) {
+      if (iVote) {
+        if (voteBox.dataset.sig !== sig) {
+          const primera = !voteBox.dataset.sig;
+          voteBox.dataset.sig = sig;
+          voteBox.innerHTML = texto + '<br>' + tx('k1107');
+          const yes = $('cancelYesBtn'); const no = $('cancelNoBtn');
+          if (yes) yes.onclick = () => send({ type: 'cancelVote', accept: true });
+          if (no) no.onclick = () => send({ type: 'cancelVote', accept: false });
+          if (primera) vibrar(200);
+        }
+        voteBox.classList.remove('hidden');
+      } else { voteBox.classList.add('hidden'); voteBox.dataset.sig = ''; voteBox.innerHTML = ''; }
     }
   }
   // Botones discretos de la mesa: solo sentado y en partida.
