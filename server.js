@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-73';
+const BUILD = '2026-12-30-74';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -3608,7 +3608,10 @@ function serieInfo(room) {
     mode, wins: { ...sr.wins }, played: sr.played || 0,
     done: mode !== 'libre' && !!sr.done,
     champion: sr.champion !== undefined ? sr.champion : null,
-    canRematch: mode === 'libre' || !sr.done,
+    // Renier, 2026-12-30: en serie al mejor de 3 la revancha tiene
+    // que verse siempre: «Siguiente partido» mientras sigue y
+    // «Nueva serie» al cerrarse. Solo el partido único la bloquea.
+    canRematch: mode !== 'uno' || !sr.done,
   };
 }
 function resetSeries(room) {
@@ -6541,9 +6544,9 @@ function endMatch(room, forced) {
   }
   // Serie: cada partido suma 1 al bando ganador, pollona incluida
   // (en la serie vale 1; el 2 de la pollona es solo del marcador
-  // de sala, más abajo). Al llegar a 2 en mejor de 3, o al
-  // terminar el partido único, se acabó: sin revancha para nadie
-  // y salir no castiga nada.
+  // de sala, más abajo). Al llegar a 2 en mejor de 3 se cierra la
+  // serie y la revancha abre una nueva; el partido único sí queda
+  // sin revancha. Salir no castiga nada.
   if (serieMode(room) !== 'libre' && !m.seriesCounted) {
     m.seriesCounted = true;
     if (!room.series) resetSeries(room);
@@ -7107,10 +7110,11 @@ wss.on('connection', (ws) => {
         if (room.phase !== 'matchEnd') break;
         // El espectador mira: no pide revancha por la mesa.
         if (!isMatchParticipant(room, me)) break;
-        // Partido único o serie cerrada: no hay revancha para
-        // nadie, aunque alguien la pida. Salir a la sala general
-        // no cuenta abandono ni castiga nada.
+        // Partido único: no hay revancha para nadie, aunque alguien
+        // la pida. Serie al mejor de 3 cerrada: la revancha abre
+        // una serie nueva desde 0-0 (Renier, 2026-12-30).
         if (!serieInfo(room).canRematch) break;
+        if (serieMode(room) === 'mejor3' && room.series && room.series.done) resetSeries(room);
         // Carga Tasajo: quien quedó libre y se quedó mirando vuelve a
         // sentarse si hay revancha; quien se fue a otra mesa ya no
         // está y la nueva partida arranca con los presentes.
