@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-68';
+const CLIENT_BUILD = '2026-12-30-70';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1918,8 +1918,8 @@ function renderShop(shop) {
   // (Renier, 2026-12-30: «No veo ningún sticker dentro de la
   // tienda? Me refiero a los otros»): los 15 incluidos salen con
   // su imagen y «Incluido ✓» —antes la sección solo pintaba las
-  // frases y los incluidos no se dibujaban— y los 5 nuevos sin
-  // cara a 100 P. Mismo orden que el panel del chat.
+  // frases y los incluidos no se dibujaban— y los 8 de Tienda a
+  // 100 P. Mismo orden que el panel del chat.
   STICKERS().forEach(([id, label]) => {
     const st = stickersCatalogo.find((x) => x.id === id);
     const d = document.createElement('div');
@@ -2150,10 +2150,12 @@ const STICKERS = () => [
   ['ganador', tx('k0270')], ['perdedor', tx('k0271')],
   ['pollona', tx('k0272')], ['zapato', tx('k0273')], ['culillo', tx('k0274')],
   ['la-gorda', tx('k1483')], ['capicua', tx('k1484')],
+  ['agua', tx('k1507')], ['tranque', tx('k1508')], ['tremendo-pase', tx('k1509')],
+  ['dale-que-te-toca', tx('k1513')], ['bota-gorda', tx('k1514')],
   ['victoria', tx('k0275')], ['derrota', tx('k0276')],
 ];
 const STICKER_LABELS = new Proxy({}, { get: (_, id) => { const f = STICKERS().find(([i]) => i === id); return f ? f[1] : undefined; } });
-const STICKERS_PREMIUM = ['la-gorda', 'zapato', 'pollona', 'culillo', 'capicua'];
+const STICKERS_PREMIUM = ['la-gorda', 'zapato', 'pollona', 'culillo', 'capicua', 'agua', 'tranque', 'tremendo-pase', 'dale-que-te-toca', 'bota-gorda'];
 function buildStickerPanel() {
   const panel = $('stickerPanel'); if (!panel) return;
   panel.innerHTML = '';
