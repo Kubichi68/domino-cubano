@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-73';
+const CLIENT_BUILD = '2026-12-30-74';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -4804,9 +4804,11 @@ function renderTable() {
     const serie = (m.result && m.result.serie) || state.serie || null;
     const rem = document.createElement('button');
     rem.textContent = state.settings.campeones ? tx('k0765')
-      : serie && serie.mode === 'mejor3' && !serie.done
-        ? tx('k0766',{p0:(Object.keys(m.result.sideScores || {}).map((sd) => (serie.wins || {})[sd] || 0).join('-'))})
-        : tx('k0767');
+      : serie && serie.mode === 'mejor3' && serie.done
+        ? tx('k1565')
+        : serie && serie.mode === 'mejor3' && !serie.done
+          ? tx('k0766',{p0:(Object.keys(m.result.sideScores || {}).map((sd) => (serie.wins || {})[sd] || 0).join('-'))})
+          : tx('k0767');
     rem.className = 'rematchBtn';
     rem.onclick = () => send({ type: 'rematch' });
     const copy = document.createElement('button');
@@ -6116,9 +6118,24 @@ function celebrate(kind, marks, youWon, msg) {
     $('seguirJugandoBtn').onclick = () => { c.classList.add('hidden'); goSalaGeneral(); };
     $('quedarmeBtn').onclick = () => c.classList.add('hidden');
   } else {
+    // Renier, 2026-12-30: jugando serie al mejor de 3 no veía la
+    // opción de revancha: vivía en el resumen, tapada por esta
+    // celebración. Botón visible aquí mismo pa' quien jugó:
+    // «Siguiente partido» mientras la serie sigue, «Nueva serie»
+    // al cerrarse, revancha normal en libre. Partido único y
+    // espectador, sin botón.
+    const serieCele = marks && marks.serie ? marks.serie : null;
+    const celeRemLabel = state.settings.campeones ? tx('k0765')
+      : serieCele && serieCele.mode === 'mejor3' && serieCele.done ? tx('k1565')
+      : serieCele && serieCele.mode === 'mejor3'
+        ? tx('k0766',{p0:(Object.keys(marks.sideScores || {}).map((sd) => (serieCele.wins || {})[sd] || 0).join('-'))})
+        : tx('k0767');
+    const celeRemBtn = (youWon !== null && youWon !== undefined && (!serieCele || serieCele.canRematch !== false))
+      ? '<button id="celeRematchBtn" class="big rematchBtn">' + escapeHtml(celeRemLabel) + '</button>' : '';
     c.innerHTML = html + (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') + '<div class="resultBtns">' +
-      tx('k0896');
+      celeRemBtn + tx('k0896');
     wireReacciones(c);
+    if ($('celeRematchBtn')) $('celeRematchBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); send({ type: 'rematch' }); };
     $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
     // La pollona/zapato/Culillo se queda un pelín más: su audio y
     // la gallina/bota tienen que verse y oírse enteros.
