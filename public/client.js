@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-61';
+const CLIENT_BUILD = '2026-12-30-62';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -2698,7 +2698,7 @@ function render() {
   // Foto de perfil solo en la sala (Renier, 2026-12-23: «solo en la sala»):
   // en la mesa, «Tu mano» sin foto, como antes. El espectador no
   // tiene mano: mira la cadena y los dorsos, sin botones de jugar.
-  const watching = !!state.youWatching;
+  const watching = !!state.youWatching || (!!mine && (mine.seat === null || mine.seat === undefined) && state.phase !== 'lobby');
   document.body.classList.toggle('watching', watching);
   if (handName) handName.textContent = watching ? tx('k0290') : tx('k0291');
   for (const id of ['sortBtn', 'rotateBtn']) { const b = $(id); if (b) b.classList.toggle('hidden', watching); }
