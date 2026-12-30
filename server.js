@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-67';
+const BUILD = '2026-12-30-68';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -457,7 +457,7 @@ function connectedSnapshot() {
   for (const inv of pendingPartnerInvites.values()) { busy.add(inv.fromKey); busy.add(inv.toKey); }
   for (const entry of presence.values()) {
     if (!entry.name || !entry.ws || entry.ws.readyState !== 1) continue;
-    byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, pid: entry.pid || null, status: 'libre', busy: busy.has(entry.key), entry, player: null, room: null });
+    byKey.set(entry.key, { key: entry.key, id: entry.id, name: entry.name, pid: entry.pid || null, status: 'libre', busy: busy.has(entry.key), retable: true, entry, player: null, room: null });
   }
   // Quien está sentado en una sala manda sobre su presencia en la
   // sala general (otra pestaña, reconexión): no sale «libre» si
@@ -473,7 +473,16 @@ function connectedSnapshot() {
         id: entry ? entry.id : (p.presenceId || (p.presenceId = 'u' + Math.random().toString(36).slice(2, 12))),
         name: p.name, pid: p.pid || (entry && entry.pid) || null,
         status: p.watching && (p.seat === null || p.seat === undefined) ? 'mirando'
-          : ACTIVE_PHASES.includes(room.phase) ? 'partida' : 'sala',
+          : ACTIVE_PHASES.includes(room.phase) && !p.tasajoFree ? 'partida' : 'sala',
+        // Retar siempre (Renier, 2026-12-30): jugaron una partida
+        // por reto, quisieron otra y no salía la opción, porque
+        // quien se quedaba en la mesa terminada (o en la sala de
+        // espera) salía «en sala» y sin botón. En espera o con la
+        // partida terminada se puede retar: el aviso le llega ahí
+        // mismo y, si acepta, sale de la sala vieja a la nueva.
+        // En partida en curso o mirando, no.
+        retable: !(p.watching && (p.seat === null || p.seat === undefined))
+          && (!ACTIVE_PHASES.includes(room.phase) || !!p.tasajoFree),
         busy: busy.has(key), entry, player: p, room,
       });
     }
@@ -801,6 +810,39 @@ function pendingChallengeFor(key) {
   for (const ch of pendingChallenges.values()) if (ch.fromKey === key || ch.toKey === key) return ch;
   return null;
 }
+// Retable: libre en la sala general, o sentado en una sala de
+// espera / con la partida ya terminada. Nunca en partida en curso
+// ni mirando. Así retar a un amigo sale siempre, también pa' la
+// otra partida tras jugar una por reto (Renier, 2026-12-30).
+function challengeable(x) {
+  return !!(x && (x.status === 'libre' || x.retable));
+}
+// Al aceptar un reto, quien estaba en una sala vieja (espera o
+// partida terminada) sale de ella: si no, la sala vieja le seguiría
+// mandando su estado encima de la nueva y saldría «en sala» pa'
+// siempre. La partida en curso no se toca (ahí no se puede retar).
+function sacarDeSalasViejas(entry) {
+  if (!entry) return;
+  for (const room of [...rooms.values()]) {
+    let changed = false;
+    for (const p of [...room.players.values()]) {
+      if (p.bot) continue;
+      const mine = (entry.pid && p.pid === entry.pid) || (entry.ws && p.ws === entry.ws);
+      if (!mine) continue;
+      const enCurso = ACTIVE_PHASES.includes(room.phase) && p.seat !== null && p.seat !== undefined && !p.tasajoFree;
+      if (enCurso && p.connected) continue;
+      room.players.delete(p.id);
+      changed = true;
+      if (room.hostId === p.id) {
+        const next = [...room.players.values()].find((x) => !x.bot && !x.watching);
+        if (next) room.hostId = next.id;
+      }
+    }
+    if (!changed) continue;
+    if (![...room.players.values()].some((p) => !p.bot && !p.watching)) deleteRoom(room);
+    else pushState(room);
+  }
+}
 function finishChallenge(ch, notice) {
   if (!pendingChallenges.has(ch.id)) return;
   clearTimeout(ch.timer);
@@ -818,7 +860,7 @@ function expireInvalidChallenges() {
   for (const ch of [...pendingChallenges.values()]) {
     const from = snap.get(ch.fromKey);
     const to = snap.get(ch.toKey);
-    if (!from || !to || from.status !== 'libre' || to.status !== 'libre') {
+    if (!challengeable(from) || !challengeable(to)) {
       finishChallenge(ch, {
         from: i18nMsg('k0914',{p0:(ch.toName)}),
         to: i18nMsg('k0915',{p0:(ch.fromName)}),
@@ -847,7 +889,7 @@ function broadcastPresence(force) {
   const challenges = openChallengesSnapshot();
   const liveMatches = liveMatchesSnapshot();
   const signature = JSON.stringify([
-    connected.map((x) => {const ow=x.pid?wallets.get(x.pid):null;return [x.id,x.name,x.status,x.busy,esSocioFundador(x.name),ow?cosmeticoEquipado(ow,'insignia'):null,ow?cosmeticoEquipado(ow,'placa'):null];}),
+    connected.map((x) => {const ow=x.pid?wallets.get(x.pid):null;return [x.id,x.name,x.status,x.busy,!!x.retable,esSocioFundador(x.name),ow?cosmeticoEquipado(ow,'insignia'):null,ow?cosmeticoEquipado(ow,'placa'):null];}),
     challenges.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.players, x.seated, x.capacity, x.freeSeats]),
     liveMatches.map((x) => [x.id, x.creator, x.mode, x.target, x.pace, x.campeones, x.phase, x.players, x.spectators, x.campeonesThrone, x.campeonesQueue]),
   ]);
@@ -855,7 +897,7 @@ function broadcastPresence(force) {
   lastPresenceSignature = signature;
   for (const entry of recipients) {
     const mine = connected.find((x) => x.key === entry.key);
-    const iAmFree = !!(mine && mine.status === 'libre' && entry.name);
+    const iAmFree = !!(challengeable(mine) && entry.name);
     const myWallet = entry.pid ? wallets.get(entry.pid) || null : null;
     // Elegir compañero: puedo invitar si estoy sentado en Dos Pa'
     // Dos en espera, mi asiento de enfrente está libre y no tengo
@@ -874,7 +916,7 @@ function broadcastPresence(force) {
           // Insignia Socio Fundador en conectados de la sala general.
           socioFundador: esSocioFundador(x.name), badge: otherWallet?cosmeticoEquipado(otherWallet,'insignia'):null, plate: otherWallet?cosmeticoEquipado(otherWallet,'placa'):null,
           me: x.key === entry.key,
-          canChallenge: iAmFree && x.key !== entry.key && x.status === 'libre' && !x.busy && !pendingChallengeFor(entry.key),
+          canChallenge: iAmFree && x.key !== entry.key && challengeable(x) && !x.busy && !pendingChallengeFor(entry.key),
           // Compañero elegible: conectado libre, sin invitación ni
           // reto esperando, y sin bloqueo en ningún sentido. Las
           // máquinas nunca salen en conectados, así que nunca se
@@ -920,8 +962,8 @@ function createDirectChallenge(entry, targetId, settingsInput) {
   const snap = connectedSnapshot();
   const from = snap.find((x) => x.key === entry.key);
   const target = snap.find((x) => x.id === String(targetId || ''));
-  if (!from || from.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0916') }); return; }
-  if (!target || target.key === entry.key || target.status !== 'libre') { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0917') }); broadcastPresence(true); return; }
+  if (!challengeable(from)) { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0916') }); return; }
+  if (!target || target.key === entry.key || !challengeable(target)) { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0917') }); broadcastPresence(true); return; }
   if (pendingChallengeFor(entry.key) || pendingChallengeFor(target.key) || pendingPartnerFor(entry.key) || pendingPartnerFor(target.key)) {
     sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0918') });
     return;
@@ -975,13 +1017,17 @@ function replyDirectChallenge(entry, challengeId, accept) {
   const snap = new Map(connectedSnapshot().map((x) => [x.key, x]));
   const from = snap.get(ch.fromKey);
   const to = snap.get(ch.toKey);
-  if (!fromEntry || !from || !to || from.status !== 'libre' || to.status !== 'libre') {
+  if (!fromEntry || !challengeable(from) || !challengeable(to)) {
     finishChallenge(ch, { from: i18nMsg('k0924'), to: i18nMsg('k0924') });
     broadcastPresence(true);
     return;
   }
   clearTimeout(ch.timer);
   pendingChallenges.delete(ch.id);
+  // Quien estaba en la mesa terminada o en una sala de espera sale
+  // de ahí pa' sentarse en la sala nueva del reto.
+  sacarDeSalasViejas(fromEntry);
+  sacarDeSalasViejas(entry);
   const challenger = playerFromPresence(fromEntry, 0);
   const challenged = playerFromPresence(entry, 1);
   const room = newRoom(challenger);
@@ -997,6 +1043,7 @@ function replyDirectChallenge(entry, challengeId, accept) {
   }
   sendToPresence(fromEntry, { type: 'challengeNotice', text: i18nCat(ch.toName, i18nMsg('k0925')) });
   pushState(room);
+  broadcastPresence(true);
 }
 
 // ---------- Elegir compañero en Dos Pa' Dos ----------
@@ -2047,7 +2094,7 @@ function friendsPayload(w, connected) {
     if (ow) byPublicId.set(ensurePublicId(ow), x);
   }
   const mine = byPid.get(w.pid) || null;
-  const iAmFree = !!(mine && mine.status === 'libre');
+  const iAmFree = challengeable(mine);
   const order = { libre: 0, sala: 1, mirando: 2, partida: 3, desconectado: 4 };
   const list = w.friends.map((f) => {
     const x = (f.pid && byPid.get(f.pid)) || (f.id && byPublicId.get(f.id)) || null;
@@ -2058,7 +2105,7 @@ function friendsPayload(w, connected) {
       status: x ? x.status : 'desconectado',
       busy: !!(x && x.busy),
       presenceId: x ? x.id : null,
-      canChallenge: !!(iAmFree && x && x.status === 'libre' && !x.busy && !pendingChallengeFor('pid:' + w.pid)),
+      canChallenge: !!(iAmFree && x && challengeable(x) && !x.busy && !pendingChallengeFor(mine ? mine.key : 'pid:' + w.pid)),
     };
   }).filter((f) => f.id).sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
   const pub = (e) => {
