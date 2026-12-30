@@ -2,8 +2,8 @@
 const $ = (id) => document.getElementById(id);
 
 // Tapete de la bandera cubana: azul por defecto, se recuerda la elección.
-const TAPETES_PREMIUM = { 'cuba-tropical': 100, 'la-habana': 150, leyenda: 200, 'rincon-cubano': 250, 'verde-capitolio': 300, 'bandera-azul': 350, 'atardecer-morro': 400 };
-const TAPETE_NOMBRES = i18nMap({ 'cuba-tropical': 'k0001', 'la-habana': 'k0002', leyenda: 'k0003', 'rincon-cubano': 'k0004', 'verde-capitolio': 'k0005', 'bandera-azul': 'k0006', 'atardecer-morro': 'k0007' });
+const TAPETES_PREMIUM = { 'cuba-tropical': 100, 'la-habana': 150, leyenda: 200, 'rincon-cubano': 250, 'verde-capitolio': 300, 'bandera-azul': 350, 'atardecer-morro': 400, 'verde-palmeras': 450, 'bandera-gala': 500, 'madera-habana': 550 };
+const TAPETE_NOMBRES = i18nMap({ 'cuba-tropical': 'k0001', 'la-habana': 'k0002', leyenda: 'k0003', 'rincon-cubano': 'k0004', 'verde-capitolio': 'k0005', 'bandera-azul': 'k0006', 'atardecer-morro': 'k0007', 'verde-palmeras': 'k1477', 'bandera-gala': 'k1478', 'madera-habana': 'k1479' });
 function tapeteOwned(id) {
   return !(id in TAPETES_PREMIUM) || ((typeof pulla !== 'undefined' && pulla && pulla.tapetes && pulla.tapetes.owned) || []).includes(id);
 }
@@ -36,7 +36,7 @@ function paintTapete() {
   }
 }
 function applyTapete(name) {
-  const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano', 'verde-capitolio', 'bandera-azul', 'atardecer-morro'].includes(name) ? name : 'azul';
+  const t = ['azul', 'rojo', 'blanco', 'cuba-tropical', 'la-habana', 'leyenda', 'rincon-cubano', 'verde-capitolio', 'bandera-azul', 'atardecer-morro', 'verde-palmeras', 'bandera-gala', 'madera-habana'].includes(name) ? name : 'azul';
   myTapete = t;
   localStorage.setItem('dominoTapete', t);
   paintTapete();
@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-29-55';
+const CLIENT_BUILD = '2026-12-30-56';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -601,7 +601,7 @@ $('tiendaPullaBtn').onclick = () => { closeTienda(); openPulla(); };
 // conectados de la sala general (nunca en la mesa ni en el
 // ranking, como la foto), 500 Pullas una vez y UN tapete premium
 // A ELEGIR por el socio («Que ellos elijan el tapete que
-// deseen»): aviso al entrar con las 7 opciones y su miniatura,
+// deseen»): aviso al entrar con las 10 opciones y su miniatura,
 // elección en dos toques (tocar + confirmar) porque es una sola
 // vez y la valida el servidor. Si cierra sin elegir, la elección
 // queda en Tienda/Tu Pulla con el botón «Elige tu tapete de
@@ -619,6 +619,9 @@ const SOCIO_TAPETES = () => [
   { id: 'verde-capitolio', name: tx('k0005'), price: 300, desc: tx('k0061') },
   { id: 'bandera-azul', name: tx('k0006'), price: 350, desc: tx('k0062') },
   { id: 'atardecer-morro', name: tx('k0007'), price: 400, desc: tx('k0063') },
+  { id: 'verde-palmeras', name: tx('k1477'), price: 450, desc: tx('k1480') },
+  { id: 'bandera-gala', name: tx('k1478'), price: 500, desc: tx('k1481') },
+  { id: 'madera-habana', name: tx('k1479'), price: 550, desc: tx('k1482') },
 ];
 function socioOpciones() {
   const delServidor = pulla && pulla.socioRegalo && pulla.socioRegalo.opciones;

@@ -1168,8 +1168,17 @@ body[data-tapete="bandera-azul"] #board{background:linear-gradient(rgba(3,14,40,
 body[data-tapete="atardecer-morro"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
 body[data-tapete="atardecer-morro"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-atardecer-morro.jpg') center/100% 100% no-repeat}
 .tapetePreview-atardecer-morro{background:url('assets/tapete-atardecer-morro.jpg') center/cover}
+body[data-tapete="verde-palmeras"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="verde-palmeras"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-verde-palmeras.jpg') center/100% 100% no-repeat}
+.tapetePreview-verde-palmeras{background:url('assets/tapete-verde-palmeras.jpg') center/cover}
+body[data-tapete="bandera-gala"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="bandera-gala"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-bandera-gala.jpg') center/100% 100% no-repeat}
+.tapetePreview-bandera-gala{background:url('assets/tapete-bandera-gala.jpg') center/cover}
+body[data-tapete="madera-habana"]{--fondo:#0a1e46;--barra:#071636;--tapete:#10295e;--tapete2:#1a3a7a;--texto:#fff}
+body[data-tapete="madera-habana"] #board{background:linear-gradient(rgba(3,14,40,.30),rgba(3,14,40,.42)),url('assets/tapete-madera-habana.jpg') center/100% 100% no-repeat}
+.tapetePreview-madera-habana{background:url('assets/tapete-madera-habana.jpg') center/cover}
 @media (orientation:landscape) and (max-height:520px){
-  body[data-tapete="cuba-tropical"] #board,body[data-tapete="la-habana"] #board,body[data-tapete="leyenda"] #board,body[data-tapete="rincon-cubano"] #board,body[data-tapete="verde-capitolio"] #board,body[data-tapete="bandera-azul"] #board,body[data-tapete="atardecer-morro"] #board{min-height:150px}
+  body[data-tapete="cuba-tropical"] #board,body[data-tapete="la-habana"] #board,body[data-tapete="leyenda"] #board,body[data-tapete="rincon-cubano"] #board,body[data-tapete="verde-capitolio"] #board,body[data-tapete="bandera-azul"] #board,body[data-tapete="atardecer-morro"] #board,body[data-tapete="verde-palmeras"] #board,body[data-tapete="bandera-gala"] #board,body[data-tapete="madera-habana"] #board{min-height:150px}
 }
 .tapeteBtn.bloqueado{opacity:.85}
 
