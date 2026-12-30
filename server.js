@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-71';
+const BUILD = '2026-12-30-72';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -395,8 +395,9 @@ function testRnd(handNumber, matchSeq) {
 }
 const PROFANITY = ['puta','puto','mierda','coño','cono','pinga','carajo','joder','cabron','cabrón','maricon','maricón','negro de mierda','mono','sudaca','gilipollas','hijo de puta','hdp','verga','culo','pajero','singao','singa','comemierda','imbecil','imbécil','idiota','estupido','estúpido','maldito','perra','zorra','bastardo','chinga','pendejo','culero','nazi','kkk'];
 
-function censor(text) {
-  let out = String(text || '').slice(0, 300);
+function censor(text) { return censorText(text, 300); }
+function censorText(text, max) {
+  let out = String(text || '').slice(0, max || 300);
   for (const w of PROFANITY) {
     const re = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
     out = out.replace(re, (m) => '*'.repeat(Math.max(3, m.length)));
@@ -1650,7 +1651,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || i18nMsg('k0009'), balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], stickersOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
+  return { pid, name: name || i18nMsg('k0009'), balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], stickersOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, inbox: [], mailRead: [], mailDeleted: [], mailSendTimes: [], privateChats: [], privateRead: [], updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -2332,7 +2333,7 @@ function emptyMergedSource(source, target) {
   source.phrasesOwned = []; source.stickersOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null; source.tilesOwned=[];source.tileStyle=null;source.badgesOwned=[];source.badge=null;source.platesOwned=[];source.plate=null;
   source.streak = 0; source.lastClaim = null;
   source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
-  source.socioFundadorGift = null; source.socioAvisoVisto = true;
+  source.socioFundadorGift = null; source.socioAvisoVisto = true; source.inbox = []; source.mailRead = []; source.mailDeleted = []; source.privateChats = []; source.privateRead = [];
   source.mergedIntoPid = target.pid; source.mergedIntoName = target.name;
   source.mergedAt = Date.now();
   ensureMerged(source);
@@ -2405,6 +2406,7 @@ function mergeWallets(target, source, newName) {
   }
   target.socioFundadorGift = gift;
   target.socioAvisoVisto = !!(target.socioAvisoVisto || source.socioAvisoVisto);
+  ensureMail(target); ensureMail(source); target.inbox = sanitizeInbox([...target.inbox, ...source.inbox]); target.mailRead = sanitizeMailIds([...target.mailRead, ...source.mailRead]); target.mailDeleted = sanitizeMailIds([...target.mailDeleted, ...source.mailDeleted]); ensurePrivate(target); ensurePrivate(source); target.privateChats = sanitizePrivateChats([...target.privateChats, ...source.privateChats]); target.privateRead = sanitizeMailIds([...target.privateRead, ...source.privateRead]);
   target.campeonesFavoritas = [...new Set([...ensureCampeonesFavoritas(target), ...ensureCampeonesFavoritas(source)])].slice(0, 30);
   if (gift && gift.tapete && !target.tapetesOwned.includes(gift.tapete)) target.tapetesOwned.push(gift.tapete);
   if (!gift && (socioTarget || socioSource)) grantSocioGift(target, socioTarget || socioSource);
@@ -2553,6 +2555,7 @@ function adoptBackup(pid, name, backup) {
   w.mergedPublicIds = backup.mergedPublicIds;
   w.socioFundadorGift = sanitizeSocioGift(backup.socioFundadorGift);
   w.socioAvisoVisto = !!backup.socioAvisoVisto;
+  w.inbox = sanitizeInbox(backup.inbox); w.mailRead = sanitizeMailIds(backup.mailRead); w.mailDeleted = sanitizeMailIds(backup.mailDeleted); w.privateChats = sanitizePrivateChats(backup.privateChats); w.privateRead = sanitizeMailIds(backup.privateRead);
   w.campeonesFavoritas = Array.isArray(backup.campeonesFavoritas) ? backup.campeonesFavoritas : [];
   ensureCampeonesFavoritas(w);
   ensureFriends(w);
@@ -2567,7 +2570,7 @@ function attachWallet(player, msg) {
   let w = wallets.get(pid);
   if (!w) { w = adoptBackup(pid, player.name, msg.pullaBackup); wallets.set(pid, w); saveWalletsSoon(); }
   ensureStats(w); ensureVersus(w); ensureStreaks(w); ensureRecentResults(w); ensurePlayerCode(w);
-  ensurePublicId(w); ensureFriends(w); ensureMerged(w);
+  ensurePublicId(w); ensureFriends(w); ensureMerged(w); ensureMail(w); ensurePrivate(w);
   // Cuenta ya unificada: este aparato entra en la cuenta unida,
   // sin resucitar la origen ni renombrarla con el nombre viejo.
   let aliased = false;
@@ -2578,7 +2581,7 @@ function attachWallet(player, msg) {
       w = target;
       aliased = true;
       ensureStats(w); ensureVersus(w); ensureStreaks(w); ensureRecentResults(w);
-      ensurePlayerCode(w); ensurePublicId(w); ensureFriends(w); ensureMerged(w);
+      ensurePlayerCode(w); ensurePublicId(w); ensureFriends(w); ensureMerged(w); ensureMail(w);
     }
   }
   if (!aliased) {
@@ -2701,6 +2704,243 @@ function generalStatsTable(forPid) {
     total: all.length,
   };
 }
+
+// Correo interno y chat de la sala general (Renier, 2026-12-30:
+// «la app puede tener un correo, donde les llegue a todos los
+// jugadores un email escrito con informacion, general o individual
+// a un jugador», «que solo sirva para el juego interno los
+// correos» y «puede tener la opcion de chat y correo»): bandeja
+// dentro de la app, SIN email externo. El Fundador escribe un
+// correo general (lo ven todos, también quien entre después, como
+// las novedades de la casa) o individual a un jugador; cada cual
+// lo lee y lo borra en su bandeja. El chat es de la sala general,
+// con filtro y antispam. Solo nombre, sin fotos fuera de la sala.
+const CORREO_FILE = process.env.DOMINO_CORREO_FILE || path.join(__dirname, 'data', 'correo.json');
+let correoGeneral = [];
+function sanitizeMailMsg(raw, scope) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  const subject = censorText(String(raw.subject || '').trim(), 80);
+  const body = censorText(String(raw.body || '').trim(), 2000);
+  if (!id || !subject || !body) return null;
+  const atNum = Number(raw.at);
+  return { id, scope: scope || (raw.scope === 'general' ? 'general' : 'individual'),
+    fromName: censor(String(raw.fromName || '').trim()).slice(0, 20) || 'Dominó Cubano',
+    subject, body, at: Number.isFinite(atNum) && atNum > 0 ? atNum : pullaNow() };
+}
+function loadCorreo() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CORREO_FILE, 'utf8'));
+    correoGeneral = (Array.isArray(data) ? data : []).map((m) => sanitizeMailMsg(m, 'general')).filter(Boolean).slice(-50);
+  } catch (e) { correoGeneral = []; }
+}
+let correoSaveTimer = null;
+function saveCorreoSoon() {
+  clearTimeout(correoSaveTimer);
+  correoSaveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(CORREO_FILE), { recursive: true });
+      const tmp = CORREO_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(correoGeneral));
+      fs.renameSync(tmp, CORREO_FILE);
+    } catch (e) { /* disco no disponible: queda en memoria */ }
+  }, 400);
+}
+loadCorreo();
+function sanitizeInbox(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set(); const out = [];
+  for (const m of raw) {
+    const clean = sanitizeMailMsg(m, 'individual');
+    if (!clean || seen.has(clean.id)) continue;
+    seen.add(clean.id); out.push(clean);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+function sanitizeMailIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((x) => String(x || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)).filter(Boolean))].slice(-200);
+}
+function ensureMail(w) {
+  if (!w) return w;
+  w.inbox = sanitizeInbox(w.inbox);
+  w.mailRead = sanitizeMailIds(w.mailRead);
+  w.mailDeleted = sanitizeMailIds(w.mailDeleted);
+  if (!Array.isArray(w.mailSendTimes)) w.mailSendTimes = [];
+  return w;
+}
+function mailRecipients(forWallet) {
+  if (!esFundador(forWallet)) return [];
+  return [...wallets.values()]
+    .filter((w) => !w.bot && !w.mergedIntoPid && !BOT_NAMES.includes(w.name) && w.pid !== forWallet.pid)
+    .map((w) => ({ id: ensurePublicId(w), name: w.name }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+function inboxFor(w) {
+  ensureMail(w);
+  const deleted = new Set(w.mailDeleted); const read = new Set(w.mailRead);
+  const all = [...correoGeneral, ...w.inbox]
+    .filter((m) => !deleted.has(m.id))
+    .sort((a, b) => b.at - a.at).slice(0, 50);
+  return all.map((m) => ({ ...m, read: read.has(m.id) }));
+}
+function mailPayload(w) {
+  const inbox = inboxFor(w);
+  return { inbox, unread: inbox.filter((m) => !m.read).length, canSend: esFundador(w), recipients: mailRecipients(w) };
+}
+function notifyMail(walletsToNotify) {
+  for (const entry of presence.values()) {
+    if (!entry.pid || !entry.ws || entry.ws.readyState !== 1) continue;
+    if (walletsToNotify && !walletsToNotify.has(entry.pid)) continue;
+    const w = wallets.get(entry.pid);
+    if (!w || w.mergedIntoPid) continue;
+    sendToPresence(entry, { type: 'mailNotice', text: i18nMsg('k1533') });
+    sendToPresence(entry, pullaPayload(w));
+  }
+}
+function sendInternalMail(sender, raw) {
+  ensureMail(sender);
+  if (!esFundador(sender)) return { ok: false, message: i18nMsg('k1541') };
+  const subject = censorText(String((raw && raw.subject) || '').trim(), 80);
+  const body = censorText(String((raw && raw.body) || '').trim(), 2000);
+  if (!subject || !body) return { ok: false, message: i18nMsg('k1539') };
+  const now = pullaNow();
+  sender.mailSendTimes = (sender.mailSendTimes || []).filter((t) => now - t < 3600000);
+  if (sender.mailSendTimes.length >= 30) return { ok: false, message: i18nMsg('k1550') };
+  const msg = { id: 'm' + now.toString(36) + crypto.randomBytes(4).toString('hex'),
+    fromName: sender.name, subject, body, at: now };
+  if (raw && raw.scope === 'individual') {
+    const target = walletByPublicId(raw.targetId);
+    if (!target || target.mergedIntoPid || target.bot || BOT_NAMES.includes(target.name)) {
+      return { ok: false, message: i18nMsg('k1542') };
+    }
+    ensureMail(target);
+    target.inbox = [...target.inbox, { ...msg, scope: 'individual' }].slice(-50);
+    target.updatedAt = now;
+    sender.mailSendTimes.push(now); sender.updatedAt = now;
+    saveWalletsSoon();
+    notifyMail(new Set([target.pid]));
+    return { ok: true, scope: 'individual', toName: target.name, message: i18nMsg('k1532', { p0: target.name }) };
+  }
+  correoGeneral = [...correoGeneral, { ...msg, scope: 'general' }].slice(-50);
+  sender.mailSendTimes.push(now); sender.updatedAt = now;
+  saveCorreoSoon(); saveWalletsSoon();
+  notifyMail(null);
+  return { ok: true, scope: 'general', message: i18nMsg('k1531') };
+}
+function markMailRead(w, id, all) {
+  ensureMail(w);
+  const ids = all ? inboxFor(w).map((m) => m.id) : [String(id || '')];
+  for (const x of ids) if (x && !w.mailRead.includes(x)) w.mailRead.push(x);
+  w.mailRead = sanitizeMailIds(w.mailRead); w.updatedAt = pullaNow(); saveWalletsSoon();
+  return true;
+}
+function deleteMail(w, id) {
+  ensureMail(w);
+  const clean = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  if (!clean) return false;
+  w.inbox = w.inbox.filter((m) => m.id !== clean);
+  if (!w.mailDeleted.includes(clean)) w.mailDeleted.push(clean);
+  w.mailDeleted = sanitizeMailIds(w.mailDeleted); w.updatedAt = pullaNow(); saveWalletsSoon();
+  return true;
+}
+// Chat de la sala general: últimos 50 en memoria, filtro de
+// palabras y antispam; solo nombre, sin fotos.
+let generalChat = [];
+const generalChatTimes = new Map();
+function sendGeneralChat(sender, rawText) {
+  const text = censor(String(rawText || '').trim()).slice(0, 300);
+  if (!text) return { ok: false };
+  const now = Date.now();
+  if (now - (generalChatTimes.get(sender.pid) || 0) < 1500) return { ok: false, message: i18nMsg('k1550') };
+  generalChatTimes.set(sender.pid, now);
+  const msg = { id: 'c' + now.toString(36) + crypto.randomBytes(3).toString('hex'),
+    fromName: sender.name, fromId: ensurePublicId(sender), text, at: now };
+  generalChat = [...generalChat, msg].slice(-50);
+  for (const entry of presence.values()) {
+    if (entry.ws && entry.ws.readyState === 1) sendToPresence(entry, { type: 'generalChat', message: msg });
+  }
+  return { ok: true, message: msg };
+}
+
+// Chat privado entre amigos (Renier, 2026-12-30: «por ahi
+// solicitaran amistad y hablaran en privado o por el chat de la
+// sala»): en Comunicación se solicita amistad y, ya amigos, se
+// habla en privado o en el chat de la sala. Sin amistad no hay
+// privado; bloqueados fuera. Solo nombre, sin fotos.
+function sanitizePrivateChats(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set(); const out = [];
+  for (const m of raw) {
+    if (!m || typeof m !== 'object') continue;
+    const id = String(m.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const withId = sanitizePublicId(m.withId);
+    const text = censor(String(m.text || '').trim()).slice(0, 300);
+    if (!id || !withId || !text || seen.has(id)) continue;
+    seen.add(id);
+    const atNum = Number(m.at);
+    out.push({ id, withId, withName: censor(String(m.withName || '').trim()).slice(0, 20),
+      fromName: censor(String(m.fromName || '').trim()).slice(0, 20), mine: !!m.mine, text,
+      at: Number.isFinite(atNum) && atNum > 0 ? atNum : pullaNow() });
+    if (out.length >= 200) break;
+  }
+  return out.sort((a, b) => a.at - b.at).slice(-200);
+}
+function ensurePrivate(w) {
+  if (!w) return w;
+  w.privateChats = sanitizePrivateChats(w.privateChats);
+  w.privateRead = sanitizeMailIds(w.privateRead);
+  return w;
+}
+function commPeople(w) {
+  return [...wallets.values()]
+    .filter((x) => !x.bot && !x.mergedIntoPid && !BOT_NAMES.includes(x.name) && x.pid !== w.pid)
+    .map((x) => ({ id: ensurePublicId(x), name: x.name,
+      friendState: friendStateFor(w, x.pid, ensurePublicId(x), x.name) }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+const privateChatTimes = new Map();
+function sendPrivateChat(sender, targetId, rawText) {
+  const target = walletByPublicId(targetId);
+  if (!target || target.mergedIntoPid || target.bot || BOT_NAMES.includes(target.name)) return { ok: false, message: i18nMsg('k1542') };
+  if (friendStateFor(sender, target.pid, ensurePublicId(target), target.name) !== 'amigos') {
+    return { ok: false, message: i18nMsg('k1560') };
+  }
+  const text = censor(String(rawText || '').trim()).slice(0, 300);
+  if (!text) return { ok: false };
+  const now = Date.now();
+  if (now - (privateChatTimes.get(sender.pid) || 0) < 1000) return { ok: false, message: i18nMsg('k1550') };
+  privateChatTimes.set(sender.pid, now);
+  const id = 'p' + now.toString(36) + crypto.randomBytes(3).toString('hex');
+  ensurePrivate(sender); ensurePrivate(target);
+  const mine = { id, withId: ensurePublicId(target), withName: target.name, fromName: sender.name, mine: true, text, at: now };
+  const theirs = { id, withId: ensurePublicId(sender), withName: sender.name, fromName: sender.name, mine: false, text, at: now };
+  sender.privateChats = [...sender.privateChats, mine].slice(-200);
+  target.privateChats = [...target.privateChats, theirs].slice(-200);
+  sender.updatedAt = now; target.updatedAt = now;
+  saveWalletsSoon();
+  for (const entry of presence.values()) {
+    if (entry.pid === target.pid && entry.ws && entry.ws.readyState === 1) {
+      sendToPresence(entry, { type: 'privateChat', message: theirs, fromName: sender.name, text: i18nMsg('k1559', { p0: sender.name }) });
+      sendToPresence(entry, pullaPayload(target));
+    }
+  }
+  return { ok: true, message: mine };
+}
+function markPrivateRead(w, withId) {
+  ensurePrivate(w);
+  for (const m of w.privateChats) {
+    if (!m.mine && (!withId || m.withId === withId) && !w.privateRead.includes(m.id)) w.privateRead.push(m.id);
+  }
+  w.privateRead = sanitizeMailIds(w.privateRead); w.updatedAt = pullaNow(); saveWalletsSoon();
+  return true;
+}
+function privatePayload(w) {
+  ensurePrivate(w);
+  const read = new Set(w.privateRead);
+  return { messages: w.privateChats.slice(), unread: w.privateChats.filter((m) => !m.mine && !read.has(m.id)).length };
+}
 function pullaPayload(w) {
   const cal = pullaCalendarInfo(w);
   const table = pullaTable(w.pid);
@@ -2724,8 +2964,8 @@ function pullaPayload(w) {
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) }, fichas:{catalog:FICHAS_ESPECIALES,owned:cosmeticosEfectivos(w,'ficha'),selected:cosmeticoEquipado(w,'ficha')}, insignias:{catalog:INSIGNIAS_JUGADOR,owned:cosmeticosEfectivos(w,'insignia'),selected:cosmeticoEquipado(w,'insignia')}, placas:{catalog:PLACAS_NOMBRE,owned:cosmeticosEfectivos(w,'placa'),selected:cosmeticoEquipado(w,'placa')},
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w).map((r) => { const { replay, ...rest } = r; return { ...rest, hasReplay: !!replay }; }), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total, generalStats: generalStats.rows, generalStatsTotal: generalStats.total,
-    friends: friendsPayload(w), campeonesFavoritas: ensureCampeonesFavoritas(w).slice(),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: racksOwned(w).slice(), rack: rackEquipado(w), phrasesOwned: frasesPremiumOwned(w).slice(), stickersOwned: stickersOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto, campeonesFavoritas: ensureCampeonesFavoritas(w).slice() },
+    friends: friendsPayload(w), mail: mailPayload(w), generalChat: generalChat.slice(), commPeople: commPeople(w), privateChat: privatePayload(w), campeonesFavoritas: ensureCampeonesFavoritas(w).slice(),
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: racksOwned(w).slice(), rack: rackEquipado(w), phrasesOwned: frasesPremiumOwned(w).slice(), stickersOwned: stickersOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto, inbox: ensureMail(w).inbox.slice(), mailRead: w.mailRead.slice(), mailDeleted: w.mailDeleted.slice(), privateChats: ensurePrivate(w).privateChats.slice(), privateRead: w.privateRead.slice(), campeonesFavoritas: ensureCampeonesFavoritas(w).slice() },
   };
 }
 function sendPulla(player) {
@@ -6527,6 +6767,36 @@ wss.on('connection', (ws) => {
       sendPulla(visita);
       return;
     }
+
+    if (['mailSend', 'mailRead', 'mailReadAll', 'mailDelete', 'generalChatSend', 'privateChatSend', 'privateRead'].includes(msg.type)) {
+      // Correo interno y chat de la sala general: misma identidad
+      // de cartera, sin salir del juego y sin email externo.
+      const visita = { name: censor(msg.name || '').trim().slice(0, 20), bot: false, ws, avatar: validAvatar(msg.avatar) };
+      const myWallet = attachWallet(visita, msg);
+      registerPresence(ws, msg, me || visita, room);
+      if (!myWallet) return;
+      if (msg.type === 'mailSend') {
+        const res = sendInternalMail(myWallet, msg);
+        ws.send(JSON.stringify({ type: 'mailResult', ok: !!res.ok, text: res.message }));
+        sendPulla(visita);
+      } else if (msg.type === 'privateChatSend') {
+        const res = sendPrivateChat(myWallet, msg.targetId, msg.text);
+        if (!res.ok && res.message) ws.send(JSON.stringify({ type: 'generalChatNotice', text: res.message }));
+        sendPulla(visita);
+      } else if (msg.type === 'privateRead') {
+        markPrivateRead(myWallet, sanitizePublicId(msg.withId));
+        sendPulla(visita);
+      } else if (msg.type === 'generalChatSend') {
+        const res = sendGeneralChat(myWallet, msg.text);
+        if (!res.ok && res.message) ws.send(JSON.stringify({ type: 'generalChatNotice', text: res.message }));
+      } else {
+        if (msg.type === 'mailRead') markMailRead(myWallet, msg.id, false);
+        else if (msg.type === 'mailReadAll') markMailRead(myWallet, null, true);
+        else deleteMail(myWallet, msg.id);
+        sendPulla(visita);
+      }
+      return;
+    }
     if (['friendRequest', 'friendReply', 'friendRemove', 'friendUnblock'].includes(msg.type)) {
       // Amistades desde la sala general (conectados, ranking, cara
       // a cara y Mis amigos): misma identidad de cartera de
@@ -7101,4 +7371,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, sendInternalMail, inboxFor, mailPayload, markMailRead, deleteMail, sanitizeInbox, sendGeneralChat, sendPrivateChat, markPrivateRead, privatePayload, commPeople, generalChatList: () => generalChat.slice(), correoGeneralList: () => correoGeneral.slice(), esTapeteEdicionTester, tapetesComprados, pullaPayload };
