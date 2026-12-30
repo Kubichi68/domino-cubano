@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-58';
+const BUILD = '2026-12-30-61';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -40,8 +40,32 @@ const STICKERS = {
   'buena-partida': i18nMsg('k0267'), relajate: i18nMsg('k0268'), perfecto: i18nMsg('k0269'),
   ganador: i18nMsg('k0270'), perdedor: i18nMsg('k0271'),
   pollona: i18nMsg('k0272'), zapato: i18nMsg('k0273'), culillo: i18nMsg('k0274'),
+  'la-gorda': i18nMsg('k1483'), capicua: i18nMsg('k1484'),
   victoria: i18nMsg('k0275'), derrota: i18nMsg('k0276'),
 };
+// Stickers de la Tienda (Renier, 2026-12-30: «y ahora como los meto
+// dentro de la tienda bro», «no los pongas repetidos», «hay 2 de
+// cada»): los 5 nuevos sin su cara —La Gorda, Zapato, Pollona,
+// Culillo y Capicúa 9-1— a 100 Pullas cada uno, compra una vez.
+// Zapato/Pollona/Culillo ya existían como especiales con su cara:
+// los nuevos ocupan su mismo id y su sitio en el panel, uno solo
+// de cada, sin entradas ni ids duplicados. La Gorda y Capicúa son
+// los únicos ids nuevos del panel (20 en total, 15 incluidos).
+const STICKERS_TIENDA = [
+  { id: 'la-gorda', name: i18nMsg('k1483'), price: 100, desc: i18nMsg('k1485') },
+  { id: 'zapato', name: i18nMsg('k0273'), price: 100, desc: i18nMsg('k1486') },
+  { id: 'pollona', name: i18nMsg('k0272'), price: 100, desc: i18nMsg('k1487') },
+  { id: 'culillo', name: i18nMsg('k0274'), price: 100, desc: i18nMsg('k1488') },
+  { id: 'capicua', name: i18nMsg('k1484'), price: 100, desc: i18nMsg('k1489') },
+];
+function stickersOwned(w) {
+  if (!w) return [];
+  if (!Array.isArray(w.stickersOwned)) w.stickersOwned = [];
+  const valid = new Set(STICKERS_TIENDA.map((t) => t.id));
+  w.stickersOwned = [...new Set(w.stickersOwned.filter((id) => valid.has(id)))];
+  return w.stickersOwned;
+}
+function stickersEfectivos(w) { return esFundador(w) ? STICKERS_TIENDA.map((t) => t.id) : stickersOwned(w).slice(); }
 // Reacciones/quejas del perdedor (Renier, 2026-12-26): pestaña
 // para desahogarse al terminar el partido. Lista blanca de ids
 // como los stickers; el servidor comprueba que quien manda perdió
@@ -1201,6 +1225,18 @@ const PULLA_RACKS = [
   { id: 'oro', name: i18nMsg('k0013'), price: 2000, desc: i18nMsg('k0954') },
   { id: 'marmol', name: i18nMsg('k0014'), price: 5000, desc: i18nMsg('k0955') },
 ];
+function racksOwned(w) {
+  if (!w) return ['madera'];
+  if (!Array.isArray(w.owned)) w.owned = ['madera'];
+  const valid = new Set(PULLA_RACKS.map((r) => r.id));
+  w.owned = [...new Set(['madera', ...w.owned.filter((id) => valid.has(id))])];
+  if (!w.owned.includes(w.rack) && !esFundador(w)) w.rack = 'madera';
+  return w.owned;
+}
+// Fundador gratis también en soportes (pack Fundador): los ve
+// todos sin guardarse como comprados, como tapetes/marcos.
+function racksEfectivos(w) { return esFundador(w) ? PULLA_RACKS.map((r) => r.id) : racksOwned(w).slice(); }
+function rackEquipado(w) { if (!w) return 'madera'; return racksEfectivos(w).includes(w.rack) ? w.rack : 'madera'; }
 // Tapetes premium por Pullas (Renier, 2026-12-27: «tapetes para
 // las mesas por pullas»): primera colección suya (100/150/200/250 P),
 // además de azul/rojo/blanco gratis. La Habana trae verde en su
@@ -1345,6 +1381,14 @@ const SOCIO_TAPETES_REGALO = TAPETES_PREMIUM.map((t) => t.id);
 // hasta que el socio elige (puede confirmarlo o cambiarlo una vez).
 const SOCIO_TAPETE_PROVISIONAL = 'cuba-tropical';
 const SOCIO_PULLAS_REGALO = 500;
+// Soportes también pa' los Socios Fundadores (Renier, 2026-12-30:
+// «Los soportes se pudieran añadir a los socios fundadores
+// también?»): TODOS los de pago incluidos de regalo (zinc, plata,
+// oro y mármol; el de madera ya es de la casa), sin elegir uno
+// solo, a juego con insignia/500/tapete/sello. Se anotan en la
+// cartera una vez: si ya compró alguno con Pullas no se duplica
+// ni se le devuelve nada, y ese sigue saliendo «Comprado».
+const SOCIO_SOPORTES_REGALO = PULLA_RACKS.filter((r) => r.price > 0).map((r) => r.id);
 function normalizarNombreSocio(name) {
   return String(name || '').trim().toLowerCase().normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1380,6 +1424,8 @@ function sanitizeSocioGift(raw) {
     elegido: !!elegidoId,
     elegidoAt: elegidoId && Number.isFinite(elegidoAt) && elegidoAt > 0 ? Math.floor(elegidoAt) : null,
     avisoEleccionVisto: !!raw.avisoEleccionVisto,
+    soportes: [...new Set((Array.isArray(raw.soportes) ? raw.soportes : []).filter((id) => SOCIO_SOPORTES_REGALO.includes(id)))],
+    soportesAt: Number.isFinite(Number(raw.soportesAt)) && Number(raw.soportesAt) > 0 ? Math.floor(Number(raw.soportesAt)) : null,
     pullas: SOCIO_PULLAS_REGALO,
     at: Number.isFinite(at) && at > 0 ? Math.floor(at) : null,
     nombre: String(raw.nombre || '').trim().slice(0, 20) || null,
@@ -1402,7 +1448,7 @@ function grantSocioGift(w, socio) {
   ensureSocio(w);
   let changed = false;
   if (!w.socioFundadorGift) {
-    w.socioFundadorGift = { tapete: null, elegido: false, elegidoAt: null, avisoEleccionVisto: false, pullas: SOCIO_PULLAS_REGALO, at: pullaNow(), nombre: socio ? socio.nombre : w.name };
+    w.socioFundadorGift = { tapete: null, elegido: false, elegidoAt: null, avisoEleccionVisto: false, soportes: [], soportesAt: null, pullas: SOCIO_PULLAS_REGALO, at: pullaNow(), nombre: socio ? socio.nombre : w.name };
     w.balance = Math.min(1000000, Math.max(0, Math.floor(Number(w.balance) || 0)) + SOCIO_PULLAS_REGALO);
     w.lifetime = Math.max(w.balance, Math.min(10000000, Math.max(0, Math.floor(Number(w.lifetime) || 0)) + SOCIO_PULLAS_REGALO));
     w.socioAvisoVisto = false;
@@ -1410,6 +1456,18 @@ function grantSocioGift(w, socio) {
   }
   const giftTapete = w.socioFundadorGift.tapete;
   if (giftTapete && !tapetesOwned(w).includes(giftTapete)) { w.tapetesOwned.push(giftTapete); changed = true; }
+  // Soportes de regalo: también a quien ya era socio antes de
+  // esta versión (su marca ya existía sin soportes). Una vez:
+  // soportesAt marca la entrega; lo ya comprado no se duplica.
+  if (!w.socioFundadorGift.soportesAt) {
+    const nuevos = SOCIO_SOPORTES_REGALO.filter((id) => !racksOwned(w).includes(id));
+    for (const id of nuevos) w.owned.push(id);
+    w.socioFundadorGift.soportes = [...new Set([...(w.socioFundadorGift.soportes || []), ...nuevos])];
+    w.socioFundadorGift.soportesAt = pullaNow();
+    changed = true;
+  } else {
+    for (const id of w.socioFundadorGift.soportes || []) if (!racksOwned(w).includes(id)) { w.owned.push(id); changed = true; }
+  }
   if (changed) { w.updatedAt = pullaNow(); saveWalletsSoon(); }
   return changed;
 }
@@ -1446,6 +1504,8 @@ function socioRegaloPayload(w) {
     elegido: gift.elegido,
     pendienteEleccion: !gift.elegido,
     edicionTester: gift.elegido ? gift.tapete : null,
+    soportes: (gift.soportes || []).slice(),
+    soportesTodos: SOCIO_SOPORTES_REGALO.slice(),
     pullas: SOCIO_PULLAS_REGALO,
     avisoPendiente: !w.socioAvisoVisto || (!gift.elegido && !gift.avisoEleccionVisto),
     opciones: TAPETES_PREMIUM.map((t) => ({ id: t.id, name: t.name, price: t.price, desc: t.desc })),
@@ -1529,7 +1589,7 @@ function sanitizePid(pid) {
   return s.length >= 8 ? s : null;
 }
 function newWallet(pid, name) {
-  return { pid, name: name || i18nMsg('k0009'), balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
+  return { pid, name: name || i18nMsg('k0009'), balance: 0, lifetime: 0, streak: 0, lastClaim: null, owned: ['madera'], rack: 'madera', phrasesOwned: [], stickersOwned: [], tapetesOwned: [], tapetesComprados: [], framesOwned: [], frame: null, tilesOwned: [], tileStyle: null, badgesOwned: [], badge: null, platesOwned: [], plate: null, timeDay: '', timeEarned: 0, wins: 0, avatar: null, stats: { won: 0, lost: 0, pollonas: 0, zapatos: 0, culillos: 0 }, versus: {}, winStreak: 0, bestWinStreak: 0, lastMatchAt: null, recentResults: [], totalTantos: 0, publicId: null, friends: [], friendReqIn: [], friendReqOut: [], blockedFriends: [], friendRemoved: [], friendReqRejected: [], friendReqTimes: [], mergedIntoPid: null, mergedIntoName: null, mergedAt: null, mergedFromPids: [], mergedCodes: [], mergedPublicIds: [], socioFundadorGift: null, socioAvisoVisto: false, updatedAt: pullaNow() };
 }
 // Ranking de la mesa (Renier, 2026-12-23: «Podemos llevar un ranking
 // de pollonas, zapatos, culillos, ganadas y perdidas»): vive en la
@@ -2197,7 +2257,7 @@ function mergeSummary(w) {
     name: w.name, balance: w.balance || 0, lifetime: w.lifetime || 0,
     won: w.stats.won, lost: w.stats.lost, pollonas: w.stats.pollonas,
     friends: w.friends.length, requests: w.friendReqIn.length,
-    tapetes: tapetesOwned(w).length, phrases: frasesPremiumOwned(w).length, marcos: marcosOwned(w).length, cosmeticos: cosmeticosOwned(w,'ficha').length+cosmeticosOwned(w,'insignia').length+cosmeticosOwned(w,'placa').length,
+    tapetes: tapetesOwned(w).length, phrases: frasesPremiumOwned(w).length, stickers: stickersOwned(w).length, marcos: marcosOwned(w).length, cosmeticos: cosmeticosOwned(w,'ficha').length+cosmeticosOwned(w,'insignia').length+cosmeticosOwned(w,'placa').length,
     recent: ensureRecentResults(w).length,
   };
 }
@@ -2208,7 +2268,7 @@ function emptyMergedSource(source, target) {
   source.friends = []; source.friendReqIn = []; source.friendReqOut = [];
   source.blockedFriends = []; source.friendRemoved = []; source.friendReqRejected = [];
   source.owned = ['madera']; source.rack = 'madera';
-  source.phrasesOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null; source.tilesOwned=[];source.tileStyle=null;source.badgesOwned=[];source.badge=null;source.platesOwned=[];source.plate=null;
+  source.phrasesOwned = []; source.stickersOwned = []; source.tapetesOwned = []; source.tapetesComprados = []; source.framesOwned = []; source.frame = null; source.tilesOwned=[];source.tileStyle=null;source.badgesOwned=[];source.badge=null;source.platesOwned=[];source.plate=null;
   source.streak = 0; source.lastClaim = null;
   source.winStreak = 0; source.bestWinStreak = 0; source.lastMatchAt = null;
   source.socioFundadorGift = null; source.socioAvisoVisto = true;
@@ -2244,6 +2304,7 @@ function mergeWallets(target, source, newName) {
   target.owned = [...new Set([...(target.owned || []), ...(source.owned || [])])];
   if (!target.owned.includes(target.rack)) target.rack = target.owned.includes(source.rack) ? source.rack : 'madera';
   target.phrasesOwned = [...new Set([...frasesPremiumOwned(target), ...frasesPremiumOwned(source)])];
+  target.stickersOwned = [...new Set([...stickersOwned(target), ...stickersOwned(source)])];
   target.tapetesOwned = [...new Set([...tapetesOwned(target), ...tapetesOwned(source)])];
   target.tapetesComprados = [...new Set([...tapetesComprados(target), ...tapetesComprados(source)])];
   // Socio Fundador al unificar: el regalo no se duplica ni se
@@ -2269,6 +2330,8 @@ function mergeWallets(target, source, newName) {
     gift = giftT.elegido ? giftT : (giftS.elegido ? giftS : giftT);
     if (!gift.elegido && !gift.tapete && (giftT.tapete || giftS.tapete)) gift.tapete = giftT.tapete || giftS.tapete;
     gift.avisoEleccionVisto = !!(giftT.avisoEleccionVisto || giftS.avisoEleccionVisto);
+    gift.soportes = [...new Set([...(giftT.soportes || []), ...(giftS.soportes || [])])];
+    gift.soportesAt = giftT.soportesAt || giftS.soportesAt || null;
     // Tapetes de regalo que no son el que queda: fuera, salvo
     // que estuvieran comprados aparte con Pullas.
     for (const otro of [giftT.tapete, giftS.tapete]) {
@@ -2377,6 +2440,7 @@ function adoptBackup(pid, name, backup) {
   w.owned = [...new Set(['madera', ...(Array.isArray(backup.owned) ? backup.owned.filter((x) => valid.has(x)) : [])])];
   w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
   w.phrasesOwned = Array.isArray(backup.phrasesOwned) ? backup.phrasesOwned.filter((id) => id in FRASES_PREMIUM) : [];
+  w.stickersOwned = Array.isArray(backup.stickersOwned) ? backup.stickersOwned.filter((id) => STICKERS_TIENDA.some((t) => t.id === id)) : [];
   w.tapetesOwned = Array.isArray(backup.tapetesOwned) ? backup.tapetesOwned.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
   w.tapetesComprados = Array.isArray(backup.tapetesComprados) ? backup.tapetesComprados.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
   for (const id of w.tapetesComprados) if (!w.tapetesOwned.includes(id)) w.tapetesOwned.push(id);
@@ -2549,17 +2613,18 @@ function pullaPayload(w) {
     streak: w.streak, canClaim: cal.canClaim, cycleDay: cal.cycleDay, claimedInCycle: cal.claimedInCycle,
     todayReward: cal.todayReward, calendar: PULLA_CALENDAR,
     rank: rankOf(w.lifetime),
-    racks: { catalog: PULLA_RACKS, owned: w.owned.slice(), selected: w.rack },
+    racks: { catalog: PULLA_RACKS, owned: racksEfectivos(w), selected: rackEquipado(w) },
     founder: esFundador(w),
     socioFundador: esSocioFundador(w),
     socioRegalo: socioRegaloPayload(w),
     phrases: { premium: FRASES_PREMIUM, owned: frasesPremiumEfectivas(w) },
+    stickers: { catalog: STICKERS_TIENDA, owned: stickersEfectivos(w) },
     tapetes: { catalog: TAPETES_PREMIUM, owned: tapetesEfectivos(w) },
     marcos: { catalog: MARCOS_AVATAR, owned: marcosEfectivos(w), selected: marcoEquipado(w) }, fichas:{catalog:FICHAS_ESPECIALES,owned:cosmeticosEfectivos(w,'ficha'),selected:cosmeticoEquipado(w,'ficha')}, insignias:{catalog:INSIGNIAS_JUGADOR,owned:cosmeticosEfectivos(w,'insignia'),selected:cosmeticoEquipado(w,'insignia')}, placas:{catalog:PLACAS_NOMBRE,owned:cosmeticosEfectivos(w,'placa'),selected:cosmeticoEquipado(w,'placa')},
     table: table.top, yourPos: table.yourPos, tableTotal: table.total,
     stats: { ...stats }, totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), recentResults: ensureRecentResults(w).map((r) => { const { replay, ...rest } = r; return { ...rest, hasReplay: !!replay }; }), playerCode: ensurePlayerCode(w), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, versus, ranking: ranking.top, rankingPos: ranking.yourPos, rankingTotal: ranking.total,
     friends: friendsPayload(w), campeonesFavoritas: ensureCampeonesFavoritas(w).slice(),
-    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: w.owned.slice(), rack: w.rack, phrasesOwned: frasesPremiumOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto, campeonesFavoritas: ensureCampeonesFavoritas(w).slice() },
+    backup: { balance: w.balance, lifetime: w.lifetime, streak: w.streak, lastClaim: w.lastClaim, owned: racksOwned(w).slice(), rack: rackEquipado(w), phrasesOwned: frasesPremiumOwned(w).slice(), stickersOwned: stickersOwned(w).slice(), tapetesOwned: tapetesOwned(w).slice(), tapetesComprados: tapetesComprados(w).slice(), framesOwned: marcosOwned(w).slice(), frame: marcoEquipado(w), tilesOwned:cosmeticosOwned(w,'ficha').slice(),tileStyle:cosmeticoEquipado(w,'ficha'),badgesOwned:cosmeticosOwned(w,'insignia').slice(),badge:cosmeticoEquipado(w,'insignia'),platesOwned:cosmeticosOwned(w,'placa').slice(),plate:cosmeticoEquipado(w,'placa'), wins: w.wins, stats: { ...stats }, versus: ensureVersus(w), recentResults: ensureRecentResults(w), totalTantos: Math.min(10000000, Math.max(0, Math.floor(Number(w.totalTantos) || 0))), winStreak: streaks.winStreak, bestWinStreak: streaks.bestWinStreak, lastMatchAt: streaks.lastMatchAt, playerCode: ensurePlayerCode(w), avatar: validAvatar(w.avatar), publicId: ensurePublicId(w), friends: stripFriendPids(ensureFriends(w).friends, 'since'), friendReqIn: stripFriendPids(w.friendReqIn, 'at'), friendReqOut: stripFriendPids(w.friendReqOut, 'at'), blockedFriends: stripFriendPids(w.blockedFriends, 'at'), friendRemoved: stripFriendPids(w.friendRemoved, 'at'), friendReqRejected: stripFriendPids(w.friendReqRejected, 'at'), friendReqTimes: w.friendReqTimes.slice(), mergedIntoPid: ensureMerged(w).mergedIntoPid, mergedIntoName: w.mergedIntoName, mergedAt: w.mergedAt, mergedFromPids: w.mergedFromPids.slice(), mergedCodes: w.mergedCodes.slice(), mergedPublicIds: w.mergedPublicIds.slice(), socioFundadorGift: ensureSocio(w), socioAvisoVisto: !!w.socioAvisoVisto, campeonesFavoritas: ensureCampeonesFavoritas(w).slice() },
   };
 }
 function sendPulla(player) {
@@ -2599,7 +2664,10 @@ function buyRack(player, rackId) {
   const w = walletOf(player);
   if (!w) return;
   const rack = PULLA_RACKS.find((r) => r.id === rackId);
-  if (!rack || w.owned.includes(rack.id)) { sendPulla(player); return; }
+  if (!rack) { sendPulla(player); return; }
+  ensureSocioFundador(w);
+  if (esFundador(w)) { w.rack = rack.id; w.updatedAt = pullaNow(); saveWalletsSoon(); sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1498',{p0:(rack.name)}) }); return; }
+  if (racksOwned(w).includes(rack.id)) { w.rack = rack.id; saveWalletsSoon(); sendPulla(player); return; }
   if (w.balance < rack.price) { send(player, { type: 'chatNotice', text: i18nMsg('k1018',{p0:(rack.name),p1:(rack.price),p2:(w.balance)}) }); sendPulla(player); return; }
   w.balance -= rack.price; w.owned.push(rack.id); w.rack = rack.id; w.updatedAt = pullaNow();
   saveWalletsSoon();
@@ -2616,6 +2684,18 @@ function buyPhrase(player, phraseId) {
   w.balance -= price; w.phrasesOwned.push(phraseId); w.updatedAt = pullaNow();
   saveWalletsSoon(); sendPulla(player);
   send(player, { type: 'chatNotice', text: i18nMsg('k1022',{p0:(REACCIONES_FINAL[phraseId].text)}) });
+}
+function buySticker(player, stickerId) {
+  const w = walletOf(player);
+  if (!w) return;
+  const st = STICKERS_TIENDA.find((t) => t.id === stickerId);
+  if (!st) { sendPulla(player); return; }
+  if (stickersOwned(w).includes(st.id)) { sendPulla(player); return; }
+  if (esFundador(w)) { sendPulla(player); send(player, { type: 'chatNotice', text: i18nMsg('k1492') }); return; }
+  if (w.balance < st.price) { send(player, { type: 'chatNotice', text: i18nMsg('k1493',{p0:(st.price),p1:(w.balance)}) }); sendPulla(player); return; }
+  w.balance -= st.price; w.stickersOwned.push(st.id); w.updatedAt = pullaNow();
+  saveWalletsSoon(); sendPulla(player);
+  send(player, { type: 'chatNotice', text: i18nMsg('k1491',{p0:(st.name)}) });
 }
 function buyTapete(player, tapeteId) {
   const w = walletOf(player);
@@ -2658,7 +2738,7 @@ function buyCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICO
 function selectCosmetico(player,kind,id){const w=walletOf(player);if(!w||!COSMETICOS[kind])return;const c=COSMETICOS[kind];if(!id||id==='ninguno'){w[c.selField]=null;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);return;}if(!cosmeticosEfectivos(w,kind).includes(id)){sendPulla(player);return;}w[c.selField]=id;w.updatedAt=pullaNow();saveWalletsSoon();sendPulla(player);}
 function selectRack(player, rackId) {
   const w = walletOf(player);
-  if (!w || !w.owned.includes(rackId)) { sendPulla(player); return; }
+  if (!w || !racksEfectivos(w).includes(rackId)) { sendPulla(player); return; }
   w.rack = rackId; w.updatedAt = pullaNow();
   saveWalletsSoon();
   sendPulla(player);
@@ -3239,7 +3319,7 @@ function publicState(room, forPlayer) {
       isHost: p.id === room.hostId,
       // La Pulla: el soporte de cada quien se ve en la mesa y su
       // rango sale junto a su nombre.
-      rack: w ? w.rack : 'madera',
+      rack: w ? rackEquipado(w) : 'madera',
       rank: w ? rankOf(w.lifetime).name : null,
       // Foto de perfil de cada jugador; las máquinas, con su inicial.
       avatar: p.bot ? null : (p.avatar || null),
@@ -6238,7 +6318,7 @@ wss.on('connection', (ws) => {
       broadcastPresence(true);
       return;
     }
-    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buyTapete', 'buyMarco', 'selectMarco', 'buyCosmetico', 'selectCosmetico', 'selectRack', 'pullaRefresh', 'socioElegirTapete'].includes(msg.type)) {
+    if (!room && ['claimDaily', 'buyRack', 'buyPhrase', 'buySticker', 'buyTapete', 'buyMarco', 'selectMarco', 'buyCosmetico', 'selectCosmetico', 'selectRack', 'pullaRefresh', 'socioElegirTapete'].includes(msg.type)) {
       // Tienda desde la sala general (Renier, 2026-12-27: «deberia
       // haber una pestaña tienda»): misma compra Pulla de siempre,
       // con la identidad de cartera, sin entrar en ninguna sala.
@@ -6249,6 +6329,7 @@ wss.on('connection', (ws) => {
       if (msg.type === 'claimDaily') claimDaily(visita);
       else if (msg.type === 'buyRack') buyRack(visita, String(msg.rack || ''));
       else if (msg.type === 'buyPhrase') buyPhrase(visita, String(msg.phrase || ''));
+      else if (msg.type === 'buySticker') buySticker(visita, String(msg.sticker || ''));
       else if (msg.type === 'buyTapete') buyTapete(visita, String(msg.tapete || ''));
       else if (msg.type === 'buyMarco') buyMarco(visita, String(msg.marco || ''));
       else if (msg.type === 'selectMarco') selectMarco(visita, String(msg.marco || ''));
@@ -6693,6 +6774,8 @@ wss.on('connection', (ws) => {
       case 'sticker': {
         const sticker = String(msg.sticker || '');
         if (!Object.prototype.hasOwnProperty.call(STICKERS, sticker)) break;
+        const stickerTienda = STICKERS_TIENDA.find((t) => t.id === sticker);
+        if (stickerTienda && !stickersEfectivos(walletOf(me)).includes(sticker)) { send(me, { type: 'chatNotice', text: i18nMsg('k1490',{p0:(stickerTienda.price)}) }); break; }
         if (me.muted) { send(me, { type: 'chatNotice', text: i18nMsg('k1075') }); break; }
         const now = Date.now();
         if (me.lastStickerAt && now - me.lastStickerAt < 2000) break; // antispam: 1 cada 2 s
@@ -6790,6 +6873,7 @@ wss.on('connection', (ws) => {
       case 'claimDaily': claimDaily(me); break;
       case 'buyRack': buyRack(me, String(msg.rack || '')); pushState(room); break;
       case 'buyPhrase': buyPhrase(me, String(msg.phrase || '')); pushState(room); break;
+      case 'buySticker': buySticker(me, String(msg.sticker || '')); pushState(room); break;
       case 'buyTapete': buyTapete(me, String(msg.tapete || '')); pushState(room); break;
       case 'socioElegirTapete': elegirSocioTapete(me, String(msg.tapete || '')); pushState(room); break;
       case 'buyMarco': buyMarco(me, String(msg.marco || '')); pushState(room); break;
@@ -6908,4 +6992,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, esTapeteEdicionTester, tapetesComprados, pullaPayload };
