@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-58';
+const CLIENT_BUILD = '2026-12-30-61';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -685,7 +685,7 @@ function openSocioAviso(preseleccion) {
   } else {
     texto = tx('k0069',{p0:(nombre),p1:(socioTapeteNombre(regalo.tapete))});
   }
-  $('socioAvisoText').textContent = texto;
+  $('socioAvisoText').textContent = texto + ' ' + tx('k1497');
   renderSocioOpciones(preseleccion);
   $('socioAvisoBtn').textContent = regalo.pendienteEleccion ? tx('k0070') : tx('k0071');
   box.classList.remove('hidden');
@@ -1842,22 +1842,53 @@ function renderShop(shop) {
   const cosmeticoGrid=(title,hint,slug,kind,data,preview)=>{const grid=section(title,hint,slug);const owned=(data&&data.owned)||[];const sel=(data&&data.selected)||null;((data&&data.catalog)||[]).forEach((it)=>{const d=document.createElement('div');d.className='rackCard cosmeticoCard'+(sel===it.id?' using':'');const has=owned.includes(it.id);d.innerHTML=preview(it)+'<b>'+escapeHtml(it.name)+'</b><p>'+escapeHtml(it.desc)+'</p>'+(has?(sel===it.id?'<span class="rackState">'+(pulla.founder?tx('k0202'):'')+tx('k0206',{p0:(kind)}):'<span class="rackState">'+(pulla.founder?tx('k0195'):tx('k1444'))+tx('k0207',{p0:(kind),p1:(it.id)})):priceBtn('buyCosmetico','data-kind',kind,it.price).replace('data-kind="'+kind+'"','data-kind="'+kind+'" data-id="'+it.id+'"'));grid.appendChild(d);});return grid;};
   cosmeticoGrid(tx('k0210'),tx('k0211'),'fichas','ficha',pulla.fichas,(it)=>tx('k0212',{p0:(it.id),p1:(tileFacesHTML(9,6))}));
   // Soportes de fichas por Pullas.
-  const rackGrid = section(tx('k0213'), tx('k0214'));
+  const rackGrid = section(tx('k0213'), tx('k0214') + (pulla.socioFundador ? ' ' + tx('k1499') : ''));
   const owned = (pulla.racks && pulla.racks.owned) || ['madera'];
   const selected = (pulla.racks && pulla.racks.selected) || 'madera';
   ((pulla.racks && pulla.racks.catalog) || []).forEach((r) => {
     const d = document.createElement('div');
     d.className = 'rackCard' + (selected === r.id ? ' using' : '');
     const has = owned.includes(r.id);
+    const esRegaloSocio = !!(pulla.socioRegalo && (pulla.socioRegalo.soportes || []).includes(r.id));
     d.innerHTML = '<div class="rackPreview rack-' + r.id + '"><span class="rackTiles">▮▮▮</span></div>' +
       '<b>' + escapeHtml(r.name) + '</b><p>' + escapeHtml(r.desc) + '</p>' +
       (has
-        ? (selected === r.id ? tx('k0215') : tx('k0216',{p0:(r.id)}))
+        ? (selected === r.id
+          ? (pulla.founder ? '<span class="rackState">' + tx('k0202') + '</span>' + tx('k0215') : (esRegaloSocio ? tx('k1496') : tx('k0215')))
+          : (pulla.founder ? '<span class="rackState">' + tx('k0195') + '</span>' + tx('k0216',{p0:(r.id)}).replace(/<span class="rackState">[^<]*<\/span>/, '') : (esRegaloSocio ? tx('k1495',{p0:(r.id)}) : tx('k0216',{p0:(r.id)}))))
         : priceBtn('buy', 'data-rack', r.id, r.price));
     rackGrid.appendChild(d);
   });
   // Frases premium por Pullas: compra una vez.
   const fraseGrid = section(tx('k0217'), tx('k0218'),'stickers');
+  // Stickers nuevos sin cara (Renier, 2026-12-30), uno solo de
+  // cada: Zapato/Pollona/Culillo ocupan el sitio de los especiales
+  // con su cara, sin duplicados en Tienda ni en el chat.
+  const stickersOwned = (pulla.stickers && pulla.stickers.owned) || [];
+  const stickersCatalogo = (pulla.stickers && pulla.stickers.catalog) || [];
+  // Todos los stickers se ven en la Tienda, uno solo de cada
+  // (Renier, 2026-12-30: «No veo ningún sticker dentro de la
+  // tienda? Me refiero a los otros»): los 15 incluidos salen con
+  // su imagen y «Incluido ✓» —antes la sección solo pintaba las
+  // frases y los incluidos no se dibujaban— y los 5 nuevos sin
+  // cara a 100 P. Mismo orden que el panel del chat.
+  STICKERS().forEach(([id, label]) => {
+    const st = stickersCatalogo.find((x) => x.id === id);
+    const d = document.createElement('div');
+    d.className = 'rackCard stickerCard';
+    d.dataset.sticker = id;
+    if (!st) {
+      d.innerHTML = '<img class="stickerShopImg" src="assets/stickers/' + id + '.webp" alt="">' +
+        '<b>' + escapeHtml(label) + '</b><span class="rackState">' + tx('k0225') + '</span>';
+    } else {
+      const has = stickersOwned.includes(st.id);
+      d.innerHTML = '<img class="stickerShopImg" src="assets/stickers/' + st.id + '.webp" alt="">' +
+        '<b>' + escapeHtml(st.name) + '</b><p>' + escapeHtml(st.desc) + '</p>' +
+        (has ? '<span class="rackState">' + (pulla.founder ? tx('k0195') : tx('k1444')) + '</span>'
+          : priceBtn('buySticker', 'data-sticker', st.id, st.price));
+    }
+    fraseGrid.appendChild(d);
+  });
   const frasesOwned = (pulla.phrases && pulla.phrases.owned) || [];
   Object.entries((pulla.phrases && pulla.phrases.premium) || FRASES_PREMIUM).forEach(([id, price]) => {
     const txt = (REACCIONES_FINAL().flatMap(([, , l]) => l).find(([i]) => i === id) || [id, id])[1];
@@ -1882,6 +1913,7 @@ function renderShop(shop) {
   shop.querySelectorAll('.useMarco').forEach((b) => { b.onclick = () => send({ type: 'selectMarco', marco: b.dataset.marco, ...identityPayload() }); });
   shop.querySelectorAll('.useTapete').forEach((b) => { b.onclick = () => { applyTapete(b.dataset.tapete); try { renderPulla(); } catch (e) {} }; });
   shop.querySelectorAll('.buyFrase').forEach((b) => { b.onclick = () => send({ type: 'buyPhrase', phrase: b.dataset.phrase, ...identityPayload() }); });
+  shop.querySelectorAll('.buySticker').forEach((b) => { b.onclick = () => send({ type: 'buySticker', sticker: b.dataset.sticker, ...identityPayload() }); });
   shop.querySelectorAll('.rackBtn.buy').forEach((b) => { b.onclick = () => send({ type: 'buyRack', rack: b.dataset.rack, ...identityPayload() }); });
   shop.querySelectorAll('.useRack').forEach((b) => { b.onclick = () => send({ type: 'selectRack', rack: b.dataset.rack, ...identityPayload() }); });
 }
@@ -1900,10 +1932,10 @@ function closeTienda() { $('tiendaBox').classList.add('hidden'); }
 
 function socioAvisoHTML() {
   const r = pulla && pulla.socioRegalo;
-  if (r && r.pendienteEleccion && r.tapete) return tx('k0234',{p0:(escapeHtml(socioTapeteNombre(r.tapete)))});
-  if (r && r.pendienteEleccion) return tx('k0235');
-  if (r && r.elegido) return tx('k0236',{p0:(escapeHtml(socioTapeteNombre(r.tapete)))});
-  return tx('k0237');
+  if (r && r.pendienteEleccion && r.tapete) return tx('k0234',{p0:(escapeHtml(socioTapeteNombre(r.tapete)))}) + '<br>' + tx('k1499');
+  if (r && r.pendienteEleccion) return tx('k0235') + '<br>' + tx('k1499');
+  if (r && r.elegido) return tx('k0236',{p0:(escapeHtml(socioTapeteNombre(r.tapete)))}) + '<br>' + tx('k1499');
+  return tx('k0237') + '<br>' + tx('k1499');
 }
 function renderPulla() {
   const chip = $('pullaChip');
@@ -1947,6 +1979,7 @@ function renderPulla() {
   renderAvatarBtn();
   renderShop($('pullaShop'));
   renderShop($('tiendaShop'));
+  try { buildStickerPanel(); } catch (e) {}
   const ts = $('tiendaSaldo'); if (ts) ts.textContent = pulla.balance;
   const tf = $('tiendaFundador'); if (tf) tf.classList.toggle('hidden', !pulla.founder);
   const tsocio = $('tiendaSocio'); if (tsocio) { tsocio.classList.toggle('hidden', !pulla.socioFundador); tsocio.innerHTML = socioAvisoHTML(); }
@@ -2067,22 +2100,29 @@ const STICKERS = () => [
   ['relajate', tx('k0268')], ['perfecto', tx('k0269')],
   ['ganador', tx('k0270')], ['perdedor', tx('k0271')],
   ['pollona', tx('k0272')], ['zapato', tx('k0273')], ['culillo', tx('k0274')],
+  ['la-gorda', tx('k1483')], ['capicua', tx('k1484')],
   ['victoria', tx('k0275')], ['derrota', tx('k0276')],
 ];
 const STICKER_LABELS = new Proxy({}, { get: (_, id) => { const f = STICKERS().find(([i]) => i === id); return f ? f[1] : undefined; } });
+const STICKERS_PREMIUM = ['la-gorda', 'zapato', 'pollona', 'culillo', 'capicua'];
 function buildStickerPanel() {
   const panel = $('stickerPanel'); if (!panel) return;
   panel.innerHTML = '';
+  const owned = (pulla && pulla.stickers && pulla.stickers.owned) || [];
   for (const [id, label] of STICKERS()) {
+    const locked = STICKERS_PREMIUM.includes(id) && !owned.includes(id);
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'stickerPick'; b.title = label;
-    b.setAttribute('aria-label', tx('k0277',{p0:(label)}));
+    b.type = 'button'; b.className = 'stickerPick' + (locked ? ' locked' : '');
+    b.title = locked ? tx('k1494',{p0:(label),p1:(100)}) : label;
+    b.setAttribute('aria-label', tx('k0277',{p0:(b.title)}));
     const img = document.createElement('img');
     img.src = 'assets/stickers/' + id + '.webp'; img.alt = label; img.loading = 'lazy';
     b.appendChild(img);
+    if (locked) { const lock = document.createElement('span'); lock.className = 'stickerLock'; lock.textContent = '🔒 100 P'; b.appendChild(lock); }
     b.onclick = () => {
-      send({ type: 'sticker', sticker: id }); uiSound('msgOut');
       panel.classList.add('hidden'); $('stickerBtn').setAttribute('aria-expanded', 'false');
+      if (locked) { openTienda(); return; }
+      send({ type: 'sticker', sticker: id }); uiSound('msgOut');
     };
     panel.appendChild(b);
   }
