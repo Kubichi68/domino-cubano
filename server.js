@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-29-55';
+const BUILD = '2026-12-30-56';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -1213,6 +1213,9 @@ const TAPETES_PREMIUM = [
   { id: 'verde-capitolio', name: i18nMsg('k0005'), price: 300, desc: i18nMsg('k0061') },
   { id: 'bandera-azul', name: i18nMsg('k0006'), price: 350, desc: i18nMsg('k0062') },
   { id: 'atardecer-morro', name: i18nMsg('k0007'), price: 400, desc: i18nMsg('k0063') },
+  { id: 'verde-palmeras', name: i18nMsg('k1477'), price: 450, desc: i18nMsg('k1480') },
+  { id: 'bandera-gala', name: i18nMsg('k1478'), price: 500, desc: i18nMsg('k1481') },
+  { id: 'madera-habana', name: i18nMsg('k1479'), price: 550, desc: i18nMsg('k1482') },
 ];
 function tapetesOwned(w) {
   if (!w) return [];
