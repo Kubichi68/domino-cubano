@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-68';
+const BUILD = '2026-12-30-70';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -41,6 +41,8 @@ const STICKERS = {
   ganador: i18nMsg('k0270'), perdedor: i18nMsg('k0271'),
   pollona: i18nMsg('k0272'), zapato: i18nMsg('k0273'), culillo: i18nMsg('k0274'),
   'la-gorda': i18nMsg('k1483'), capicua: i18nMsg('k1484'),
+  agua: i18nMsg('k1507'), tranque: i18nMsg('k1508'), 'tremendo-pase': i18nMsg('k1509'),
+  'dale-que-te-toca': i18nMsg('k1513'), 'bota-gorda': i18nMsg('k1514'),
   victoria: i18nMsg('k0275'), derrota: i18nMsg('k0276'),
 };
 // Stickers de la Tienda (Renier, 2026-12-30: «y ahora como los meto
@@ -50,13 +52,22 @@ const STICKERS = {
 // Zapato/Pollona/Culillo ya existían como especiales con su cara:
 // los nuevos ocupan su mismo id y su sitio en el panel, uno solo
 // de cada, sin entradas ni ids duplicados. La Gorda y Capicúa son
-// los únicos ids nuevos del panel (20 en total, 15 incluidos).
+// los únicos ids nuevos del panel. Renier, 2026-12-30: tres más
+// traídos por él (¡Agua!, ¡Tranque! y ¡Tremendo pase!), también a
+// 100 P y uno solo de cada. Y dos más traídos por él (¡Dale que te
+// toca! y ¡Bota gorda!): los 5 juntos en un solo paquete (25 en
+// total, 15 incluidos, 10 de Tienda).
 const STICKERS_TIENDA = [
   { id: 'la-gorda', name: i18nMsg('k1483'), price: 100, desc: i18nMsg('k1485') },
   { id: 'zapato', name: i18nMsg('k0273'), price: 100, desc: i18nMsg('k1486') },
   { id: 'pollona', name: i18nMsg('k0272'), price: 100, desc: i18nMsg('k1487') },
   { id: 'culillo', name: i18nMsg('k0274'), price: 100, desc: i18nMsg('k1488') },
   { id: 'capicua', name: i18nMsg('k1484'), price: 100, desc: i18nMsg('k1489') },
+  { id: 'agua', name: i18nMsg('k1507'), price: 100, desc: i18nMsg('k1510') },
+  { id: 'tranque', name: i18nMsg('k1508'), price: 100, desc: i18nMsg('k1511') },
+  { id: 'tremendo-pase', name: i18nMsg('k1509'), price: 100, desc: i18nMsg('k1512') },
+  { id: 'dale-que-te-toca', name: i18nMsg('k1513'), price: 100, desc: i18nMsg('k1515') },
+  { id: 'bota-gorda', name: i18nMsg('k1514'), price: 100, desc: i18nMsg('k1516') },
 ];
 function stickersOwned(w) {
   if (!w) return [];
