@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-66';
+const CLIENT_BUILD = '2026-12-30-67';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -5420,10 +5420,10 @@ window.__dominoUiSounds = {
 // Principio de salsa libre de derechos que Renier trajo y aprobó de
 // oído (2026-12-22, «la musica esta perfecta»): assets/musica-sala.mp3,
 // bucle de ~40 s con enlace suave, bajito de fondo mientras se
-// configura la mesa (pantalla inicial y sala) y, desde el
-// 2026-12-29 a petición de Renier, también durante la partida pero
-// más bajo todavía, con botón 🎵 Música en la barra de la mesa para
-// silenciarla quien no la quiera escuchar. Si el archivo no carga,
+// configura la mesa (pantalla inicial y sala general). En la
+// partida no suena: Renier, 2026-12-30, «definitivamente quitar la
+// musica de la partida, y a la de la sala general bajarle un poco
+// el volumen». Si el archivo no carga,
 // cae a la timba sintetizada de
 // abajo (bucle original de 2 compases a 122 bpm con WebAudio).
 const MUSIC_BPM = 122;
@@ -5447,10 +5447,8 @@ const MUSIC_CAJA = [4, 12];
 const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
 const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null, pageHidden: false };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
-const MUSIC_FILE_VOLUME = 0.35; // bajito de sala
-const MUSIC_FILE_VOLUME_TABLE = 0.015; // en la partida, la mitad del susurro: Renier, 2026-12-30, «Sigue alto»
-const MUSIC_SYNTH_GAIN = 0.72; // timba de respaldo en sala
-const MUSIC_SYNTH_GAIN_TABLE = 0.03125; // timba de respaldo en la partida, proporcional
+const MUSIC_FILE_VOLUME = 0.25; // sala general, un poco más baja que el 0.35 de antes (Renier, 2026-12-30)
+const MUSIC_SYNTH_GAIN = 0.514; // timba de respaldo en sala, proporcional (0.72 × 0.25/0.35)
 function musicFile() {
   if (!MUSIC.file) {
     const a = new Audio('assets/musica-sala.mp3');
@@ -5525,22 +5523,22 @@ function musicBus() {
   }
   return MUSIC.gainNode;
 }
-// Suena en la pantalla inicial, en la sala y también en la mesa de
-// la partida (Renier, 2026-12-29), ahí más bajo y con su botón para
-// silenciarla. Solo con la app a la vista: al minimizar, cambiar de
+// Suena solo en la pantalla inicial y en la sala general; en la
+// partida, silencio de música (Renier, 2026-12-30). Solo con la
+// app a la vista: al minimizar, cambiar de
 // pestaña o bloquear la pantalla se calla (fallo cazado por Renier
 // el 2026-12-22: «al minimizar la app, sigue sonando la musica»).
 function musicInTable() {
   return !!(state && state.phase && state.phase !== 'lobby');
 }
 function musicTargetVolume() {
-  return musicInTable() ? MUSIC_FILE_VOLUME_TABLE : MUSIC_FILE_VOLUME;
+  return MUSIC_FILE_VOLUME;
 }
 function musicTargetGain() {
-  return musicInTable() ? MUSIC_SYNTH_GAIN_TABLE : MUSIC_SYNTH_GAIN;
+  return MUSIC_SYNTH_GAIN;
 }
 function musicShouldPlay() {
-  return MUSIC.enabled && !MUSIC.pageHidden && !document.hidden;
+  return MUSIC.enabled && !MUSIC.pageHidden && !document.hidden && !musicInTable();
 }
 // Pausa inmediata, sin fundido: el mp3 se para en seco y la timba
 // sintetizada de respaldo corta su bucle y su ganancia a cero, para
@@ -5592,9 +5590,9 @@ function updateMusic() {
     const bus = musicBus();
     const now = ctx.currentTime;
     if (musicShouldPlay() && MUSIC.fileOk) {
-      // Salsa de Renier en bucle bajito; la timba sintetizada calla.
-      // En la mesa baja a MUSIC_FILE_VOLUME_TABLE y al volver a la
-      // sala sube otra vez, con fundido, sin cortar el bucle.
+      // Salsa de Renier en bucle bajito en la sala general; la
+      // timba sintetizada calla. Al empezar la partida,
+      // musicShouldPlay() pasa a falso y sale con fundido.
       musicSynthStop(ctx, bus);
       const a = musicFile();
       if (a.paused) {
@@ -5618,7 +5616,7 @@ function updateMusic() {
         }
       }, 100);
     } else if (musicShouldPlay() && MUSIC.timer) {
-      // La timba ya suena: solo ajustar su volumen al sitio (sala/mesa).
+      // La timba ya suena: solo ajustar su volumen al de la sala.
       if (Math.abs(bus.gain.value - musicTargetGain()) > 0.01) {
         bus.gain.cancelScheduledValues(now);
         bus.gain.setValueAtTime(bus.gain.value, now);
@@ -5632,8 +5630,8 @@ function updateMusic() {
   } catch (e) { /* sin audio: el juego sigue */ }
 }
 function updateMusicBtn() {
-  // Los dos botones (cabecera y barra de la mesa) siempre a la par.
-  for (const id of ['musicBtn', 'musicBtnTable']) {
+  // Solo queda el botón de la sala general; en la mesa ya no hay.
+  for (const id of ['musicBtn']) {
     const b = $(id); if (!b) continue;
     b.textContent = MUSIC.enabled ? tx('k0847') : tx('k0848');
     b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
@@ -5649,8 +5647,6 @@ function toggleMusic() {
   updateMusic();
 }
 $('musicBtn').onclick = toggleMusic;
-const musicBtnTableEl = $('musicBtnTable');
-if (musicBtnTableEl) musicBtnTableEl.onclick = toggleMusic;
 updateMusicBtn();
 // Acceso para las comprobaciones automáticas y la muestra de audio.
 window.__dominoMusic = {
