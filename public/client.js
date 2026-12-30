@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-72';
+const CLIENT_BUILD = '2026-12-30-73';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -272,6 +272,10 @@ function connect() {
           // general. Nada de alert() del navegador.
           if ($('code').value.trim().toUpperCase() === intento.codigo) $('code').value = '';
           $('homeErr').textContent = '';
+          // Sala guardada muerta tras una subida: pedir igual mi
+          // cartera, que si no ni correo ni distintivo llegan
+          // (Renier, 2026-12-30: a su hija no le llegó el correo).
+          sendHello();
           return;
         }
       }
@@ -279,6 +283,7 @@ function connect() {
       // app, nunca alert() del navegador.
       $('homeErr').textContent = msg.message;
       if (state) pullaToast(msg.message);
+      else if (salaMuerta) sendHello();
     }
     if (msg.type === 'waiting') render();
     if (msg.type === 'chat') addChatMsg(msg);
@@ -1734,6 +1739,7 @@ function showCommTab(tab) {
     b.setAttribute('aria-selected', String(active));
   });
   if (commTab === 'chat') { generalChatUnread = 0; renderGeneralChat(); }
+  if (commTab === 'correo') send({ type: 'pullaRefresh', ...identityPayload() });
   renderCommBadges();
 }
 document.querySelectorAll('.commTabBtn[data-comm-tab]').forEach((b) => {
@@ -1957,6 +1963,9 @@ document.querySelectorAll('.quickBtn[data-goto]').forEach((b) => {
   b.onclick = () => {
     const dest = $(b.dataset.goto);
     if (dest) dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Comunicación: refrescar la bandeja al abrirla, pa' que el
+    // correo que llegó con la app abierta se vea sin recargar.
+    if (b.dataset.goto === 'commBox') send({ type: 'pullaRefresh', ...identityPayload() });
   };
 });
 // Código de jugador: copiar el mío y recuperar mi historial en
