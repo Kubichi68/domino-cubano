@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-30-64';
+const BUILD = '2026-12-30-65';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -1230,7 +1230,10 @@ function racksOwned(w) {
   if (!Array.isArray(w.owned)) w.owned = ['madera'];
   const valid = new Set(PULLA_RACKS.map((r) => r.id));
   w.owned = [...new Set(['madera', ...w.owned.filter((id) => valid.has(id))])];
-  if (!w.owned.includes(w.rack) && !esFundador(w)) w.rack = 'madera';
+  // No devolver a madera el soporte puesto de Fundador/Socio:
+  // lo usan sin constar comprado (mármol memorizado, -65).
+  const giftRacks = w.socioFundadorGift && Array.isArray(w.socioFundadorGift.soportes) ? w.socioFundadorGift.soportes : [];
+  if (!w.owned.includes(w.rack) && !esFundador(w) && !giftRacks.includes(w.rack) && !(esSocioFundador(w) && SOCIO_SOPORTES_REGALO.includes(w.rack))) w.rack = 'madera';
   return w.owned;
 }
 // Fundador gratis también en soportes (pack Fundador): los ve
@@ -2302,7 +2305,7 @@ function mergeWallets(target, source, newName) {
   target.streak = Math.max(target.streak || 0, source.streak || 0);
   target.lastClaim = [target.lastClaim, source.lastClaim].filter(Boolean).sort().pop() || null;
   target.owned = [...new Set([...(target.owned || []), ...(source.owned || [])])];
-  if (!target.owned.includes(target.rack)) target.rack = target.owned.includes(source.rack) ? source.rack : 'madera';
+  if (!racksEfectivos(target).includes(target.rack)) target.rack = racksEfectivos(target).includes(source.rack) || target.owned.includes(source.rack) ? source.rack : 'madera';
   target.phrasesOwned = [...new Set([...frasesPremiumOwned(target), ...frasesPremiumOwned(source)])];
   target.stickersOwned = [...new Set([...stickersOwned(target), ...stickersOwned(source)])];
   target.tapetesOwned = [...new Set([...tapetesOwned(target), ...tapetesOwned(source)])];
@@ -2438,7 +2441,16 @@ function adoptBackup(pid, name, backup) {
   w.lastClaim = /^\d{4}-\d{2}-\d{2}$/.test(backup.lastClaim || '') ? backup.lastClaim : null;
   const valid = new Set(PULLA_RACKS.map((r) => r.id));
   w.owned = [...new Set(['madera', ...(Array.isArray(backup.owned) ? backup.owned.filter((x) => valid.has(x)) : [])])];
-  w.rack = w.owned.includes(backup.rack) ? backup.rack : 'madera';
+  // Soporte puesto memorizado (Renier, 2026-12-30: cambió a
+  // mármol y «Me volvió a madera»): el Fundador y los Socios
+  // Fundadores usan soportes sin constar como comprados, así
+  // que al restaurar el respaldo del aparato no basta mirar
+  // owned: se respeta el puesto si es válido y le corresponde
+  // (comprado, Fundador o regalo de socio). Sin eso, cada
+  // redespliegue lo devolvía a madera.
+  const giftSoportes = backup.socioFundadorGift && Array.isArray(backup.socioFundadorGift.soportes) ? backup.socioFundadorGift.soportes : [];
+  const rackCorresponde = valid.has(backup.rack) && (w.owned.includes(backup.rack) || esFundador(w) || giftSoportes.includes(backup.rack) || (esSocioFundador(w) && SOCIO_SOPORTES_REGALO.includes(backup.rack)));
+  w.rack = rackCorresponde ? backup.rack : 'madera';
   w.phrasesOwned = Array.isArray(backup.phrasesOwned) ? backup.phrasesOwned.filter((id) => id in FRASES_PREMIUM) : [];
   w.stickersOwned = Array.isArray(backup.stickersOwned) ? backup.stickersOwned.filter((id) => STICKERS_TIENDA.some((t) => t.id === id)) : [];
   w.tapetesOwned = Array.isArray(backup.tapetesOwned) ? backup.tapetesOwned.filter((id) => TAPETES_PREMIUM.some((t) => t.id === id)) : [];
