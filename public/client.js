@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-56';
+const CLIENT_BUILD = '2026-12-30-58';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -5344,9 +5344,9 @@ const MUSIC_MONTO = [2, 1, 0, 1, 2, 1, 0, 1]; // guajeo: tono por corchea
 const MUSIC = { timer: null, step: 0, nextTime: 0, gainNode: null, scheduled: 0, enabled: true, file: null, fileOk: true, fadeTimer: null, pageHidden: false };
 try { MUSIC.enabled = localStorage.getItem('dominoMusica') !== 'off'; } catch (e) {}
 const MUSIC_FILE_VOLUME = 0.35; // bajito de sala
-const MUSIC_FILE_VOLUME_TABLE = 0.12; // en la partida, más bajo todavía
+const MUSIC_FILE_VOLUME_TABLE = 0.015; // en la partida, la mitad del susurro: Renier, 2026-12-30, «Sigue alto»
 const MUSIC_SYNTH_GAIN = 0.72; // timba de respaldo en sala
-const MUSIC_SYNTH_GAIN_TABLE = 0.25; // timba de respaldo en la partida
+const MUSIC_SYNTH_GAIN_TABLE = 0.03125; // timba de respaldo en la partida, proporcional
 function musicFile() {
   if (!MUSIC.file) {
     const a = new Audio('assets/musica-sala.mp3');
