@@ -692,6 +692,14 @@ button.big{margin:6px 0}
 .miDominoOtros{list-style:none;margin:12px 0 4px;padding:0;font-size:16px;line-height:1.55;color:#123}
 #home .miDominoBox .hint{color:#345;opacity:.85}
 .rankingTable td.rankingPos{font-size:19px}
+/* Estadísticas generales de todos (Renier, 2026-12-30): misma tabla del ranking, sin fotos; se desplaza de lado en pantallas estrechas. */
+.profileTabs{display:flex;gap:8px;margin:0 0 12px}
+.profileTabBtn{flex:1 1 0;padding:10px 4px;border-radius:999px;border:3px solid #d9a514;background:#fff;color:#0b2a63;font-size:15px;font-weight:800;cursor:pointer;white-space:nowrap}
+.profileTabBtn.active{background:linear-gradient(180deg,#0b3d91,#001a5e);color:#fff}
+.profileTabBtn:active{transform:scale(.97)}
+.generalStatsTitle{margin-top:4px}
+.generalStatsTable{min-width:620px}
+.generalStreakNow{display:block;font-size:11px;color:#5b6b8c;font-weight:400}
 @media (max-width:380px){
   .quickBtn{font-size:13px;padding:9px 2px}
   .miStat b{font-size:28px}

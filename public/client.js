@@ -129,7 +129,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-63';
+const CLIENT_BUILD = '2026-12-30-64';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1214,6 +1214,35 @@ function renderRanking() {
     ? (pulla.rankingPos ? tx('k0124',{p0:(pulla.rankingPos),p1:(pulla.rankingTotal)}) : tx('k0125'))
     : tx('k0126');
 }
+// Estadísticas generales de todos los jugadores (Renier,
+// 2026-12-30): todos los humanos con partidos de tantos, sin el
+// corte del ranking, solo nombre y números, sin fotos. Jugadas,
+// ganadas, perdidas, % de victorias, pollonas, zapatos, culillos
+// y racha (mejor, con la actual debajo si la hay).
+function renderGeneralStats() {
+  const tbl = $('generalStatsTable'); if (!tbl) return;
+  tbl.innerHTML = '';
+  const rows = (pulla && pulla.generalStats) || [];
+  rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    if (row.isMe) tr.className = 'meRow';
+    const medalla = ['🥇', '🥈', '🥉'][i] || (i + 1);
+    const played = row.played !== undefined ? row.played : (row.won || 0) + (row.lost || 0);
+    const pct = row.winPct !== undefined ? row.winPct : (played ? Math.round(((row.won || 0) / played) * 1000) / 10 : 0);
+    let pctTxt;
+    try { pctTxt = new Intl.NumberFormat(i18nLocale(), { style: 'percent', maximumFractionDigits: 1 }).format(pct / 100); }
+    catch (e) { pctTxt = String(pct).replace('.', ',') + ' %'; }
+    const racha = (row.bestWinStreak || 0) + (row.winStreak > 0 ? '<span class="generalStreakNow">' + tx('k1505', { p0: row.winStreak }) + '</span>' : '');
+    tr.innerHTML = '<td class="rankingPos">' + medalla + '</td><td class="rankingName"><span>' + escapeHtml(row.name) + '</span></td>' +
+      '<td>' + played + '</td><td><b>' + row.won + '</b></td><td>' + row.lost + '</td><td>' + pctTxt + '</td>' +
+      '<td>' + row.pollonas + '</td><td>' + row.zapatos + '</td><td>' + row.culillos + '</td><td>' + racha + '</td>';
+    const fctl = friendControl(row.friendState, row.friendId, row.name);
+    if (fctl) tr.querySelector('.rankingName').appendChild(fctl);
+    tbl.appendChild(tr);
+  });
+  const hint = $('generalStatsHint');
+  if (hint) hint.textContent = rows.length ? tx('k1504', { p0: (pulla && pulla.generalStatsTotal) || rows.length }) : tx('k1503');
+}
 // Tu cara a cara en la sala general (Renier, 2026-12-24): partidos
 // a favor y en contra contra cada rival humano, con pollonas y
 // zapatos dados (+) y recibidos (−) contra ese rival. Solo nombre
@@ -1652,6 +1681,25 @@ document.addEventListener('keydown', (ev) => {
 
 // Accesos rápidos del inicio (Mi perfil / Estadísticas / Ranking):
 // scroll suave a cada tarjeta, sin salir de la sala general.
+// Pestañas dentro del perfil / Mi Dominó (Renier, 2026-12-30:
+// «Incluidos dentro de alguna pestaña en el perfil»): Mi perfil y
+// Estadísticas generales de todos los jugadores, sin salir de la
+// tarjeta. La general va sin fotos y con máquinas fuera.
+function showProfileTab(tab) {
+  const general = tab === 'general';
+  const minePanel = $('profileTabMine'); const generalPanel = $('profileTabGeneral');
+  if (minePanel) minePanel.classList.toggle('hidden', general);
+  if (generalPanel) generalPanel.classList.toggle('hidden', !general);
+  document.querySelectorAll('.profileTabBtn[data-profile-tab]').forEach((b) => {
+    const active = b.dataset.profileTab === (general ? 'general' : 'mine');
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  if (general) renderGeneralStats();
+}
+document.querySelectorAll('.profileTabBtn[data-profile-tab]').forEach((b) => {
+  b.onclick = () => showProfileTab(b.dataset.profileTab);
+});
 document.querySelectorAll('.quickBtn[data-goto]').forEach((b) => {
   b.onclick = () => {
     const dest = $(b.dataset.goto);
@@ -1940,6 +1988,7 @@ function socioAvisoHTML() {
 function renderPulla() {
   const chip = $('pullaChip');
   renderRanking();
+  renderGeneralStats();
   renderVersus();
   renderMiDomino();
   if (pulla && pulla.friends) renderFriends(pulla.friends);
