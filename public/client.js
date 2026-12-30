@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-71';
+const CLIENT_BUILD = '2026-12-30-72';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -313,6 +313,11 @@ function connect() {
     if (msg.type === 'partnerNotice') pullaToast(msg.text);
     if (msg.type === 'partnerDone') hidePartnerInvite(msg.id);
     if (msg.type === 'friendNotice') pullaToast(msg.text);
+    if (msg.type === 'mailNotice') { pullaToast(msg.text); vibrar(200); try { uiSound('msgIn'); } catch (e) {} }
+    if (msg.type === 'mailResult') { const el = $('mailComposeMsg'); if (el) el.textContent = msg.text || ''; if (msg.ok) { $('mailSubject').value = ''; $('mailBody').value = ''; } pullaToast(msg.text); }
+    if (msg.type === 'generalChat') addGeneralChatMsg(msg.message);
+    if (msg.type === 'privateChat') { pullaToast(msg.text); vibrar(200); try { uiSound('msgIn'); } catch (e) {} }
+    if (msg.type === 'generalChatNotice') { const el = $('generalChatMsg'); if (el) el.textContent = msg.text || ''; }
     if (msg.type === 'friendRequestIn') {
       pullaToast('👥 ' + msg.fromName + tx('k0039')); vibrar(200);
       try { uiSound('msgIn'); } catch (e) {}
@@ -1709,6 +1714,230 @@ document.addEventListener('keydown', (ev) => {
 // «Incluidos dentro de alguna pestaña en el perfil»): Mi perfil y
 // Estadísticas generales de todos los jugadores, sin salir de la
 // tarjeta. La general va sin fotos y con máquinas fuera.
+
+// Comunicación (Renier, 2026-12-30): dos opciones, chat de la sala
+// general y correo interno del juego. El correo solo vive dentro
+// de la app (sin email externo): bandeja con aviso de sin leer,
+// general pa' todos e individual a un jugador, y solo el Fundador
+// escribe. Sin fotos aquí, como el ranking.
+let commTab = 'correo';
+let generalChatMsgs = [];
+let generalChatUnread = 0;
+function showCommTab(tab) {
+  commTab = tab === 'chat' ? 'chat' : 'correo';
+  const chatPanel = $('commTabChat'); const mailPanel = $('commTabCorreo');
+  if (chatPanel) chatPanel.classList.toggle('hidden', commTab !== 'chat');
+  if (mailPanel) mailPanel.classList.toggle('hidden', commTab !== 'correo');
+  document.querySelectorAll('.commTabBtn[data-comm-tab]').forEach((b) => {
+    const active = b.dataset.commTab === commTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  if (commTab === 'chat') { generalChatUnread = 0; renderGeneralChat(); }
+  renderCommBadges();
+}
+document.querySelectorAll('.commTabBtn[data-comm-tab]').forEach((b) => {
+  b.onclick = () => showCommTab(b.dataset.commTab);
+});
+function renderCommBadges() {
+  const mail = (pulla && pulla.mail) || {};
+  const unread = mail.unread || 0;
+  const setBadge = (id, n) => {
+    const el = $(id); if (!el) return;
+    el.textContent = n ? String(n) : '';
+    el.title = n ? tx('k1538', { p0: n }) : '';
+    el.classList.toggle('hidden', !n);
+  };
+  const privUnread = (pulla && pulla.privateChat && pulla.privateChat.unread) || 0;
+  setBadge('mailBadge', unread);
+  setBadge('privateBadge', privUnread);
+  setBadge('chatBadge', generalChatUnread + privUnread);
+  setBadge('commBadge', unread + generalChatUnread + privUnread);
+}
+function fmtMailDate(at) {
+  try { return new Intl.DateTimeFormat(i18nLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at)); }
+  catch (e) { return ''; }
+}
+function renderMail() {
+  const list = $('mailList'); if (!list) return;
+  const mail = (pulla && pulla.mail) || {};
+  const inbox = mail.inbox || [];
+  list.innerHTML = '';
+  if (!inbox.length) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = tx('k1521'); list.appendChild(p);
+  }
+  for (const m of inbox) {
+    const row = document.createElement('div');
+    row.className = 'mailRow' + (m.read ? '' : ' mailUnread');
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'mailHeadBtn';
+    head.innerHTML = '<span class="mailSubject">' + (m.read ? '📩 ' : '🔴 ') + escapeHtml(m.subject) + '</span>' +
+      '<span class="mailMeta">' + escapeHtml(tx('k1536', { p0: m.fromName })) + ' · ' +
+      escapeHtml(m.scope === 'general' ? tx('k1534') : tx('k1535')) + ' · ' + escapeHtml(fmtMailDate(m.at)) + '</span>';
+    const body = document.createElement('div');
+    body.className = 'mailBody hidden'; body.textContent = m.body;
+    head.onclick = () => {
+      body.classList.toggle('hidden');
+      if (!m.read) { m.read = true; row.classList.remove('mailUnread'); send({ type: 'mailRead', id: m.id, ...identityPayload() }); }
+    };
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'friendRemoveBtn mailDeleteBtn'; del.textContent = tx('k1537');
+    del.onclick = () => send({ type: 'mailDelete', id: m.id, ...identityPayload() });
+    row.appendChild(head); row.appendChild(body); row.appendChild(del);
+    list.appendChild(row);
+  }
+  const compose = $('mailCompose');
+  if (compose) compose.classList.toggle('hidden', !mail.canSend);
+  if (mail.canSend) {
+    const sel = $('mailTarget');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    for (const r of mail.recipients || []) {
+      const opt = document.createElement('option');
+      opt.value = r.id; opt.textContent = r.name;
+      sel.appendChild(opt);
+    }
+    if (prev) sel.value = prev;
+    $('mailTargetWrap').classList.toggle('hidden', $('mailScope').value !== 'individual');
+  }
+}
+function renderGeneralChat() {
+  const list = $('generalChatList'); if (!list) return;
+  list.innerHTML = '';
+  if (!generalChatMsgs.length) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = tx('k1548'); list.appendChild(p);
+  }
+  for (const m of generalChatMsgs) {
+    const row = document.createElement('div'); row.className = 'generalChatRowMsg';
+    row.innerHTML = '<b>' + escapeHtml(m.fromName) + ':</b> <span>' + escapeHtml(m.text) + '</span> <span class="mailMeta">' + escapeHtml(fmtMailDate(m.at)) + '</span>';
+    list.appendChild(row);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+function addGeneralChatMsg(m) {
+  if (!m || generalChatMsgs.some((x) => x.id === m.id)) return;
+  generalChatMsgs = [...generalChatMsgs, m].slice(-50);
+  const mine = pulla && m.fromName === pulla.name;
+  if (commTab !== 'chat' && !mine) { generalChatUnread += 1; pullaToast(tx('k1549')); }
+  renderGeneralChat(); renderCommBadges();
+}
+function renderComm() {
+  if (pulla && Array.isArray(pulla.generalChat)) {
+    const known = new Set(generalChatMsgs.map((m) => m.id));
+    for (const m of pulla.generalChat) if (!known.has(m.id)) generalChatMsgs.push(m);
+    generalChatMsgs = generalChatMsgs.sort((a, b) => a.at - b.at).slice(-50);
+  }
+  renderMail(); renderGeneralChat(); renderPrivateChat(false); renderCommPeople(); renderCommBadges();
+}
+
+// Privado entre amigos y gente de la casa (Renier, 2026-12-30):
+// por Comunicación se solicita amistad y, ya amigos, se habla en
+// privado o en el chat de la sala. Sin fotos aquí.
+let chatSubTab = 'sala';
+let privateWithId = null;
+function showChatSubTab(tab) {
+  chatSubTab = tab === 'privado' ? 'privado' : 'sala';
+  $('chatTabSala').classList.toggle('hidden', chatSubTab !== 'sala');
+  $('chatTabPrivado').classList.toggle('hidden', chatSubTab !== 'privado');
+  document.querySelectorAll('.commSubBtn[data-chat-tab]').forEach((b) => {
+    const active = b.dataset.chatTab === chatSubTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  if (chatSubTab === 'privado') renderPrivateChat(true);
+}
+document.querySelectorAll('.commSubBtn[data-chat-tab]').forEach((b) => {
+  b.onclick = () => showChatSubTab(b.dataset.chatTab);
+});
+function privateFriends() {
+  return ((pulla && pulla.commPeople) || []).filter((x) => x.friendState === 'amigos');
+}
+function renderPrivateChat(markRead) {
+  const sel = $('privateTarget'); const list = $('privateChatList');
+  if (!sel || !list) return;
+  const friends = privateFriends();
+  const prev = privateWithId || sel.value;
+  sel.innerHTML = '';
+  for (const f of friends) {
+    const opt = document.createElement('option');
+    opt.value = f.id; opt.textContent = f.name;
+    sel.appendChild(opt);
+  }
+  if (prev && friends.some((f) => f.id === prev)) sel.value = prev;
+  privateWithId = sel.value || null;
+  list.innerHTML = '';
+  if (!friends.length) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = tx('k1564'); list.appendChild(p);
+    return;
+  }
+  const msgs = ((pulla && pulla.privateChat && pulla.privateChat.messages) || [])
+    .filter((m) => m.withId === privateWithId);
+  if (!msgs.length) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = tx('k1558'); list.appendChild(p);
+  }
+  for (const m of msgs) {
+    const row = document.createElement('div'); row.className = 'generalChatRowMsg';
+    row.innerHTML = '<b>' + escapeHtml(m.fromName) + ':</b> <span>' + escapeHtml(m.text) + '</span> <span class="mailMeta">' + escapeHtml(fmtMailDate(m.at)) + '</span>';
+    list.appendChild(row);
+  }
+  list.scrollTop = list.scrollHeight;
+  if (markRead && privateWithId && pulla && pulla.privateChat && pulla.privateChat.unread) {
+    send({ type: 'privateRead', withId: privateWithId, ...identityPayload() });
+  }
+}
+function renderCommPeople() {
+  const list = $('commPeopleList'); if (!list) return;
+  list.innerHTML = '';
+  for (const person of (pulla && pulla.commPeople) || []) {
+    const row = document.createElement('div'); row.className = 'presenceRow';
+    const left = document.createElement('span'); left.className = 'presenceName';
+    left.innerHTML = '<b>' + escapeHtml(person.name) + '</b>';
+    row.appendChild(left);
+    const fctl = friendControl(person.friendState, person.id, person.name);
+    if (fctl) row.appendChild(fctl);
+    if (person.friendState === 'amigos') {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'presenceBtn'; btn.textContent = tx('k1563');
+      btn.onclick = () => { privateWithId = person.id; showCommTab('chat'); showChatSubTab('privado'); };
+      row.appendChild(btn);
+    }
+    list.appendChild(row);
+  }
+}
+$('privateTarget').onchange = () => { privateWithId = $('privateTarget').value; renderPrivateChat(true); };
+function sendPrivateChatMsg() {
+  const input = $('privateChatInput');
+  const text = input.value.trim();
+  if (!text || !privateWithId) return;
+  const n = myName(); if (!n) return;
+  withNormas(() => { send({ type: 'privateChatSend', targetId: privateWithId, text, ...identityPayload(), name: n }); input.value = ''; });
+}
+$('privateChatSendBtn').onclick = sendPrivateChatMsg;
+$('privateChatInput').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); sendPrivateChatMsg(); } });
+
+$('mailScope').onchange = () => { $('mailTargetWrap').classList.toggle('hidden', $('mailScope').value !== 'individual'); };
+$('mailCompose').onsubmit = (ev) => {
+  ev.preventDefault();
+  const scope = $('mailScope').value;
+  const subject = $('mailSubject').value.trim();
+  const body = $('mailBody').value.trim();
+  const msgEl = $('mailComposeMsg');
+  if (!subject || !body) { msgEl.textContent = tx('k1539'); return; }
+  if (scope === 'individual' && !$('mailTarget').value) { msgEl.textContent = tx('k1540'); return; }
+  msgEl.textContent = '';
+  send({ type: 'mailSend', scope, targetId: scope === 'individual' ? $('mailTarget').value : null, subject, body, ...identityPayload() });
+};
+$('mailReadAllBtn').onclick = () => send({ type: 'mailReadAll', ...identityPayload() });
+function sendGeneralChat() {
+  const input = $('generalChatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  const n = myName(); if (!n) return;
+  withNormas(() => { send({ type: 'generalChatSend', text, ...identityPayload(), name: n }); input.value = ''; });
+}
+$('generalChatSendBtn').onclick = sendGeneralChat;
+$('generalChatInput').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); sendGeneralChat(); } });
+
 function showProfileTab(tab) {
   const general = tab === 'general';
   const minePanel = $('profileTabMine'); const generalPanel = $('profileTabGeneral');
@@ -2015,6 +2244,7 @@ function renderPulla() {
   renderGeneralStats();
   renderVersus();
   renderMiDomino();
+  renderComm();
   if (pulla && pulla.friends) renderFriends(pulla.friends);
   if (!pulla) { chip.classList.add('hidden'); return; }
   chip.classList.remove('hidden');

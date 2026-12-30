@@ -1442,3 +1442,31 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 #cancelVoteBox button{font-size:clamp(17px,4.6vw,21px);font-weight:900;padding:13px 20px;margin:10px 5px 2px;border-radius:999px;min-height:52px;touch-action:manipulation}
 #cancelVoteBox #cancelYesBtn{background:#1e8e3e;color:#fff;border:3px solid #0d5c24}
 #cancelVoteBox #cancelNoBtn{background:#fff;color:#123;border:3px solid #2471a3}
+
+/* Comunicación: chat y correo interno (Renier, 2026-12-30) */
+#home .commBox{background:rgba(255,255,255,.97);border:3px solid #d9a514;border-radius:18px;padding:14px;box-shadow:0 6px 18px rgba(0,17,61,.4);margin-top:14px;text-align:left;scroll-margin-top:12px}
+#home .commBox h3{color:#0b2a63;margin:0 0 10px;font-size:21px}
+.commTitle{color:#0b2a63;margin:8px 0}
+.commQuickBtn{position:relative}
+.commTabBtn{position:relative}
+.commTabBadge{position:absolute;top:-9px;right:-5px;background:#cf142b;color:#fff;border:2px solid #fff;border-radius:999px;min-width:24px;height:24px;line-height:20px;text-align:center;font-size:14px;font-weight:900;padding:0 5px}
+.commTabBadge.hidden{display:none}
+.mailHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
+.mailList{display:flex;flex-direction:column;gap:8px}
+.mailRow{border:2px solid #d9e2f2;border-radius:12px;padding:8px;background:#f7faff}
+.mailRow.mailUnread{border-color:#d9a514;background:#fff8df}
+.mailHeadBtn{display:block;width:100%;text-align:left;background:none;border:0;padding:2px;cursor:pointer;color:#0b2a63}
+.mailSubject{display:block;font-weight:900;font-size:16px;overflow-wrap:anywhere}
+.mailMeta{display:block;color:#567;font-size:13px;margin-top:2px}
+.mailBody{white-space:pre-wrap;overflow-wrap:anywhere;color:#123;background:#fff;border-radius:10px;padding:10px;margin:8px 0;line-height:1.45}
+.mailDeleteBtn{margin-top:4px}
+.mailCompose{margin-top:14px;border-top:2px dashed #d9a514;padding-top:8px}
+.mailCompose select,.mailCompose input,.mailCompose textarea{width:100%;box-sizing:border-box;padding:10px;border:2px solid #b9c8e4;border-radius:10px;font:inherit;margin:4px 0 10px;background:#fff;color:#123}
+.generalChatList{max-height:300px;overflow:auto;border:2px solid #d9e2f2;border-radius:12px;padding:10px;background:#f7faff;display:flex;flex-direction:column;gap:7px}
+.generalChatRowMsg{overflow-wrap:anywhere;color:#123;line-height:1.4}
+.generalChatRowMsg .mailMeta{display:inline;margin:0}
+.generalChatRow{margin-top:8px}
+.generalChatRow input{flex:1 1 auto;min-width:0;padding:10px;border:2px solid #b9c8e4;border-radius:10px;font:inherit}
+
+.commSelect{width:100%;box-sizing:border-box;padding:10px;border:2px solid #b9c8e4;border-radius:10px;font:inherit;margin:4px 0 10px;background:#fff;color:#123}
+.commSubBtn{position:relative}
