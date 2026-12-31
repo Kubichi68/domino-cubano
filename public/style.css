@@ -1602,3 +1602,15 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 .rematchProposalLine.hidden{display:none}
 .resultBtns .rematchBtn.acceptRematch{background:linear-gradient(180deg,#2fbf5a,#1e8e3e);color:#fff;border-color:#bff0cd}
 .resultBtns .rematchBtn:disabled{opacity:.8;cursor:default}
+
+/* Nueva partida (Renier, 2026-12-31: «cuando haya gente libre
+   debe aparecer el reto, cuando un jugador termina una partida
+   y toca en Nueva Partida»): panel de retos arriba del todo en
+   la sala general, solo tras tocar Nueva partida. Si no hay
+   nadie libre lo dice y, cuando entre alguien, el reto aparece
+   ahí mismo sin recargar ni bajar a buscarlo. */
+.nuevaPartidaBusqueda{border:3px solid #d9a514;background:#fff8e1;border-radius:16px;padding:10px 12px;margin:0 0 14px;scroll-margin-top:12px;text-align:center}
+.nuevaPartidaBusqueda.hidden{display:none}
+.nuevaPartidaBusquedaHead h3{margin:0!important;color:#0b2a63}
+.nuevaPartidaBusquedaStatus{margin:8px 0 10px;font-weight:700;color:#333}
+.nuevaPartidaBusquedaCancel{width:auto;padding:10px 22px}

@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-31-79';
+const CLIENT_BUILD = '2026-12-31-81';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -314,6 +314,11 @@ function connect() {
     if (msg.type === 'challengeSent') pullaToast(tx('k0037',{p0:(msg.toName)}));
     if (msg.type === 'challengeNotice') pullaToast(msg.text);
     if (msg.type === 'challengeDone') hideChallengeInvite(msg.id);
+    if (msg.type === 'randomChallengeStatus') {
+      nuevaPartidaBusqueda = msg.active ? { state: msg.state, toName: msg.toName || '' } : null;
+      renderNuevaPartidaBusqueda();
+      if (msg.active && msg.state === 'sent' && msg.toName) pullaToast(tx('k1574', { p0: msg.toName }));
+    }
     if (msg.type === 'partnerInvite') showPartnerInvite(msg);
     if (msg.type === 'partnerSent') pullaToast(tx('k0038',{p0:(msg.toName)}));
     if (msg.type === 'partnerNotice') pullaToast(msg.text);
@@ -764,6 +769,32 @@ $('socioAvisoBtn').onclick = () => { $('socioAvisoBox').classList.add('hidden');
 // libres esperando con botón «Entrar», y «Retar» junto a cada
 // conectado libre. Todo en vivo, sin recargar.
 let presenceData = { connected: [], challenges: [], liveMatches: [], friends: null };
+// Nueva partida aleatoria (Renier, 2026-12-31, corrigiendo el
+// panel del -80: «No es la idea. Terminas, tocas nueva partida y
+// tu reto le sale aleatorio a otro jugador que esté libre; y si
+// este jugador no acepta, tu reto seguirá saliendo a otros
+// jugadores libres hasta que alguien acepte»). Nada de lista pa'
+// elegir: el servidor manda tu reto a un libre al azar y sigue
+// en cadena; aquí solo se ve el estado de la búsqueda y el botón
+// pa' cancelarla. Si no hay nadie libre, espera y sale solo en
+// cuanto entre alguien.
+let nuevaPartidaBusqueda = null; // { state: 'buscando'|'waiting'|'sent', toName }
+function renderNuevaPartidaBusqueda() {
+  const box = $('nuevaPartidaBusqueda');
+  const status = $('nuevaPartidaBusquedaStatus');
+  if (!box || !status) return;
+  box.classList.toggle('hidden', !nuevaPartidaBusqueda);
+  if (!nuevaPartidaBusqueda) return;
+  status.textContent = nuevaPartidaBusqueda.state === 'sent'
+    ? tx('k1574', { p0: nuevaPartidaBusqueda.toName })
+    : nuevaPartidaBusqueda.state === 'waiting' ? tx('k1573') : tx('k1576');
+}
+function cancelarNuevaPartidaBusqueda() {
+  if (!nuevaPartidaBusqueda) return;
+  nuevaPartidaBusqueda = null;
+  renderNuevaPartidaBusqueda();
+  send({ type: 'randomChallengeCancel', ...identityPayload() });
+}
 // Amistades (Renier, 2026-12-27): solicitar desde conectados,
 // ranking y cara a cara; solicitudes recibidas y lista de amigos
 // con estado en vivo en la sala general. Sin fotos aquí: la foto
@@ -5142,6 +5173,9 @@ function fallbackCopy(text, done) {
 }
 
 function exitToHome() { uiLastJoinedCode = null;
+  // Salir a la sala general por tu cuenta apaga la búsqueda de
+  // Nueva partida (Nueva partida la vuelve a encender al salir).
+  cancelarNuevaPartidaBusqueda();
   // Salida a propósito: no volver solo a esta sala al reconectar.
   wantRejoin = false; localStorage.removeItem('dominoRoom');
   tapeteSalaCodigo = null; tapetePersonalSala = null; roomTapete = null;
@@ -5180,13 +5214,26 @@ function goSalaGeneral() {
   if (enPartida && !confirm(tx('k0836'))) return;
   exitToHome();
 }
-// «Nueva partida» de la ventana final: sale de esta sala y te deja
-// en la sala general, justo en conectados/retos libres, pa' echar
-// otra con otro jugador (retar a un conectado o entrar a un reto).
+// «Nueva partida» de la ventana final (Renier, 2026-12-31):
+// terminas, tocas Nueva partida y tu reto le sale aleatorio a
+// otro jugador que esté libre; si no acepta, sigue saliendo a
+// otros libres hasta que alguien acepte. Misma configuración de
+// la partida que acabas de jugar. Sin nadie libre, la búsqueda
+// espera en la sala general y el reto sale solo al entrar alguien.
 function nuevaPartidaOtroJugador() {
   clearTimeout(celebrateTimer);
-  exitToHome();
-  const box = $('presenceBox');
+  const prev = (state && state.settings) || {};
+  const settings = {
+    mode: prev.mode || '1v1', target: prev.target || 150,
+    pace: prev.pace || 'clasica', serie: prev.serie || 'libre',
+    players: prev.players || 2,
+  };
+  exitToHome(); // manda leave + hello: presencia fresca del servidor
+  nuevaPartidaBusqueda = { state: 'buscando', toName: '' };
+  renderNuevaPartidaBusqueda();
+  const n = myName();
+  send({ type: 'randomChallenge', settings, ...identityPayload(), name: n });
+  const box = $('nuevaPartidaBusqueda') || $('presenceBox');
   if (box) {
     box.classList.remove('presenceDestacado'); void box.offsetWidth;
     box.classList.add('presenceDestacado');
@@ -5194,6 +5241,7 @@ function nuevaPartidaOtroJugador() {
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
+if ($('nuevaPartidaBusquedaCancel')) $('nuevaPartidaBusquedaCancel').onclick = cancelarNuevaPartidaBusqueda;
 $('salaGeneralBtn').onclick = goSalaGeneral;
 $('salaGeneralLobbyBtn').onclick = goSalaGeneral;
 $('abandonBtn').onclick = () => {
@@ -6294,7 +6342,7 @@ window.addEventListener('domino-langchange', () => {
   try { updateMusicBtn(); } catch (e) {}
   try { renderNickChips(); } catch (e) {}
   try { buildStickerPanel(); } catch (e) {}
-  try { if (presenceData && (presenceData.connected.length || presenceData.challenges.length || presenceData.liveMatches.length || presenceData.friends)) renderPresence(presenceData); } catch (e) {}
+  try { renderNuevaPartidaBusqueda(); if (presenceData && (presenceData.connected.length || presenceData.challenges.length || presenceData.liveMatches.length || presenceData.friends)) renderPresence(presenceData); } catch (e) {}
   document.querySelectorAll('[data-chat-key]').forEach((el) => { el.textContent = el.dataset.chatName + ': ' + tx(el.dataset.chatKey); });
   document.querySelectorAll('[data-i18n-btn]').forEach((el) => { el.textContent = tx(el.dataset.i18nBtn); });
   try { if (pulla) renderPulla(); } catch (e) {}
