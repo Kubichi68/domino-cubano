@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-30-74';
+const CLIENT_BUILD = '2026-12-31-75';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1779,7 +1779,7 @@ function renderMail() {
     head.type = 'button'; head.className = 'mailHeadBtn';
     head.innerHTML = '<span class="mailSubject">' + (m.read ? '📩 ' : '🔴 ') + escapeHtml(m.subject) + '</span>' +
       '<span class="mailMeta">' + escapeHtml(tx('k1536', { p0: m.fromName })) + ' · ' +
-      escapeHtml(m.scope === 'general' ? tx('k1534') : tx('k1535')) + ' · ' + escapeHtml(fmtMailDate(m.at)) + '</span>';
+      escapeHtml(m.scope === 'general' ? tx('k1534') : tx('k1536')) + ' · ' + escapeHtml(fmtMailDate(m.at)) + '</span>';
     const body = document.createElement('div');
     body.className = 'mailBody hidden'; body.textContent = m.body;
     head.onclick = () => {
@@ -4829,9 +4829,21 @@ function renderTable() {
     exit.title = tx('k0772');
     exit.onclick = goSalaGeneral;
     if (!state.youWatching && (!serie || serie.canRematch !== false)) btns.appendChild(rem);
+    // Ventana final tipo Chess.com (Renier, 2026-12-31): junto a la
+    // revancha, «Nueva partida» con otro jugador. En Solo 1 no hay
+    // revancha, pero Nueva partida sí; espectador, sin botón.
+    if (!state.youWatching) {
+      const nueva = document.createElement('button');
+      nueva.className = 'big nuevaPartidaBtn'; nueva.textContent = tx('k1566');
+      nueva.onclick = nuevaPartidaOtroJugador;
+      btns.appendChild(nueva);
+    }
     btns.append(copy, exit);
     if (replayBtn) btns.appendChild(replayBtn);
-    rb.appendChild(btns);
+    // Agilizar (Renier, 2026-12-31): botones arriba del resumen,
+    // sin bajar a buscar dónde se pide revancha.
+    btns.classList.add('finalWindowBtns');
+    rb.insertBefore(btns, rb.firstChild);
     const reacHtml = reaccionesHtml(m.result);
     if (reacHtml) {
       const reacWrap = document.createElement('div');
@@ -5094,6 +5106,20 @@ function goSalaGeneral() {
     && !(state.match && state.match.tasajo && state.match.tasajo.yourPlace);
   if (enPartida && !confirm(tx('k0836'))) return;
   exitToHome();
+}
+// «Nueva partida» de la ventana final: sale de esta sala y te deja
+// en la sala general, justo en conectados/retos libres, pa' echar
+// otra con otro jugador (retar a un conectado o entrar a un reto).
+function nuevaPartidaOtroJugador() {
+  clearTimeout(celebrateTimer);
+  exitToHome();
+  const box = $('presenceBox');
+  if (box) {
+    box.classList.remove('presenceDestacado'); void box.offsetWidth;
+    box.classList.add('presenceDestacado');
+    setTimeout(() => box.classList.remove('presenceDestacado'), 2600);
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 $('salaGeneralBtn').onclick = goSalaGeneral;
 $('salaGeneralLobbyBtn').onclick = goSalaGeneral;
@@ -5675,7 +5701,7 @@ function uiSound(kind) {
 // los que ya tienen sonido propio quedan fuera para no duplicar.
 document.addEventListener('click', (ev) => {
   const el = ev.target && ev.target.closest
-    ? ev.target.closest('#createBtn, #joinBtn, #startBtn, .quickBtn, .tapeteBtn, #pullaChip, #pullaClose, #pullaClaimBtn, #recoverBtn, #normasAccept, #normasCancel, #chatToggle, #salaGeneralBtn, #salaGeneralLobbyBtn, .seatBtn, .rackBtn, #avatarBtn, #giradoBtn, .rematchBtn, .resultExitBtn, #seguirJugandoBtn, #quedarmeBtn, #celeSalaBtn')
+    ? ev.target.closest('#createBtn, #joinBtn, #startBtn, .quickBtn, .tapeteBtn, #pullaChip, #pullaClose, #pullaClaimBtn, #recoverBtn, #normasAccept, #normasCancel, #chatToggle, #salaGeneralBtn, #salaGeneralLobbyBtn, .seatBtn, .rackBtn, #avatarBtn, #giradoBtn, .rematchBtn, .nuevaPartidaBtn, .resultExitBtn, #seguirJugandoBtn, #quedarmeBtn, #celeSalaBtn')
     : null;
   if (el && !el.disabled) uiSound('button');
 });
@@ -6132,15 +6158,28 @@ function celebrate(kind, marks, youWon, msg) {
         : tx('k0767');
     const celeRemBtn = (youWon !== null && youWon !== undefined && (!serieCele || serieCele.canRematch !== false))
       ? '<button id="celeRematchBtn" class="big rematchBtn">' + escapeHtml(celeRemLabel) + '</button>' : '';
-    c.innerHTML = html + (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') + '<div class="resultBtns">' +
-      celeRemBtn + tx('k0896');
+    // Ventana final tipo Chess.com (Renier, 2026-12-31): resultado
+    // arriba y dos botones grandes, Revancha y Nueva partida con
+    // otro jugador. Solo 1: sin revancha, con Nueva partida.
+    const celeNuevaBtn = (youWon !== null && youWon !== undefined)
+      ? '<button id="celeNuevaBtn" class="big nuevaPartidaBtn">' + escapeHtml(tx('k1566')) + '</button>' : '';
+    // Agilizar (Renier, 2026-12-31): botones justo tras el
+    // resultado, antes que las reacciones, pegados abajo y sin
+    // que la ventana se vaya sola: se queda hasta que elijas.
+    c.innerHTML = html + '<div class="resultBtns finalWindowBtns">' +
+      celeRemBtn + celeNuevaBtn + tx('k0896') +
+      (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '');
     wireReacciones(c);
     if ($('celeRematchBtn')) $('celeRematchBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); send({ type: 'rematch' }); };
+    if ($('celeNuevaBtn')) $('celeNuevaBtn').onclick = nuevaPartidaOtroJugador;
     $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
-    // La pollona/zapato/Culillo se queda un pelín más: su audio y
-    // la gallina/bota tienen que verse y oírse enteros.
-    celebrateTimer = setTimeout(() => c.classList.add('hidden'),
-      ['pollona', 'victoriaPollona', 'zapato', 'culillo'].includes(kind) ? 12000 : 9000);
+    // Quien jugó: la ventana final NO se va sola (antes 9-12 s y
+    // había que buscar la revancha en el resumen). Se queda hasta
+    // tocar Revancha, Nueva partida, Sala general o Ver el resumen.
+    // Espectador: pantalla neutra que se va sola como siempre.
+    if (youWon === null || youWon === undefined) {
+      celebrateTimer = setTimeout(() => c.classList.add('hidden'), 9000);
+    }
   }
   c.scrollTop = 0;
   c.classList.remove('hidden');

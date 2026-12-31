@@ -1470,3 +1470,14 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 
 .commSelect{width:100%;box-sizing:border-box;padding:10px;border:2px solid #b9c8e4;border-radius:10px;font:inherit;margin:4px 0 10px;background:#fff;color:#123}
 .commSubBtn{position:relative}
+
+/* Ventana final tipo Chess.com (Renier, 2026-12-31): resultado y
+   botones grandes Revancha / Nueva partida lado a lado. */
+#celebration .finalWindowBtns{width:min(760px,96vw)}
+#celebration .finalWindowBtns button.big{flex:1 1 42%;min-height:56px;font-size:19px;font-weight:900}
+.resultBtns .nuevaPartidaBtn{background:linear-gradient(180deg,#2ecc71,#128c4a);color:#fff;font-weight:900;border:2px solid #b8f4cf;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.presenceDestacado{outline:4px solid #ffd54d;outline-offset:3px;border-radius:14px;transition:outline-color .4s}
+@media (max-height:500px){#celebration .finalWindowBtns button.big{min-height:46px;font-size:16px}}
+#celebration .finalWindowBtns{position:sticky;bottom:0;z-index:2;padding:8px 4px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.72) 32%)}
+#resultBox .finalWindowBtns{margin:0 0 12px}
+#resultBox .finalWindowBtns button.big{flex:1 1 42%;min-height:52px;font-size:18px}
