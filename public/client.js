@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-31-78';
+const CLIENT_BUILD = '2026-12-31-79';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -289,6 +289,7 @@ function connect() {
     if (msg.type === 'chat') addChatMsg(msg);
     if (msg.type === 'campeonesReplay' && msg.replay) openReplay(msg.replay, null);
     if (msg.type === 'chatNotice') { addChat('🛡️ ' + msg.text); if (!$('home').classList.contains('hidden')) pullaToast(msg.text); }
+    if (msg.type === 'rematchProposalNotice') { pullaToast(msg.text); vibrar(200); try { uiSound('msgIn'); } catch (e) {} }
     if (msg.type === 'matchCancelled') pullaToast(tx('k0034'));
     if (msg.type === 'roomClosed') { exitToHome(); $('homeErr').textContent = (msg.byName || tx('k0035')) + tx('k0036'); }
     if (msg.type === 'sound') playSound(msg.sound);
@@ -2990,8 +2991,73 @@ setInterval(() => {
   if (!state || !['playing', 'handEnd', 'saleTu', 'picking', 'salida'].includes(state.phase)) return;
   moverBotella();
 }, 40000);
+// Propuesta de revancha (Renier, 2026-12-31): quien toca Revancha
+// propone y espera; el otro —o los otros, en mesa de 4— ven
+// «{nombre} te propone revancha» con «Aceptar revancha» en la
+// misma ventana final/resumen, y Nueva partida normal pa' decidir
+// otra cosa. En parejas nadie cambia de asiento: se mantienen.
+function rematchProposalInfo() {
+  const pr = state && state.rematchProposal;
+  if (!pr) return null;
+  return {
+    byId: pr.byId, byName: pr.byName,
+    iProposed: pr.byId === state.you,
+    iPending: (pr.pending || []).some((p) => p.id === state.you),
+    iAccepted: (pr.accepts || []).some((p) => p.id === state.you),
+    pendingNames: (pr.pending || []).map((p) => p.name).join(', '),
+  };
+}
+function applyRematchBtn(btn, normalLabel) {
+  if (!btn) return null;
+  const info = rematchProposalInfo();
+  btn.classList.remove('acceptRematch');
+  if (info && info.iPending) {
+    btn.textContent = tx('k1568');
+    btn.classList.add('acceptRematch');
+    btn.disabled = false;
+    btn.onclick = () => send({ type: 'rematchAccept' });
+  } else if (info && info.iProposed) {
+    btn.textContent = tx('k1569', { p0: info.pendingNames });
+    btn.disabled = true;
+    btn.onclick = null;
+  } else if (info && info.iAccepted) {
+    btn.textContent = tx('k1570', { p0: info.pendingNames });
+    btn.disabled = true;
+    btn.onclick = null;
+  } else {
+    btn.textContent = normalLabel;
+    btn.disabled = false;
+    btn.onclick = () => send({ type: 'rematch' });
+  }
+  return info;
+}
+function rematchProposalLineHtml() {
+  const info = rematchProposalInfo();
+  return info && info.iPending
+    ? '<div class="rematchProposalLine">' + escapeHtml(tx('k1567', { p0: info.byName })) + '</div>' : '';
+}
+// La ventana final se actualiza sola cuando llega la propuesta,
+// sin esconderla: el botón pasa a Aceptar/Esperando en su sitio.
+function renderRematchProposal() {
+  const btn = $('celeRematchBtn');
+  const line = $('celeRematchProposal');
+  if (!btn && !line) return;
+  const info = btn ? applyRematchBtn(btn, btn.dataset.normalLabel || btn.textContent) : rematchProposalInfo();
+  if (line) {
+    const show = !!(info && info.iPending);
+    line.textContent = show ? tx('k1567', { p0: info.byName }) : '';
+    line.classList.toggle('hidden', !show);
+  }
+}
 function render() {
   if (!state) return;
+  // Al arrancar la siguiente partida (revancha aceptada por todos)
+  // la ventana final se cierra sola en todas las pantallas; la
+  // celebración de quedar libre en Carga Tasajo no se toca.
+  if (state.phase !== 'matchEnd') {
+    const cele = $('celebration');
+    if (cele && cele.dataset.libre !== '1') cele.classList.add('hidden');
+  }
   $('home').classList.add('hidden');
   $('chatBox').classList.remove('hidden');
   const inLobby = state.phase === 'lobby';
@@ -3004,6 +3070,7 @@ function render() {
   $('table').classList.toggle('hidden', inLobby);
   if (inLobby) renderLobby(); else renderTable();
   renderSpectatorsBar();
+  renderRematchProposal();
   renderIdleCancel(state.match, me());
   renderCampeonesPanel();
   renderReaccionesMesa();
@@ -4810,7 +4877,7 @@ function renderTable() {
           ? tx('k0766',{p0:(Object.keys(m.result.sideScores || {}).map((sd) => (serie.wins || {})[sd] || 0).join('-'))})
           : tx('k0767');
     rem.className = 'rematchBtn';
-    rem.onclick = () => send({ type: 'rematch' });
+    applyRematchBtn(rem, rem.textContent);
     const copy = document.createElement('button');
     copy.className = 'alt'; copy.textContent = tx('k0768');
     copy.onclick = () => copySummary(m, copy);
@@ -4844,6 +4911,12 @@ function renderTable() {
     // sin bajar a buscar dónde se pide revancha.
     btns.classList.add('finalWindowBtns');
     rb.insertBefore(btns, rb.firstChild);
+    const proposalLine = rematchProposalLineHtml();
+    if (proposalLine) {
+      const pl = document.createElement('div');
+      pl.innerHTML = proposalLine;
+      rb.insertBefore(pl.firstChild, rb.firstChild);
+    }
     const reacHtml = reaccionesHtml(m.result);
     if (reacHtml) {
       const reacWrap = document.createElement('div');
@@ -6059,6 +6132,7 @@ function celebrate(kind, marks, youWon, msg) {
     : youWon && marks && marks.zapatoSides && marks.zapatoSides.length ? tx('k0873') : null;
   const finalCard = finalCardHtml(marks, youWon, finalHeadline);
   c.dataset.final = finalCard ? '1' : '';
+  c.dataset.libre = libre ? '1' : '';
   c.dataset.kind = kind;
   // Quien dio la pollona celebra VICTORIA (orquesta), nunca la gallina:
   // la gallina bailando es solo para quien quedó a cero.
@@ -6177,18 +6251,26 @@ function celebrate(kind, marks, youWon, msg) {
       const celePart = html.slice(finalCard.length);
       c.innerHTML = '<div class="finalCols">' +
         '<div class="finalCol finalColLeft">' + finalCard + pullaHtml +
+        '<div id="celeRematchProposal" class="rematchProposalLine hidden"></div>' +
         '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div></div>' +
         '<div class="finalCol finalColRight">' + celePart +
         (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') +
         '<div class="resultBtns finalWindowBtns finalBtnsStack">' + tx('k0896') + '</div></div>';
     } else {
       // Sin tarjeta final (Carga Tasajo): como hasta ahora.
-      c.innerHTML = html + pullaHtml + '<div class="resultBtns finalWindowBtns">' +
+      c.innerHTML = html + pullaHtml + '<div id="celeRematchProposal" class="rematchProposalLine hidden"></div>' +
+        '<div class="resultBtns finalWindowBtns">' +
         celeRemBtn + celeNuevaBtn + tx('k0896') +
         (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '');
     }
     wireReacciones(c);
-    if ($('celeRematchBtn')) $('celeRematchBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); send({ type: 'rematch' }); };
+    if ($('celeRematchBtn')) {
+      // Proponer/aceptar sin esconder la ventana: quien propone ve
+      // «Esperando que … acepte» y quien recibe, «Aceptar revancha».
+      $('celeRematchBtn').dataset.normalLabel = celeRemLabel;
+      applyRematchBtn($('celeRematchBtn'), celeRemLabel);
+      renderRematchProposal();
+    }
     if ($('celeNuevaBtn')) $('celeNuevaBtn').onclick = nuevaPartidaOtroJugador;
     $('celeSalaBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); goSalaGeneral(); };
     // Quien jugó: la ventana final NO se va sola (antes 9-12 s y
