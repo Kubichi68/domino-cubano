@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-31-81';
+const CLIENT_BUILD = '2026-12-31-82';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -5459,6 +5459,25 @@ function masterBus() {
   }
   return ctx._master;
 }
+// Silencio de la partida (tester, 2026-12-31): el botón 🔊 Sonido
+// de la barra de la mesa calla TODO el sonido (ficha, toc toc, dar
+// agua, celebraciones, interfaz y música de sala), no solo la
+// música. Misma preferencia guardada que el botón de la sala: si
+// silencia en la partida, al volver a la sala sigue en silencio
+// hasta que lo encienda. La vibración y los efectos visuales
+// (onda del tranque) quedan como están.
+function sonidoSilenciado() { return typeof MUSIC !== 'undefined' && !MUSIC.enabled; }
+const sonidosEnCurso = new Set();
+function registrarSonido(a) {
+  sonidosEnCurso.add(a);
+  try { a.addEventListener('ended', () => sonidosEnCurso.delete(a)); } catch (e) {}
+  return a;
+}
+function pararSonidosEnCurso() {
+  sonidosEnCurso.forEach((a) => { try { a.pause(); } catch (e) {} });
+  sonidosEnCurso.clear();
+  try { const k = $('kikiriki'); if (k) k.pause(); } catch (e) {}
+}
 // Desbloquea el audio con el primer toque: así se oyen también los pases
 // del rival y arranca la música de sala (los navegadores no dejan sonar
 // nada antes de un gesto del jugador).
@@ -5503,8 +5522,9 @@ function woodKnock(t0, vol = 1) {
 let darAguaAudio = null;
 let tocTocAudio = null;
 function darAguaSound() {
+  if (sonidoSilenciado()) return;
   try {
-    if (!darAguaAudio) { darAguaAudio = new Audio('assets/dar-agua.mp3'); darAguaAudio.preload = 'auto'; }
+    if (!darAguaAudio) { darAguaAudio = registrarSonido(new Audio('assets/dar-agua.mp3')); darAguaAudio.preload = 'auto'; }
     darAguaAudio.currentTime = 0;
     darAguaAudio.volume = 0.9;
     const p = darAguaAudio.play();
@@ -5611,6 +5631,13 @@ function efectoTranqueMesa() {
   } catch (e) { /* sin efecto: el juego sigue */ }
 }
 function playSound(kind) {
+  if (sonidoSilenciado()) {
+    // Silencio manda en el sonido; la mesa se sigue viendo y
+    // sintiendo: onda del tranque y vibración del toc toc quedan.
+    if (kind === 'fichaTranque' || kind === 'cierre' || kind === 'tranque') efectoTranqueMesa();
+    if (kind === 'toctoc') { vibrar(45); setTimeout(() => vibrar(45), 270); }
+    return;
+  }
   try {
     const ctx = ac(); const t = ctx.currentTime + 0.02;
     if (kind === 'toc') { noiseHit(t, 0.07, 900, 0.8); tone(185, t, 0.09, 'sine', 0.4); noiseHit(t, 0.03, 2600, 0.25); }
@@ -5627,7 +5654,7 @@ function playSound(kind) {
       // sintetizados de reserva.
       vibrar(45); setTimeout(() => vibrar(45), 270); // el toc toc también se siente en la mano
       try {
-        if (!tocTocAudio) { tocTocAudio = new Audio('assets/toc-toc.mp3'); tocTocAudio.preload = 'auto'; }
+        if (!tocTocAudio) { tocTocAudio = registrarSonido(new Audio('assets/toc-toc.mp3')); tocTocAudio.preload = 'auto'; }
         tocTocAudio.currentTime = 0;
         tocTocAudio.volume = 1;
         const p = tocTocAudio.play();
@@ -5695,7 +5722,7 @@ function playCelebrationAudio(src, volume, delayMs, fallbackKind) {
     try {
       if (typeof MUSIC !== 'undefined' && !MUSIC.enabled) return; // silencio manda
       if (document.hidden) return;
-      const a = new Audio(src);
+      const a = registrarSonido(new Audio(src));
       a.volume = volume;
       const pr = a.play();
       entry.played = true;
@@ -6047,10 +6074,13 @@ function updateMusic() {
   } catch (e) { /* sin audio: el juego sigue */ }
 }
 function updateMusicBtn() {
-  // Solo queda el botón de la sala general; en la mesa ya no hay.
-  for (const id of ['musicBtn']) {
+  // Dos botones, una sola preferencia: 🎵 Música en la sala
+  // general y 🔊 Sonido en la barra de la mesa (tester,
+  // 2026-12-31), pa' silenciar durante la partida sin salir.
+  const etiquetas = { musicBtn: ['k0847', 'k0848'], soundBtnTable: ['k1577', 'k1578'] };
+  for (const id of Object.keys(etiquetas)) {
     const b = $(id); if (!b) continue;
-    b.textContent = MUSIC.enabled ? tx('k0847') : tx('k0848');
+    b.textContent = tx(etiquetas[id][MUSIC.enabled ? 0 : 1]);
     b.setAttribute('aria-pressed', MUSIC.enabled ? 'true' : 'false');
   }
 }
@@ -6059,11 +6089,13 @@ function toggleMusic() {
   // al encender, ya con el sonido activado.
   if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOff');
   MUSIC.enabled = !MUSIC.enabled;
+  if (!MUSIC.enabled && typeof pararSonidosEnCurso === 'function') pararSonidosEnCurso(); // lo que ya sonaba, se calla al momento
   if (MUSIC.enabled && typeof uiSound === 'function') uiSound('soundOn');
   try { localStorage.setItem('dominoMusica', MUSIC.enabled ? 'on' : 'off'); } catch (e) {}
   updateMusic();
 }
 $('musicBtn').onclick = toggleMusic;
+if ($('soundBtnTable')) $('soundBtnTable').onclick = toggleMusic;
 updateMusicBtn();
 // Acceso para las comprobaciones automáticas y la muestra de audio.
 window.__dominoMusic = {
@@ -6233,10 +6265,12 @@ function celebrate(kind, marks, youWon, msg) {
     playSound('victoria');
   } else if (kind === 'tasajoLose') {
     html = tx('k0888');
-    // Música de derrota: tonos tristes descendentes.
-    tone(392, ac().currentTime + 0.05, 0.4, 'triangle', 0.18);
-    tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
-    tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
+    // Música de derrota: tonos tristes descendentes (con silencio, nada).
+    if (!sonidoSilenciado()) {
+      tone(392, ac().currentTime + 0.05, 0.4, 'triangle', 0.18);
+      tone(330, ac().currentTime + 0.5, 0.4, 'triangle', 0.18);
+      tone(262, ac().currentTime + 0.95, 0.7, 'triangle', 0.18);
+    }
   } else if (kind === 'derrota') {
     html = finalCard + derrotaImgHtml(marks, youWon) + celeStickerHtml('derrota', tx('k0276')) + winnerLine +
       (marks.serie && marks.serie.done
