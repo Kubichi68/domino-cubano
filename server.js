@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-31-78';
+const BUILD = '2026-12-31-79';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -3579,7 +3579,7 @@ function newRoom(host) {
   const room = {
     code: makeCode(), publicId: 'reto' + Math.random().toString(36).slice(2, 12), hostId: host.id, createdAt: Date.now(), lastActivity: Date.now(),
     settings: { mode: 'parejas', target: 150, pace: 'clasica', campeones: false, fillBots: false, sinMaquinas: true, players: 2, publicChallenge: false, serie: 'libre' },
-    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1, series: null,
+    players: new Map(), phase: 'lobby', match: null, wins: {}, prevWinnerSeat: null, reports: [], nextChatId: 1, series: null, rematchProposal: null,
   };
   rooms.set(room.code, room);
   return room;
@@ -3616,6 +3616,124 @@ function serieInfo(room) {
 }
 function resetSeries(room) {
   room.series = { wins: {}, played: 0, done: false, champion: null };
+}
+
+// Propuesta de revancha (Renier, 2026-12-31: «El otro jugador debe
+// recibir la propuesta de Aceptar Revancha si le propusieron
+// revancha, y todo lo demás normal, el decide si acepta o juega
+// una nueva partida» + «Ésto va para todos, aunque sea en mesa de
+// 4»): tocar Revancha ya no arranca solo. Cada humano de la mesa
+// —también en mesa de 4, parejas o individual— recibe la propuesta
+// con «Aceptar revancha» y Nueva partida normal; la siguiente
+// partida arranca cuando aceptan todos. Contra máquinas (sin otro
+// humano) arranca al momento, como hasta ahora. En la Mesa de los
+// Campeones se sigue como hasta ahora (el que gana se queda y la
+// cola de retadores manda), y el partido único sigue sin revancha.
+function rematchHumans(room) {
+  return [...room.players.values()].filter((p) => !p.bot && isMatchParticipant(room, p)
+    && ((p.seat !== null && p.seat !== undefined) || (p.freedSeat !== null && p.freedSeat !== undefined))
+    && !(p.seat !== null && p.seat !== undefined && isAbandonedSeat(room, p.seat)));
+}
+function rematchProposalPayload(room) {
+  const pr = room.rematchProposal;
+  if (!pr) return null;
+  const nameOf = (id) => { const p = room.players.get(id); return p ? p.name : ((pr.names && pr.names[id]) || ''); };
+  return {
+    byId: pr.byId, byName: pr.byName,
+    accepts: pr.accepts.map((id) => ({ id, name: nameOf(id) })),
+    pending: pr.pending.map((id) => ({ id, name: nameOf(id) })),
+  };
+}
+function startRematchNow(room) {
+  room.rematchProposal = null;
+  if (serieMode(room) === 'mejor3' && room.series && room.series.done) resetSeries(room);
+  // Carga Tasajo: quien quedó libre y se quedó mirando vuelve a
+  // sentarse si hay revancha; quien se fue a otra mesa ya no
+  // está y la nueva partida arranca con los presentes.
+  if (isTasajo(room)) {
+    for (const p of room.players.values()) {
+      if (!p.bot && p.freedSeat !== null && p.freedSeat !== undefined) { p.seat = p.freedSeat; p.freedSeat = null; p.tasajoFree = false; }
+    }
+  }
+  if (room.settings.campeones) {
+    // Mesa de los Campeones: el que gana se queda; los perdedores salen a la grada.
+    const marks = room.match.result;
+    const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
+    const winSeats = sides[marks.winnerSide];
+    for (const p of room.players.values()) {
+      if (!p.bot && p.seat !== null && p.seat !== undefined && !winSeats.includes(p.seat)) p.seat = null;
+    }
+    room.phase = 'lobby'; room.match = null;
+    seatCampeonesChallengers(room);
+    pushState(room);
+  } else {
+    const r = startMatch(room);
+    if (r.waiting) { room.phase = 'lobby'; room.match = null; pushState(room); }
+  }
+  return true;
+}
+function proposeRematch(room, player) {
+  if (!room || room.phase !== 'matchEnd' || !player || player.bot) return false;
+  // El espectador mira: no propone revancha por la mesa.
+  if (!isMatchParticipant(room, player)) return false;
+  // Partido único: no hay revancha para nadie, aunque alguien la pida.
+  if (!serieInfo(room).canRematch) return false;
+  if (room.settings.campeones) return startRematchNow(room);
+  const pr = room.rematchProposal;
+  if (pr) {
+    // Ya hay propuesta: tocar Revancha siendo de los que faltan
+    // cuenta como aceptar; el que propuso solo espera.
+    if (pr.pending.includes(player.id)) return acceptRematch(room, player);
+    pushState(room);
+    return true;
+  }
+  const humans = rematchHumans(room);
+  const others = humans.filter((p) => p.id !== player.id);
+  // Sin otro humano (máquinas): arranca al momento, como hasta ahora.
+  if (!others.length) return startRematchNow(room);
+  room.rematchProposal = {
+    byId: player.id, byName: player.name,
+    accepts: [player.id], pending: others.map((p) => p.id),
+    names: Object.fromEntries(humans.map((p) => [p.id, p.name])),
+  };
+  // Aviso a cada uno de los que tienen que decidir, también si
+  // están en el resumen o mirando la repetición.
+  for (const p of others) send(p, { type: 'rematchProposalNotice', text: i18nMsg('k1567', { p0: player.name }) });
+  pushState(room);
+  return true;
+}
+function acceptRematch(room, player) {
+  const pr = room && room.rematchProposal;
+  if (!pr || room.phase !== 'matchEnd' || !player || player.bot) return false;
+  if (!pr.pending.includes(player.id)) return false;
+  pr.pending = pr.pending.filter((id) => id !== player.id);
+  if (!pr.accepts.includes(player.id)) pr.accepts.push(player.id);
+  // Mesa de 4: hasta que acepta el último no arranca.
+  if (pr.pending.length) { pushState(room); return true; }
+  return startRematchNow(room);
+}
+// Quien decide Nueva partida (o Sala general) se va de la sala: su
+// decisión cuenta. Si era el que proponía, la propuesta se cae y
+// los demás vuelven a lo normal. Si faltaba su aceptación y los
+// demás ya aceptaron, arranca sin él si quedan al menos dos
+// humanos; en 1 contra 1 no arranca contra nadie y al que propuso
+// se le avisa que no aceptó, con todo lo demás normal.
+function rematchPlayerLeft(room, player) {
+  const pr = room && room.rematchProposal;
+  if (!pr || !player) return false;
+  if (pr.byId === player.id) { room.rematchProposal = null; return true; }
+  const wasPending = pr.pending.includes(player.id);
+  const wasAccepted = pr.accepts.includes(player.id);
+  if (!wasPending && !wasAccepted) return false;
+  pr.pending = pr.pending.filter((id) => id !== player.id);
+  pr.accepts = pr.accepts.filter((id) => id !== player.id);
+  if (pr.pending.length) return true;
+  const remaining = rematchHumans(room);
+  if (remaining.length >= 2) return startRematchNow(room);
+  room.rematchProposal = null;
+  const proposer = room.players.get(pr.byId);
+  if (proposer) send(proposer, { type: 'rematchProposalNotice', text: i18nMsg('k1571', { p0: player.name }) });
+  return true;
 }
 
 function tasajoCountdownCheck(room) {
@@ -3739,6 +3857,7 @@ function publicState(room, forPlayer) {
   const state = {
     type: 'state', build: BUILD, code: room.code, phase: room.phase, settings: room.settings, tasajoStartAt: room.tasajoStartAt || null, hostTapete,
     players, wins: room.wins, serie: serieInfo(room), you: forPlayer ? forPlayer.id : null,
+    rematchProposal: room.phase === 'matchEnd' && room.rematchProposal && isMatchParticipant(room, forPlayer) ? rematchProposalPayload(room) : null,
     // Aviso discreto en la mesa: quién está mirando (solo nombre).
     spectators: spectatorsOf(room).map((p) => ({ id: p.id, name: p.name })),
     // Compañero elegido esperando respuesta: el asiento de
@@ -3942,6 +4061,7 @@ function sideScores(room) {
 
 // ---------- Flujo de la partida ----------
 function startMatch(room) {
+  room.rematchProposal = null;
   // Arranque desde la sala de espera: serie nueva a cero. La
   // revancha/siguiente partido entra con phase 'matchEnd' y sigue
   // la serie como iba.
@@ -4998,6 +5118,7 @@ function tasajoAbandon(room, seat, reason) {
   return true;
 }
 function endTasajo(room, loserSeat) {
+  room.rematchProposal = null;
   const m = room.match;
   clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.thinkTimer); clearTimeout(m.thinkPhaseTimer);
   clearIdle(room); clearCancelVote(room);
@@ -6504,6 +6625,7 @@ function resetFinalPhraseDecks() {
 }
 
 function endMatch(room, forced) {
+  room.rematchProposal = null;
   const m = room.match;
   const mode = room.settings.mode;
   clearTransition(m); clearPickTimers(m); clearAllAbandon(room); clearIdle(room); clearCancelVote(room); clearTimeout(m.timer); clearTimeout(m.botTimer); clearTimeout(m.passTimer); clearTimeout(m.saleTimer); clearTimeout(m.salidaTimer);
@@ -7107,37 +7229,13 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'rematch': {
-        if (room.phase !== 'matchEnd') break;
-        // El espectador mira: no pide revancha por la mesa.
-        if (!isMatchParticipant(room, me)) break;
-        // Partido único: no hay revancha para nadie, aunque alguien
-        // la pida. Serie al mejor de 3 cerrada: la revancha abre
-        // una serie nueva desde 0-0 (Renier, 2026-12-30).
-        if (!serieInfo(room).canRematch) break;
-        if (serieMode(room) === 'mejor3' && room.series && room.series.done) resetSeries(room);
-        // Carga Tasajo: quien quedó libre y se quedó mirando vuelve a
-        // sentarse si hay revancha; quien se fue a otra mesa ya no
-        // está y la nueva partida arranca con los presentes.
-        if (isTasajo(room)) {
-          for (const p of room.players.values()) {
-            if (!p.bot && p.freedSeat !== null && p.freedSeat !== undefined) { p.seat = p.freedSeat; p.freedSeat = null; p.tasajoFree = false; }
-          }
-        }
-        if (room.settings.campeones) {
-          // Mesa de los Campeones: el que gana se queda; los perdedores salen a la grada.
-          const marks = room.match.result;
-          const sides = G.sidesOf(room.settings.mode, seatCountFor(room.settings.mode));
-          const winSeats = sides[marks.winnerSide];
-          for (const p of room.players.values()) {
-            if (!p.bot && p.seat !== null && p.seat !== undefined && !winSeats.includes(p.seat)) p.seat = null;
-          }
-          room.phase = 'lobby'; room.match = null;
-          seatCampeonesChallengers(room);
-          pushState(room);
-        } else {
-          const r = startMatch(room);
-          if (r.waiting) { room.phase = 'lobby'; room.match = null; pushState(room); }
-        }
+        // Proponer revancha: el otro (o los otros, en mesa de 4)
+        // reciben la propuesta y deciden; no arranca solo.
+        proposeRematch(room, me);
+        break;
+      }
+      case 'rematchAccept': {
+        acceptRematch(room, me);
         break;
       }
       case 'campeonesQueue': {
@@ -7360,6 +7458,7 @@ wss.on('connection', (ws) => {
           broadcastPresence(true);
           break;
         }
+        const leaver = me;
         room.players.delete(me.id);
         if (room.hostId === me.id) {
           const next = [...room.players.values()].find((p) => !p.bot && !p.watching);
@@ -7369,6 +7468,9 @@ wss.on('connection', (ws) => {
         // máquinas solas no sostienen una mesa).
         clearPresenceRoom(ws);
         if (![...room.players.values()].some((p) => !p.bot && !p.watching)) { deleteRoom(room); me = null; room = null; break; }
+        // Irse a Nueva partida/Sala general con una propuesta de
+        // revancha esperando es decidir que no: cuenta pa' los demás.
+        if (room.phase === 'matchEnd') rematchPlayerLeft(room, leaver);
         pushState(room);
         me = null; room = null;
         broadcastPresence(true);
@@ -7431,4 +7533,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, sendInternalMail, inboxFor, mailPayload, markMailRead, deleteMail, sanitizeInbox, mergeCorreoGeneralFromBackup, sendGeneralChat, sendPrivateChat, markPrivateRead, privatePayload, commPeople, generalChatList: () => generalChat.slice(), correoGeneralList: () => correoGeneral.slice(), esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, proposeRematch, acceptRematch, rematchProposalPayload, rematchPlayerLeft, rematchHumans, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, sendInternalMail, inboxFor, mailPayload, markMailRead, deleteMail, sanitizeInbox, mergeCorreoGeneralFromBackup, sendGeneralChat, sendPrivateChat, markPrivateRead, privatePayload, commPeople, generalChatList: () => generalChat.slice(), correoGeneralList: () => correoGeneral.slice(), esTapeteEdicionTester, tapetesComprados, pullaPayload };
