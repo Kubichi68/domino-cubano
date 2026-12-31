@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2026-12-31-79';
+const BUILD = '2026-12-31-81';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -418,6 +418,16 @@ let nextPlayerId = 1;
 // sin exponer el código de la sala.
 const presence = new Map(); // identidad interna -> presencia
 const pendingChallenges = new Map();
+// Nueva partida aleatoria (Renier, 2026-12-31, corrigiendo el
+// panel del -80): «Terminas, tocas nueva partida y tu reto le
+// sale aleatorio a otro jugador que esté libre; y si este jugador
+// no acepta, tu reto seguirá saliendo a otros jugadores libres
+// hasta que alguien acepte». Búsqueda en cadena por jugador:
+// un reto cada vez, sin repetir a quien ya dijo que no (o no
+// respondió), y si ahora no hay nadie libre la búsqueda espera
+// y sale sola en cuanto entre alguien libre.
+const randomChallengeSearches = new Map(); // clave -> búsqueda
+let wakingRandomChallenges = false;
 const pendingPartnerInvites = new Map();
 let lastPresenceSignature = '';
 function presenceKeyFor(msg, player, ws) {
@@ -859,6 +869,19 @@ function finishChallenge(ch, notice) {
   if (!pendingChallenges.has(ch.id)) return;
   clearTimeout(ch.timer);
   pendingChallenges.delete(ch.id);
+  // Cadena de Nueva partida: si este reto era de una búsqueda
+  // aleatoria y no se aceptó, el reto sigue a otro jugador libre.
+  // También la búsqueda del que lo recibió (si él también tocó
+  // Nueva partida) sigue a otro, sin volver a quien rechazó.
+  for (const key of [ch.fromKey, ch.toKey]) {
+    const search = randomChallengeSearches.get(key);
+    if (search && search.currentId === ch.id) {
+      search.currentId = null;
+      search.tried.add(key === ch.fromKey ? ch.toKey : ch.fromKey);
+      const t = setTimeout(() => { advanceRandomChallenge(search); broadcastPresence(true); }, 10);
+      if (t.unref) t.unref();
+    }
+  }
   const from = presence.get(ch.fromKey);
   const to = presence.get(ch.toKey);
   if (notice && notice.from) sendToPresence(from, { type: 'challengeNotice', id: ch.id, text: notice.from });
@@ -881,6 +904,10 @@ function expireInvalidChallenges() {
   }
 }
 function broadcastPresence(force) {
+  // Una búsqueda de Nueva partida esperando gente libre despierta
+  // con cualquier cambio de presencia (alguien entra, termina su
+  // partida, se libera…): el reto le sale solo, sin recargar.
+  wakeRandomChallenges();
   // Solo la sala general pinta conectados/retos: si nadie está
   // ahí y no hay reto esperando, no se gasta mesa en calcularlo.
   // Excepción (elegir compañero, 2026-12-28): quien está sentado
@@ -968,6 +995,128 @@ function normalizeChallengeSettings(input) {
     ? ([2, 3, 4].includes(Number(src.players)) ? Number(src.players) : 2) : 2;
   return { mode, target, pace, serie, players };
 }
+function sendRandomChallengeStatus(search) {
+  const entry = presence.get(search.key);
+  if (!entry) return;
+  const statusKey = (search.currentId ? 'sent' : 'waiting') + ':' + (search.currentToName || '');
+  if (search.lastStatusKey === statusKey) return;
+  search.lastStatusKey = statusKey;
+  sendToPresence(entry, {
+    type: 'randomChallengeStatus', active: true,
+    state: search.currentId ? 'sent' : 'waiting',
+    toName: search.currentToName || '', settings: search.settings,
+  });
+}
+function cancelRandomChallenge(key, notify) {
+  const search = randomChallengeSearches.get(key);
+  if (!search) return false;
+  randomChallengeSearches.delete(key);
+  if (search.currentId) {
+    const ch = pendingChallenges.get(search.currentId);
+    // Solo se retira el reto si lo propuso esta búsqueda; si era
+    // el reto entrante de otro buscador, ese otro sigue su cadena
+    // por finishChallenge al resolverse.
+    if (ch && ch.fromKey === key) finishChallenge(ch, null);
+  }
+  if (notify) {
+    const entry = presence.get(key);
+    if (entry) sendToPresence(entry, { type: 'randomChallengeStatus', active: false, state: 'off', toName: '', settings: search.settings });
+  }
+  return true;
+}
+function advanceRandomChallenge(search) {
+  if (!search || randomChallengeSearches.get(search.key) !== search) return;
+  if (search.currentId && pendingChallenges.has(search.currentId)) return;
+  search.currentId = null; search.currentToName = '';
+  const entry = presence.get(search.key);
+  const snap = connectedSnapshot();
+  const from = snap.find((x) => x.key === search.key);
+  // Quien busca ya no está libre (entró en partida, se fue o se
+  // desconectó): la búsqueda se apaga sola.
+  if (!entry || !entry.ws || entry.ws.readyState !== 1 || !challengeable(from)) {
+    cancelRandomChallenge(search.key, true);
+    return;
+  }
+  // Con otro reto esperando respuesta (manual o entrante) no se
+  // manda el aleatorio encima: al resolverse, la cadena sigue.
+  if (pendingChallengeFor(search.key) || pendingPartnerFor(search.key)) {
+    sendRandomChallengeStatus(search);
+    return;
+  }
+  const candidates = snap.filter((x) => x.key !== search.key
+    && challengeable(x) && !x.busy
+    && !pendingChallengeFor(x.key) && !pendingPartnerFor(x.key)
+    && !search.tried.has(x.key)
+    && !partnerBlockedBetween(from.pid, x.pid)
+    && x.entry && x.entry.ws && x.entry.ws.readyState === 1);
+  if (!candidates.length) {
+    // Nadie libre ahora (o ya dijeron que no todos los de ahora):
+    // la búsqueda queda esperando y despierta al entrar alguien.
+    sendRandomChallengeStatus(search);
+    return;
+  }
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  const ch = {
+    id: 'r' + Math.random().toString(36).slice(2, 12),
+    fromKey: search.key, toKey: target.key,
+    fromName: entry.name, toName: target.name,
+    settings: normalizeChallengeSettings(search.settings),
+    expiresAt: Date.now() + CHALLENGE_MS, timer: null,
+    randomSearchKey: search.key,
+  };
+  ch.timer = setTimeout(() => {
+    finishChallenge(ch, {
+      from: i18nCat(ch.toName, i18nMsg('k0920')),
+      to: i18nMsg('k0921', { p0: ch.fromName }),
+    });
+    broadcastPresence(true);
+  }, CHALLENGE_MS);
+  if (ch.timer.unref) ch.timer.unref();
+  pendingChallenges.set(ch.id, ch);
+  search.currentId = ch.id;
+  search.currentToName = target.name;
+  // Si el elegido también buscaba partida, este reto es el suyo:
+  // si lo rechaza, su cadena sigue a otro sin volver a este.
+  const targetSearch = randomChallengeSearches.get(target.key);
+  if (targetSearch && !targetSearch.currentId) {
+    targetSearch.currentId = ch.id;
+    targetSearch.currentToName = entry.name;
+  }
+  sendRandomChallengeStatus(search);
+  sendToPresence(target.entry, { type: 'challengeInvite', id: ch.id, fromName: ch.fromName, settings: ch.settings, expiresAt: ch.expiresAt, random: true });
+}
+function wakeRandomChallenges() {
+  if (wakingRandomChallenges || !randomChallengeSearches.size) return;
+  wakingRandomChallenges = true;
+  try {
+    for (const search of [...randomChallengeSearches.values()]) {
+      if (!search.currentId) advanceRandomChallenge(search);
+    }
+  } finally { wakingRandomChallenges = false; }
+}
+function startRandomChallenge(entry, settingsInput) {
+  if (!entry || !entry.name) return;
+  expireInvalidChallenges();
+  const snap = connectedSnapshot();
+  const from = snap.find((x) => x.key === entry.key);
+  if (!challengeable(from)) { sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0916') }); return; }
+  if (pendingChallengeFor(entry.key) || pendingPartnerFor(entry.key)) {
+    sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0918') });
+    return;
+  }
+  let search = randomChallengeSearches.get(entry.key);
+  if (!search) {
+    search = {
+      key: entry.key, settings: normalizeChallengeSettings(settingsInput),
+      tried: new Set(), currentId: null, currentToName: '', createdAt: Date.now(),
+    };
+    randomChallengeSearches.set(entry.key, search);
+  } else {
+    search.settings = normalizeChallengeSettings(settingsInput);
+  }
+  advanceRandomChallenge(search);
+  broadcastPresence(true);
+}
 function createDirectChallenge(entry, targetId, settingsInput) {
   if (!entry || !entry.name) return;
   expireInvalidChallenges();
@@ -980,6 +1129,9 @@ function createDirectChallenge(entry, targetId, settingsInput) {
     sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0918') });
     return;
   }
+  // Retar a mano a alguien concreto sustituye a la búsqueda
+  // aleatoria que estuviera esperando gente libre.
+  cancelRandomChallenge(entry.key, true);
   const targetEntry = target.entry || presence.get(target.key);
   if (!targetEntry || !targetEntry.ws || targetEntry.ws.readyState !== 1) {
     sendToPresence(entry, { type: 'challengeNotice', text: i18nMsg('k0919') });
@@ -1036,6 +1188,9 @@ function replyDirectChallenge(entry, challengeId, accept) {
   }
   clearTimeout(ch.timer);
   pendingChallenges.delete(ch.id);
+  // Alguien aceptó: las búsquedas aleatorias de los dos se apagan.
+  cancelRandomChallenge(ch.fromKey, true);
+  cancelRandomChallenge(ch.toKey, true);
   // Quien estaba en la mesa terminada o en una sala de espera sale
   // de ahí pa' sentarse en la sala nueva del reto.
   sacarDeSalasViejas(fromEntry);
@@ -2845,7 +3000,7 @@ function notifyMail(walletsToNotify) {
 }
 function sendInternalMail(sender, raw) {
   ensureMail(sender);
-  if (!esFundador(sender)) return { ok: false, message: i18nMsg('k1541') };
+  if (!esFundador(sender)) return { ok: false, message: i18nMsg('k1544') };
   const subject = censorText(String((raw && raw.subject) || '').trim(), 80);
   const body = censorText(String((raw && raw.body) || '').trim(), 2000);
   if (!subject || !body) return { ok: false, message: i18nMsg('k1539') };
@@ -6790,7 +6945,7 @@ wss.on('connection', (ws) => {
     // Socket viejo ya sustituido por una reconexión: sus mensajes
     // no mandan (el cierre tardío del socket anterior dejaba al
     // nuevo sin recibir estados y la mesa se congelaba).
-    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'invitePartner', 'partnerReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) {
+    if (me && me.ws && me.ws !== ws && !['join', 'joinPublic', 'watchPublic', 'create', 'hello', 'challenge', 'challengeReply', 'randomChallenge', 'randomChallengeCancel', 'invitePartner', 'partnerReply', 'friendRequest', 'friendReply', 'friendRemove', 'friendUnblock', 'socioAvisoVisto', 'socioElegirTapete'].includes(msg.type)) {
       // Si el socket guardado ya murió, este es la reconexión buena:
       // se adopta y el mensaje manda (antes se tragaba en silencio y
       // «Rellenar con máquinas» marcado no llegaba nunca, Renier
@@ -6984,6 +7139,16 @@ wss.on('connection', (ws) => {
       const entry = registerPresence(ws, msg, me, room);
       if (msg.type === 'challenge') createDirectChallenge(entry, msg.targetId, msg.settings);
       else replyDirectChallenge(entry, msg.id, !!msg.accept);
+      return;
+    }
+    if (msg.type === 'randomChallenge' || msg.type === 'randomChallengeCancel') {
+      // Nueva partida (Renier, 2026-12-31): tu reto sale aleatorio
+      // a un jugador libre y, si no acepta, sigue a otros hasta
+      // que alguien acepte. Cancelar apaga la búsqueda y retira
+      // el reto que estuviera esperando respuesta.
+      const entry = registerPresence(ws, msg, me, room);
+      if (msg.type === 'randomChallenge') startRandomChallenge(entry, msg.settings);
+      else { cancelRandomChallenge(entry.key, true); broadcastPresence(true); }
       return;
     }
     if (msg.type === 'partnerReply') {
@@ -7533,4 +7698,4 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, () => console.log('Dominó cubano multijugador en http://localhost:' + PORT));
 }
-module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, proposeRematch, acceptRematch, rematchProposalPayload, rematchPlayerLeft, rematchHumans, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, sendInternalMail, inboxFor, mailPayload, markMailRead, deleteMail, sanitizeInbox, mergeCorreoGeneralFromBackup, sendGeneralChat, sendPrivateChat, markPrivateRead, privatePayload, commPeople, generalChatList: () => generalChat.slice(), correoGeneralList: () => correoGeneral.slice(), esTapeteEdicionTester, tapetesComprados, pullaPayload };
+module.exports = { connectedSnapshot, openChallengesSnapshot, liveMatchesSnapshot, spectatorsOf, isMatchParticipant, SPECTATOR_MAX, presence, pendingChallenges, randomChallengeSearches, startRandomChallenge, cancelRandomChallenge, advanceRandomChallenge, normalizeChallengeSettings, pendingPartnerInvites, partnerSeatOf, SIGN_MS, startTone, pickStartReply, maybeAnnounceStartJoke, SIGN_LONG_MS, END_SIGN_MS, NUMBER_SIGN_MS, qNewBoard, qSum, qScoreForSum, qLegalMoves, qApply, qBlocked, lNewBoard, lLegalMoves, lApply, lBlocked, lCenterValues, lArmHeads, BOT_NAMES, BUILD, chooseAutoMove, watchdogRoom, forceTurn, triggerPlayJokes, recordMatchStats, rankingTable, generalStatsTable, versusTable, attachWallet, wallets, voluntaryAbandon, requestCancel, voteCancel, finalKindFor, pickFinalPhraseIndex, resetFinalPhraseDecks, FINAL_PHRASE_COUNTS, drawPhrase, drawPhraseIndex, drawCierrePhraseIndex, CIERRE_PHRASE_COUNT, resetPhraseDecks, phraseDecks, FRASES_FILE, savePhraseDecksSoon, NUMBER_LEVELS, RESP_A, RESP_B, RESP_C, serieInfo, serieMode, resetSeries, proposeRematch, acceptRematch, rematchProposalPayload, rematchPlayerLeft, rematchHumans, startMatch, endMatch, newRoom, normalizePlayerCode, ensurePlayerCode, walletByPlayerCode, sanitizeRecentResults, ensureRecentResults, sanitizeReplay, REACCIONES_PERDEDOR, PELITO_MAX, reaccionesPerdedor, REACCIONES_MESA, REACCIONES_FINAL, reaccionesFinal, FRASES_PREMIUM, frasesPremiumOwned, buyPhrase, STICKERS_TIENDA, stickersOwned, stickersEfectivos, buySticker, TAPETES_PREMIUM, tapetesOwned, buyTapete, MARCOS_AVATAR, marcosOwned, buyMarco, selectMarco, marcoEquipado, FICHAS_ESPECIALES, INSIGNIAS_JUGADOR, PLACAS_NOMBRE, cosmeticosOwned, cosmeticosEfectivos, cosmeticoEquipado, buyCosmetico, selectCosmetico, esFundador, frasesPremiumEfectivas, tapetesEfectivos, marcosEfectivos, MANO_MALISIMA_MAX_CADENA, GORDA_MIN_TANTOS, reaccionesMesa, ensurePublicId, walletByPublicId, sanitizePublicId, ensureFriends, sanitizeFriendEntries, friendStateFor, friendsPayload, requestFriend, replyFriend, removeFriend, reconcileFriends, ensureMerged, mergeSummary, mergeWallets, resolveMergedWallet, SOCIOS_FUNDADORES, SOCIO_TAPETES_REGALO, SOCIO_TAPETE_PROVISIONAL, SOCIO_PULLAS_REGALO, SOCIO_SOPORTES_REGALO, PULLA_RACKS, racksOwned, racksEfectivos, rackEquipado, buyRack, selectRack, CAMPEONES_FRASE, CAMPEONES_REACCIONES, campeonesPayload, campeonesQueue, campeonesReyes, recordCampeonesWin, seatCampeonesChallengers, campeonesHistorial: () => campeonesHistory.slice(), campeonesArchivo: () => campeonesArchive.slice(), campeonesJugadaDelDia, archiveCampeonesMatch, ensureCampeonesFavoritas, socioFundadorDe, esSocioFundador, ensureSocio, ensureSocioFundador, socioRegaloPayload, elegirSocioTapete, sendInternalMail, inboxFor, mailPayload, markMailRead, deleteMail, sanitizeInbox, mergeCorreoGeneralFromBackup, sendGeneralChat, sendPrivateChat, markPrivateRead, privatePayload, commPeople, generalChatList: () => generalChat.slice(), correoGeneralList: () => correoGeneral.slice(), esTapeteEdicionTester, tapetesComprados, pullaPayload };
