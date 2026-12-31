@@ -991,7 +991,7 @@ body.inLobby .tapetes button::before{width:14px;height:14px}
 #celebration .pollonaImg,#celebration .zapatoImg,#celebration .culilloImg,#celebration .derrotaImg{max-height:21dvh}
 #celebration .celeSticker{width:88px;max-height:11dvh}
 @media (orientation:landscape) and (max-height:520px){
-  #celebration[data-final="1"]{display:grid;grid-template-columns:minmax(300px,1.05fr) minmax(250px,.95fr);grid-auto-rows:min-content;align-content:center;align-items:start;column-gap:14px;padding:8px 14px;overflow:hidden}
+  #celebration[data-final="1"]{display:grid;grid-template-columns:minmax(280px,.95fr) minmax(270px,1.05fr);grid-auto-rows:min-content;align-content:center;align-items:start;column-gap:12px;padding:8px 12px;overflow:hidden}
   #celebration[data-final="1"] .finalCard{grid-row:1/span 8;width:100%;margin:0;padding:8px 10px}
   #celebration[data-final="1"] .finalTitle{font-size:16px}
   #celebration[data-final="1"] .finalHeadline{font-size:25px;margin:2px 0 0}
@@ -1472,12 +1472,92 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 .commSubBtn{position:relative}
 
 /* Ventana final tipo Chess.com (Renier, 2026-12-31): resultado y
-   botones grandes Revancha / Nueva partida lado a lado. */
-#celebration .finalWindowBtns{width:min(760px,96vw)}
-#celebration .finalWindowBtns button.big{flex:1 1 42%;min-height:56px;font-size:19px;font-weight:900}
+   Revancha / Nueva partida lado a lado. Corrección de su foto: la
+   verde de Nueva partida salía enorme y cortada porque la fila
+   medía 96vw dentro de la columna derecha de la celebración en
+   horizontal. Ahora la fila mide lo que su columna (100%, nunca
+   más), en dos mitades iguales: Revancha a la izquierda y Nueva
+   partida, más pequeña, a su lado, ambas enteras sin salirse.
+   Sala general / Ver el resumen van debajo, también en mitades. */
+.finalWindowBtns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;align-items:stretch}
+.finalWindowBtns button{width:100%;min-width:0;box-sizing:border-box;margin:0;padding:9px 6px;min-height:44px;font-size:16px;font-weight:900;line-height:1.15;white-space:normal;overflow-wrap:break-word}
+.finalWindowBtns .rematchBtn{grid-column:1}
+.finalWindowBtns .nuevaPartidaBtn{grid-column:2}
+.finalWindowBtns .replayOpenBtn{grid-column:1/-1}
 .resultBtns .nuevaPartidaBtn{background:linear-gradient(180deg,#2ecc71,#128c4a);color:#fff;font-weight:900;border:2px solid #b8f4cf;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 .presenceDestacado{outline:4px solid #ffd54d;outline-offset:3px;border-radius:14px;transition:outline-color .4s}
-@media (max-height:500px){#celebration .finalWindowBtns button.big{min-height:46px;font-size:16px}}
-#celebration .finalWindowBtns{position:sticky;bottom:0;z-index:2;padding:8px 4px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.72) 32%)}
+#celebration .finalWindowBtns{position:sticky;bottom:0;z-index:2;padding:8px 2px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.72) 32%)}
 #resultBox .finalWindowBtns{margin:0 0 12px}
-#resultBox .finalWindowBtns button.big{flex:1 1 42%;min-height:52px;font-size:18px}
+@media (orientation:landscape) and (max-height:520px){
+  .finalWindowBtns{gap:7px}
+  .finalWindowBtns button{min-height:40px;padding:7px 5px;font-size:15px}
+}
+/* Tarjeta del resultado algo más pequeña (Renier, 2026-12-31:
+   «Quizás reducir algo la pestaña del resultado»): en horizontal
+   respira menos y deja sitio a Revancha/Nueva partida enteras. */
+@media (orientation:landscape) and (max-height:520px){
+  #celebration[data-final="1"] .finalCard{padding:6px 8px;border-radius:16px}
+  #celebration[data-final="1"] .finalTitle{font-size:14px}
+  #celebration[data-final="1"] .finalHeadline{font-size:21px;margin:1px 0 0}
+  #celebration[data-final="1"] .finalSub{font-size:13px}
+  #celebration[data-final="1"] .finalVsRow{margin:4px 0 2px;gap:7px}
+  #celebration[data-final="1"] .finalSide{padding:4px 5px;border-radius:12px}
+  #celebration[data-final="1"] .finalScore{font-size:28px}
+  #celebration[data-final="1"] .finalName{font-size:12px}
+  #celebration[data-final="1"] .finalTag{font-size:11px;padding:1px 9px}
+  #celebration[data-final="1"] .finalMeta{font-size:11px;margin-top:2px}
+  #celebration[data-final="1"] .finalStats{margin-top:4px;gap:5px}
+  #celebration[data-final="1"] .finalStat{padding:2px;font-size:11px;border-radius:10px}
+  #celebration[data-final="1"] .finalStat b{font-size:16px}
+}
+
+/* Ventana final dorada (Renier, 2026-12-31, imagen suya: «Pudieras
+   mejorarlo así como está imagen Bro»): dorados, letrero de madera
+   con la frase, cinta de pullas y botones revancha dorado / nueva
+   verde / sala y resumen azules / reacciones rojo, como su imagen.
+   Solo estilo: serie, Solo 1 y celebraciones (gallina solo a quien
+   pierde a cero, etc.) intactas, sin textos nuevos. */
+#celebration[data-final="1"]{background:linear-gradient(180deg,rgba(0,26,94,.62),rgba(0,10,40,.78) 72%,rgba(59,32,8,.88)),url(assets/fondo-habana.jpg) center/cover no-repeat}
+.finalCard{background:radial-gradient(120% 90% at 50% 0%,#1450b4 0%,#0b3d91 45%,#001a5e 100%);border:3px solid #ffcf3f;border-radius:22px;box-shadow:inset 0 0 0 2px #8a5a00,inset 0 2px 0 rgba(255,255,255,.35),0 12px 30px rgba(0,0,0,.6)}
+.finalTitle{display:block;width:fit-content;max-width:100%;margin:0 auto;background:linear-gradient(180deg,#ffe98a,#ffcf3f 55%,#e0a800);color:#0b2a63;border:2px solid #fff3c4;border-radius:999px;padding:3px 18px;letter-spacing:.5px;text-shadow:none;box-shadow:inset 0 1px 0 #fff,0 3px 8px rgba(0,0,0,.45)}
+.finalTitle::before{content:"★ ";color:#b8860b}
+.finalTitle::after{content:" ★";color:#b8860b}
+.finalHeadline{color:#ffd54d;text-shadow:0 2px 0 #b8860b,0 4px 0 #6b4200,0 6px 14px rgba(0,0,0,.65)}
+.finalHeadline::before{content:"🌿 ";font-size:.72em;vertical-align:.12em;filter:sepia(1) saturate(2.2) hue-rotate(2deg)}
+.finalHeadline::after{content:" 🌿";font-size:.72em;vertical-align:.12em;filter:sepia(1) saturate(2.2) hue-rotate(2deg) scaleX(-1);display:inline-block}
+.finalSide{border:2px solid #ffcf3f;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 5px 12px rgba(0,0,0,.4)}
+.finalSide.winner{background:linear-gradient(180deg,#1450b4,#0b2a63)}
+.finalSide:not(.winner){background:linear-gradient(180deg,#c81e2b,#7a0d18)}
+.finalTag.victoria{background:linear-gradient(180deg,#2ecc71,#128c4a);color:#fff;border:1px solid #b8f4cf}
+.finalTag.derrota{background:linear-gradient(180deg,#8f1020,#5c0812);color:#fff;border:1px solid #ff8a7a}
+.finalVs{color:#ffd54d;font-style:italic;font-size:24px;text-shadow:0 2px 0 #b8860b,0 4px 8px rgba(0,0,0,.6)}
+.finalMeta{color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.55)}
+.finalStat{background:linear-gradient(180deg,rgba(20,80,180,.55),rgba(0,26,94,.75));border:2px solid rgba(255,207,63,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.finalStat{position:relative}
+.finalStat:first-child::before{content:"▮";position:absolute;left:7px;top:50%;transform:translateY(-50%) rotate(24deg);font-size:20px;color:#fff}
+.finalStat:last-child::before{content:"⭐";position:absolute;left:7px;top:50%;transform:translateY(-50%);font-size:17px}
+/* Letrero de madera con la frase final, como el de su imagen. */
+#celebration[data-final="1"] .fraseFinalGanador{box-sizing:border-box;max-width:100%;margin:2px 0;padding:8px 14px;color:#fff;background:repeating-linear-gradient(180deg,#a05a24 0 15px,#8a4a1a 15px 17px,#b06a2c 17px 32px,#7c3f12 32px 34px);border:3px solid #5c2e08;border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,220,170,.55),0 6px 14px rgba(0,0,0,.55);text-shadow:0 2px 0 rgba(0,0,0,.65);transform:rotate(-1deg)}
+/* Orquesta/Victoria en verde y dorado; la cinta de pullas, dorada. */
+#celebration[data-kind="victoria"]>p:not(.fraseFinalGanador):not(.pullaWin),#celebration[data-kind="victoriaPollona"]>p:not(.fraseFinalGanador):not(.pullaWin){box-sizing:border-box;max-width:100%;margin:2px 0;padding:5px 12px;background:linear-gradient(180deg,#1d9e57,#0d6e38);border:2px solid #ffcf3f;border-radius:14px;color:#ffe98a;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 5px 12px rgba(0,0,0,.45)}
+#celebration[data-final="1"] .bigText{color:#ffd54d;text-shadow:0 2px 0 #b8860b,0 4px 0 #6b4200,0 6px 14px rgba(0,0,0,.65)}
+#celebration[data-final="1"] .pullaWin{box-sizing:border-box;max-width:100%;margin:3px 0;padding:6px 18px;background:linear-gradient(180deg,#ffe98a,#ffcf3f 55%,#e0a800);color:#0b2a63;border:2px solid #fff3c4;border-radius:8px;clip-path:polygon(0 0,100% 0,calc(100% - 12px) 50%,100% 100%,0 100%,12px 50%);text-shadow:none;filter:drop-shadow(0 5px 8px rgba(0,0,0,.5))}
+/* Botones como su imagen: revancha dorada, nueva verde, sala y
+   resumen azules, reacciones rojo centrado. */
+.finalWindowBtns button{border-radius:14px;border:2px solid #ffcf3f;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 10px rgba(0,0,0,.45);text-shadow:0 1px 0 rgba(0,0,0,.35)}
+.finalWindowBtns .rematchBtn{background:linear-gradient(180deg,#ffe98a,#ffcf3f 55%,#e0a800);color:#0b2a63;text-shadow:none}
+.resultBtns .nuevaPartidaBtn{background:linear-gradient(180deg,#2ecc71,#0d8a43);border-color:#ffcf3f}
+.finalWindowBtns #celeSalaBtn,.finalWindowBtns .alt{background:linear-gradient(180deg,#1a6fe0,#0b3d91);color:#fff}
+#celebration[data-final="1"] .reaccionesBtn,#resultBox .reaccionesBtn{background:linear-gradient(180deg,#c81e2b,#7a0d18);border:2px solid #ffcf3f;border-radius:999px;min-width:min(62%,320px);padding:9px 26px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 5px 12px rgba(0,0,0,.5);text-shadow:0 1px 0 rgba(0,0,0,.4)}
+@media (orientation:landscape) and (max-height:520px){
+  /* Horizontal bajito: todo entero sin bajar, como hasta ahora. */
+  #celebration[data-final="1"] .finalTitle{font-size:13px;padding:2px 12px}
+  #celebration[data-final="1"] .fraseFinalGanador{font-size:16px;padding:5px 10px;margin:1px 0}
+  #celebration[data-final="1"] .celeSticker{width:46px;max-height:11dvh}
+  #celebration[data-final="1"] .confetti{font-size:17px;margin:0}
+  #celebration[data-kind="victoria"]>p:not(.fraseFinalGanador):not(.pullaWin),#celebration[data-kind="victoriaPollona"]>p:not(.fraseFinalGanador):not(.pullaWin){font-size:12px;padding:3px 9px;margin:1px 0}
+  #celebration[data-final="1"] .pullaWin{font-size:16px;padding:4px 16px;margin:2px 0}
+  #celebration[data-final="1"] .pullaWin img{width:26px;height:26px}
+  #celebration[data-final="1"] .reaccionesBtn{padding:6px 20px}
+  #celebration[data-final="1"] .finalWindowBtns{padding:5px 2px;background:none}
+}
