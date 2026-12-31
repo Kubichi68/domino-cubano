@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2026-12-31-77';
+const CLIENT_BUILD = '2026-12-31-78';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -6131,11 +6131,15 @@ function celebrate(kind, marks, youWon, msg) {
   // Pullas ganadas en este partido (Renier, 2026-12-22): la moneda
   // cae sobre la celebración y el titular dice cuántas fueron.
   const pullaAward = marks && marks.pullaAward ? marks.pullaAward : 0;
+  // Boceto de Renier (2026-12-31): las pullas van a la izquierda,
+  // bajo los resultados, no bajo la celebración.
+  let pullaHtml = '';
   if (youWon && pullaAward) {
     // La lluvia vieja de monedas se sustituye por la animación de la
     // Pulla (moneda girando tras esta celebración, sin duplicar).
-    html = html + tx('k0894',{p0:(pullaAward)});
+    pullaHtml = tx('k0894',{p0:(pullaAward)});
   }
+  if (libre) html = html + pullaHtml;
   if (libre) {
     // Libre al momento: seguir jugando en otra mesa ya, o quedarse
     // mirando esta sin obligación. La pantalla espera tu elección.
@@ -6163,12 +6167,26 @@ function celebrate(kind, marks, youWon, msg) {
     // otro jugador. Solo 1: sin revancha, con Nueva partida.
     const celeNuevaBtn = (youWon !== null && youWon !== undefined)
       ? '<button id="celeNuevaBtn" class="big nuevaPartidaBtn">' + escapeHtml(tx('k1566')) + '</button>' : '';
-    // Agilizar (Renier, 2026-12-31): botones justo tras el
-    // resultado, antes que las reacciones, pegados abajo y sin
-    // que la ventana se vaya sola: se queda hasta que elijas.
-    c.innerHTML = html + '<div class="resultBtns finalWindowBtns">' +
-      celeRemBtn + celeNuevaBtn + tx('k0896') +
-      (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '');
+    // Boceto de Renier (2026-12-31, «Así Bro»): izquierda
+    // Resultados y debajo +pullas, Revancha y Nueva partida;
+    // derecha Celebración y debajo Reacciones, Sala general y
+    // Ver el resumen. Cada botón a todo lo ancho de su columna,
+    // como las cintas del boceto. Sin tarjeta final (Tasajo),
+    // la celebración va sola a la derecha como hasta ahora.
+    if (finalCard && html.startsWith(finalCard)) {
+      const celePart = html.slice(finalCard.length);
+      c.innerHTML = '<div class="finalCols">' +
+        '<div class="finalCol finalColLeft">' + finalCard + pullaHtml +
+        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div></div>' +
+        '<div class="finalCol finalColRight">' + celePart +
+        (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') +
+        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + tx('k0896') + '</div></div>';
+    } else {
+      // Sin tarjeta final (Carga Tasajo): como hasta ahora.
+      c.innerHTML = html + pullaHtml + '<div class="resultBtns finalWindowBtns">' +
+        celeRemBtn + celeNuevaBtn + tx('k0896') +
+        (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '');
+    }
     wireReacciones(c);
     if ($('celeRematchBtn')) $('celeRematchBtn').onclick = () => { clearTimeout(celebrateTimer); c.classList.add('hidden'); send({ type: 'rematch' }); };
     if ($('celeNuevaBtn')) $('celeNuevaBtn').onclick = nuevaPartidaOtroJugador;

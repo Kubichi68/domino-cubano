@@ -1561,3 +1561,36 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
   #celebration[data-final="1"] .reaccionesBtn{padding:6px 20px}
   #celebration[data-final="1"] .finalWindowBtns{padding:5px 2px;background:none}
 }
+
+/* Ventana final según el boceto de Renier (2026-12-31, «Así Bro»):
+   izquierda Resultados y debajo +pullas, Revancha y Nueva partida;
+   derecha Celebración y debajo Reacciones, Sala general y Ver el
+   resumen. Cada cinta a todo lo ancho de su columna. Serie, Solo 1
+   y celebraciones intactas; sin textos nuevos. */
+#celebration[data-final="1"] .finalCols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;width:min(1120px,100%);margin:0 auto;align-items:start;text-align:center}
+#celebration[data-final="1"] .finalCol{display:flex;flex-direction:column;gap:8px;min-width:0;align-items:stretch}
+#celebration[data-final="1"] .finalColLeft .finalCard{width:100%;margin:0;box-sizing:border-box}
+#celebration[data-final="1"] .finalColLeft .pullaWin{width:100%;box-sizing:border-box;margin:0}
+#celebration[data-final="1"] .finalBtnsStack{grid-template-columns:minmax(0,1fr);margin:0;padding:0;background:none;position:static}
+#celebration[data-final="1"] .finalBtnsStack .rematchBtn,#celebration[data-final="1"] .finalBtnsStack .nuevaPartidaBtn{grid-column:1}
+#celebration[data-final="1"] .finalColRight .reaccionesBox{margin:0}
+#celebration[data-final="1"] .finalColRight .reaccionesBtn{width:100%;min-width:0;box-sizing:border-box}
+#celebration[data-final="1"] .finalColRight .reaccionesPanel{width:100%;box-sizing:border-box}
+#celebration[data-final="1"] .finalColRight img{margin-left:auto;margin-right:auto}
+/* La celebración ya no es hija directa: su cinta verde/dorada igual. */
+#celebration[data-kind="victoria"] .finalColRight>p:not(.fraseFinalGanador):not(.pullaWin),#celebration[data-kind="victoriaPollona"] .finalColRight>p:not(.fraseFinalGanador):not(.pullaWin){box-sizing:border-box;max-width:100%;margin:2px 0;padding:5px 12px;background:linear-gradient(180deg,#1d9e57,#0d6e38);border:2px solid #ffcf3f;border-radius:14px;color:#ffe98a;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 5px 12px rgba(0,0,0,.45)}
+@media (orientation:landscape){
+  /* Dos columnas de verdad: la rejilla vieja dejaba todo a la derecha. */
+  #celebration[data-final="1"]{display:flex;flex-direction:column;align-items:center;justify-content:safe center}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #celebration[data-final="1"] .finalCols{gap:10px}
+  #celebration[data-final="1"] .finalCol{gap:6px}
+  #celebration[data-final="1"] .finalBtnsStack button{min-height:38px;padding:6px 5px}
+  #celebration[data-kind="victoria"] .finalColRight>p:not(.fraseFinalGanador):not(.pullaWin),#celebration[data-kind="victoriaPollona"] .finalColRight>p:not(.fraseFinalGanador):not(.pullaWin){font-size:12px;padding:3px 9px;margin:1px 0}
+}
+@media (orientation:portrait) and (max-width:640px){
+  /* En vertical estrecho, una columna: resultados y su revancha
+     primero, celebración y reacciones debajo, sin apretar. */
+  #celebration[data-final="1"] .finalCols{grid-template-columns:minmax(0,1fr)}
+}
