@@ -1616,3 +1616,28 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 .nuevaPartidaBusquedaHead h3{margin:0!important;color:#0b2a63}
 .nuevaPartidaBusquedaStatus{margin:8px 0 10px;font-weight:700;color:#333}
 .nuevaPartidaBusquedaCancel{width:auto;padding:10px 22px}
+
+
+/* Frases/letreros más pequeños y no tan anchos (Renier,
+   2026-12-31, corrección: «No, eso no / Se refiere a las
+   frases»): se deshace el encogido de la ventana final del
+   -83 y lo que se achica son todas las frases que salen
+   en pantalla mientras se juega: pase, número, pensar, inicio,
+   bromas, fin de data, capicúa, reacciones y avisos, sin tocar ventana, boceto, serie,
+   Solo 1 ni celebraciones. Entradas como siempre, terminan
+   visibles sin reaparecer. */
+#passSign{font-size:clamp(16px,3.2vw,24px);max-width:min(560px,72vw);padding:6px 14px;border-width:2px;border-radius:11px;box-sizing:border-box;white-space:normal;text-align:center}
+#passSign.joke{font-size:clamp(13px,2.4vw,19px);max-width:min(560px,72vw);padding:5px 12px;border-width:2px;border-radius:11px;line-height:1.2;box-sizing:border-box}
+#passSign.joke.capicuaBig{font-size:clamp(20px,4.5vw,34px);max-width:min(560px,72vw);padding:6px 14px;border-width:3px}
+#reaccionSign{font-size:clamp(14px,3.2vw,18px);max-width:min(520px,72vw);padding:7px 14px;border-width:2px;border-radius:13px;box-sizing:border-box}
+#pullaToast{font-size:13px;max-width:min(520px,72vw);padding:6px 12px;text-align:center;box-sizing:border-box}
+@media (orientation:landscape) and (max-height:520px){
+  #passSign{font-size:16px;max-width:min(500px,68vw);padding:4px 10px}
+  #passSign.joke{font-size:13px;max-width:min(500px,68vw);padding:4px 10px}
+  #passSign.joke.capicuaBig{font-size:20px;max-width:min(500px,68vw);padding:4px 10px}
+  #reaccionSign{font-size:14px;max-width:min(480px,68vw);padding:5px 11px}
+  #pullaToast{font-size:12px;max-width:min(480px,68vw);padding:5px 10px}
+}
+@media (orientation:portrait) and (max-width:640px){
+  #passSign,#passSign.joke,#passSign.joke.capicuaBig,#reaccionSign,#pullaToast{max-width:78vw}
+}
