@@ -6376,8 +6376,10 @@ function celebrate(kind, marks, youWon, msg) {
     // otro jugador. Solo 1: sin revancha, con Nueva partida.
     const celeNuevaBtn = (youWon !== null && youWon !== undefined)
       ? '<button id="celeNuevaBtn" class="big nuevaPartidaBtn">' + escapeHtml(tx('k1566')) + '</button>' : '';
-    // Boceto de Renier (2026-12-31, «Así Bro»): izquierda
-    // Resultados y debajo +pullas, Revancha y Nueva partida;
+    // Renier, 2027-01-01: izquierda Resultados, Pedir revancha,
+    // Nueva partida y de tercero las Pullas ganadas; derecha
+    // Celebración arriba y los 3 botones abajo del todo, con el
+    // borde final a la altura del borde de las Pullas.
     // derecha Celebración y debajo Reacciones, Sala general y
     // Ver el resumen. Sala general y Ver el resumen en pareja,
     // mitad y mitad en una fila (boceto de Renier, 2027-01-01).
@@ -6386,9 +6388,9 @@ function celebrate(kind, marks, youWon, msg) {
     if (finalCard && html.startsWith(finalCard)) {
       const celePart = html.slice(finalCard.length);
       c.innerHTML = '<div class="finalCols">' +
-        '<div class="finalCol finalColLeft">' + finalCard + pullaHtml +
+        '<div class="finalCol finalColLeft">' + finalCard +
         '<div id="celeRematchProposal" class="rematchProposalLine hidden"></div>' +
-        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div></div>' +
+        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div>' + pullaHtml + '</div>' +
         '<div class="finalCol finalColRight">' + celePart +
         (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') +
         '<div class="resultBtns finalWindowBtns finalBtnsStack finalBtnsPair">' + tx('k0896') + '</div></div>';

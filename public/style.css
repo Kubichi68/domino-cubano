@@ -1576,7 +1576,7 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
    derecha Celebración y debajo Reacciones, Sala general y Ver el
    resumen. Cada cinta a todo lo ancho de su columna. Serie, Solo 1
    y celebraciones intactas; sin textos nuevos. */
-#celebration[data-final="1"] .finalCols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;width:min(1120px,100%);margin:0 auto;align-items:start;text-align:center}
+#celebration[data-final="1"] .finalCols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;width:min(1120px,100%);margin:0 auto;align-items:stretch;text-align:center}
 #celebration[data-final="1"] .finalCol{display:flex;flex-direction:column;gap:8px;min-width:0;align-items:stretch}
 #celebration[data-final="1"] .finalColLeft .finalCard{width:100%;margin:0;box-sizing:border-box}
 #celebration[data-final="1"] .finalColLeft .pullaWin{width:100%;box-sizing:border-box;margin:0}
@@ -1584,7 +1584,8 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 #celebration[data-final="1"] .finalBtnsStack .rematchBtn,#celebration[data-final="1"] .finalBtnsStack .nuevaPartidaBtn{grid-column:1}
 /* Sala general / Ver el resumen en pareja, mitad y mitad en una fila (boceto de Renier, 2027-01-01): así la ventana final cabe sin cortar el último botón. */
 #celebration[data-final="1"] .finalBtnsPair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-#celebration[data-final="1"] .finalColRight .reaccionesBox{margin:0}
+#celebration[data-final="1"] .finalColRight .reaccionesBox{margin:auto 0 0}
+#celebration[data-final="1"] .finalColRight:not(:has(.reaccionesBox))>.resultBtns{margin-top:auto}
 #celebration[data-final="1"] .finalColRight .reaccionesBtn{width:100%;min-width:0;box-sizing:border-box}
 #celebration[data-final="1"] .finalColRight .reaccionesPanel{width:100%;box-sizing:border-box}
 #celebration[data-final="1"] .finalColRight img{margin-left:auto;margin-right:auto}
