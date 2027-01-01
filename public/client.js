@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2027-01-01-87';
+const CLIENT_BUILD = '2027-01-01-88';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -1865,7 +1865,7 @@ function renderComm() {
     for (const m of pulla.generalChat) if (!known.has(m.id)) generalChatMsgs.push(m);
     generalChatMsgs = generalChatMsgs.sort((a, b) => a.at - b.at).slice(-50);
   }
-  renderMail(); renderGeneralChat(); renderPrivateChat(false); renderCommPeople(); renderCommBadges();
+  renderMail(); renderGeneralChat(); renderPrivateChat(false); renderCommPeople(); renderFriendSearch(); renderCommBadges();
 }
 
 // Privado entre amigos y gente de la casa (Renier, 2026-12-30):
@@ -1942,6 +1942,59 @@ function renderCommPeople() {
     list.appendChild(row);
   }
 }
+
+// Invitar amigos, enlace de desafío y buscar por nombre
+// (Renier, 2027-01-01, como su foto pero sin contactos ni
+// Facebook): compartir del móvil o copiar el enlace.
+function appLink() { return HOST_LOCAL ? 'https://' + SERVIDOR + '/' : location.origin + location.pathname; }
+function compartirTexto(texto, url) {
+  const msg = $('friendInviteMsg');
+  const Share = capPlugin('Share');
+  if (Share) { uiSound('share'); Share.share({ title: tx('k1587'), text: texto, url, dialogTitle: tx('k1587') }).catch(() => {}); return; }
+  if (navigator.share) { uiSound('share'); navigator.share({ title: tx('k1587'), text: texto, url }).catch(() => {}); return; }
+  uiSound('copy');
+  if (navigator.clipboard) navigator.clipboard.writeText(texto);
+  if (msg) msg.textContent = tx('k1586');
+}
+if ($('inviteFriendsBtn')) $('inviteFriendsBtn').onclick = () => {
+  const url = appLink();
+  compartirTexto(tx('k1583', { p0: url }), url);
+};
+if ($('challengeLinkBtn')) $('challengeLinkBtn').onclick = () => {
+  const msg = $('friendInviteMsg');
+  if (state && state.code) {
+    const url = appLink() + '?sala=' + state.code;
+    compartirTexto(tx('k0321', { p0: state.code, p1: url }), url);
+  } else {
+    if (msg) msg.textContent = tx('k1584');
+    const b = $('createBtn'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+};
+function renderFriendSearch() {
+  const input = $('friendSearchInput'); const list = $('friendSearchResults');
+  if (!input || !list) return;
+  const q = input.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  list.innerHTML = '';
+  if (!q) { list.classList.add('hidden'); return; }
+  list.classList.remove('hidden');
+  const gente = ((pulla && pulla.commPeople) || []).filter((person) =>
+    String(person.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q));
+  if (!gente.length) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = tx('k1585');
+    list.appendChild(p); return;
+  }
+  for (const person of gente.slice(0, 20)) {
+    const row = document.createElement('div'); row.className = 'presenceRow';
+    const left = document.createElement('span'); left.className = 'presenceName';
+    left.innerHTML = '<b>' + escapeHtml(person.name) + '</b>';
+    row.appendChild(left);
+    const fctl = friendControl(person.friendState, person.id, person.name);
+    if (fctl) row.appendChild(fctl);
+    list.appendChild(row);
+  }
+}
+if ($('friendSearchInput')) $('friendSearchInput').addEventListener('input', renderFriendSearch);
+
 $('privateTarget').onchange = () => { privateWithId = $('privateTarget').value; renderPrivateChat(true); };
 function sendPrivateChatMsg() {
   const input = $('privateChatInput');

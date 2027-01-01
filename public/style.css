@@ -493,6 +493,11 @@ body.girado #table{position:fixed;left:50%;top:50%;width:100vh;height:100vw;over
    Sin fotos; botones grandes pa'l dedo y filas que envuelven en
    el móvil estrecho sin tapar el nombre. */
 #friendsBox{scroll-margin-top:12px}
+/* Invitar amigos / enlace de desafío / buscar por nombre (Renier, 2027-01-01): botones grandes como su foto, sin contactos ni Facebook. */
+.friendInviteBtns{display:grid;gap:8px;margin:8px 0 12px}
+.friendInviteBtns .big{width:100%;min-height:52px;font-size:18px}
+.friendSearchLabel{display:grid;gap:5px;font-weight:800}
+.friendSearchLabel input{padding:11px;border:2px solid #b9c8e4;border-radius:12px;font:inherit;min-width:0}
 .friendsCount{font-size:15px;color:#14703a}
 .friendRequestsList{border:2px solid #d9a514;background:#fff8e1;margin-bottom:8px}
 /* Solicitudes arriba (Renier, 2026-12-29): aviso destacado al
