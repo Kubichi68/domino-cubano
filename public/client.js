@@ -148,7 +148,7 @@ function fraseTranque(ej) {
   const n = Number(ej && ej.seq) || 1;
   return FRASES_TRANQUE[((n - 1) % FRASES_TRANQUE.length + FRASES_TRANQUE.length) % FRASES_TRANQUE.length];
 }
-const CLIENT_BUILD = '2027-01-01-85';
+const CLIENT_BUILD = '2027-01-01-87';
 // Sonidos de interfaz (Renier, 2026-12-26): estado de conexión para
 // que el tono grave suene una sola vez por caída y las dos notas
 // positivas solo al recuperarse tras una caída real, no al entrar.
@@ -6326,7 +6326,8 @@ function celebrate(kind, marks, youWon, msg) {
     // Boceto de Renier (2026-12-31, «Así Bro»): izquierda
     // Resultados y debajo +pullas, Revancha y Nueva partida;
     // derecha Celebración y debajo Reacciones, Sala general y
-    // Ver el resumen. Cada botón a todo lo ancho de su columna,
+    // Ver el resumen. Sala general y Ver el resumen en pareja,
+    // mitad y mitad en una fila (boceto de Renier, 2027-01-01).
     // como las cintas del boceto. Sin tarjeta final (Tasajo),
     // la celebración va sola a la derecha como hasta ahora.
     if (finalCard && html.startsWith(finalCard)) {
@@ -6337,7 +6338,7 @@ function celebrate(kind, marks, youWon, msg) {
         '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div></div>' +
         '<div class="finalCol finalColRight">' + celePart +
         (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') +
-        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + tx('k0896') + '</div></div>';
+        '<div class="resultBtns finalWindowBtns finalBtnsStack finalBtnsPair">' + tx('k0896') + '</div></div>';
     } else {
       // Sin tarjeta final (Carga Tasajo): como hasta ahora.
       c.innerHTML = html + pullaHtml + '<div id="celeRematchProposal" class="rematchProposalLine hidden"></div>' +

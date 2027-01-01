@@ -596,7 +596,8 @@ header{display:block;padding:8px 12px 10px;background:linear-gradient(180deg,#00
 .brandName em{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-weight:700;color:#fff}
 .brandName strong{font-weight:900;font-style:italic;background:linear-gradient(180deg,#fff3b0,#ffd54d 55%,#ffb300);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
 .brandMotto{font-family:"Segoe Script","Brush Script MT","Apple Chancery",cursive;font-style:italic;font-size:clamp(14px,4vw,19px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
-.musicBtn{flex:0 0 auto;margin-left:auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.15;padding:4px;box-shadow:0 3px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;text-align:center}
+/* Texto de música centrado y un poquito más arriba en el botón (Renier, 2027-01-01). */
+.musicBtn{flex:0 0 auto;margin-left:auto;width:56px;height:56px;border-radius:50%;border:3px solid #d9a514;background:radial-gradient(circle at 35% 30%,#1450c8,#001a5e);color:#fff;font-size:12px;font-weight:800;line-height:1.05;padding:2px 4px 9px;box-shadow:0 3px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;text-align:center}
 .musicBtn[aria-pressed="true"]{border-color:#ffd54d;box-shadow:0 0 0 2px rgba(255,213,77,.45),0 3px 10px rgba(0,0,0,.5)}
 .headerRow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .tapetes{gap:8px;font-size:15px}
@@ -1576,6 +1577,8 @@ body.lang-ar #code,body.lang-ar #recoverCode,body.lang-ar #mergeCode{direction:l
 #celebration[data-final="1"] .finalColLeft .pullaWin{width:100%;box-sizing:border-box;margin:0}
 #celebration[data-final="1"] .finalBtnsStack{grid-template-columns:minmax(0,1fr);margin:0;padding:0;background:none;position:static}
 #celebration[data-final="1"] .finalBtnsStack .rematchBtn,#celebration[data-final="1"] .finalBtnsStack .nuevaPartidaBtn{grid-column:1}
+/* Sala general / Ver el resumen en pareja, mitad y mitad en una fila (boceto de Renier, 2027-01-01): así la ventana final cabe sin cortar el último botón. */
+#celebration[data-final="1"] .finalBtnsPair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 #celebration[data-final="1"] .finalColRight .reaccionesBox{margin:0}
 #celebration[data-final="1"] .finalColRight .reaccionesBtn{width:100%;min-width:0;box-sizing:border-box}
 #celebration[data-final="1"] .finalColRight .reaccionesPanel{width:100%;box-sizing:border-box}
