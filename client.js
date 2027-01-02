@@ -2501,9 +2501,10 @@ const STICKERS = () => [
   ['agua', tx('k1507')], ['tranque', tx('k1508')], ['tremendo-pase', tx('k1509')],
   ['dale-que-te-toca', tx('k1513')], ['bota-gorda', tx('k1514')],
   ['victoria', tx('k0275')], ['derrota', tx('k0276')],
+  ['pollito-buenos-dias', tx('k1588')], ['dios-te-bendiga', tx('k1589')], ['vamos-por-mas', tx('k1590')], ['domino-cubano-logo', tx('k1591')], ['juega', tx('k1592')], ['comparte-la-pasion', tx('k1593')], ['disfruta-el-domino', tx('k1594')], ['felicidades', tx('k1595')], ['cuba-corazon', tx('k1596')], ['gracias', tx('k1597')], ['una-gran-familia', tx('k1598')], ['alabao', tx('k1599')], ['no-hay-casualidad', tx('k1600')], ['sufree', tx('k1601')], ['yo-juego-mucho-palito', tx('k1602')], ['al-saber-le-llaman-suerte', tx('k1603')], ['a-llorar-al-parque', tx('k1604')], ['a-llorar-a-maternidad', tx('k1605')], ['aqui-hay-gandinga', tx('k1606')], ['te-deje-ganar', tx('k1607')], ['tiralas-pa-arriba', tx('k1608')], ['cumpleanos-bendiga', tx('k1609')], ['cumpleanos-fiesta', tx('k1610')], ['cumplas-muchos-mas', tx('k1611')], ['cumpleanos-corazon', tx('k1612')], ['cumpleanos-tarta', tx('k1613')], ['muchas-felicidades', tx('k1614')], ['disfruta-tu-dia', tx('k1615')], ['cumpleanos-suerte', tx('k1616')], ['suenos-realidad', tx('k1617')], ['cumpleanos-celebracion', tx('k1618')],
 ];
 const STICKER_LABELS = new Proxy({}, { get: (_, id) => { const f = STICKERS().find(([i]) => i === id); return f ? f[1] : undefined; } });
-const STICKERS_PREMIUM = ['la-gorda', 'zapato', 'pollona', 'culillo', 'capicua', 'agua', 'tranque', 'tremendo-pase', 'dale-que-te-toca', 'bota-gorda'];
+const STICKERS_PREMIUM = ['la-gorda', 'zapato', 'pollona', 'culillo', 'capicua', 'agua', 'tranque', 'tremendo-pase', 'dale-que-te-toca', 'bota-gorda', 'pollito-buenos-dias', 'dios-te-bendiga', 'vamos-por-mas', 'domino-cubano-logo', 'juega', 'comparte-la-pasion', 'disfruta-el-domino', 'felicidades', 'cuba-corazon', 'gracias', 'una-gran-familia', 'alabao', 'no-hay-casualidad', 'sufree', 'yo-juego-mucho-palito', 'al-saber-le-llaman-suerte', 'a-llorar-al-parque', 'a-llorar-a-maternidad', 'aqui-hay-gandinga', 'te-deje-ganar', 'tiralas-pa-arriba', 'cumpleanos-bendiga', 'cumpleanos-fiesta', 'cumplas-muchos-mas', 'cumpleanos-corazon', 'cumpleanos-tarta', 'muchas-felicidades', 'disfruta-tu-dia', 'cumpleanos-suerte', 'suenos-realidad', 'cumpleanos-celebracion'];
 function buildStickerPanel() {
   const panel = $('stickerPanel'); if (!panel) return;
   panel.innerHTML = '';
@@ -6376,8 +6377,10 @@ function celebrate(kind, marks, youWon, msg) {
     // otro jugador. Solo 1: sin revancha, con Nueva partida.
     const celeNuevaBtn = (youWon !== null && youWon !== undefined)
       ? '<button id="celeNuevaBtn" class="big nuevaPartidaBtn">' + escapeHtml(tx('k1566')) + '</button>' : '';
-    // Boceto de Renier (2026-12-31, «Así Bro»): izquierda
-    // Resultados y debajo +pullas, Revancha y Nueva partida;
+    // Renier, 2027-01-01: izquierda Resultados, Pedir revancha,
+    // Nueva partida y de tercero las Pullas ganadas; derecha
+    // Celebración arriba y los 3 botones abajo del todo, con el
+    // borde final a la altura del borde de las Pullas.
     // derecha Celebración y debajo Reacciones, Sala general y
     // Ver el resumen. Sala general y Ver el resumen en pareja,
     // mitad y mitad en una fila (boceto de Renier, 2027-01-01).
@@ -6386,9 +6389,9 @@ function celebrate(kind, marks, youWon, msg) {
     if (finalCard && html.startsWith(finalCard)) {
       const celePart = html.slice(finalCard.length);
       c.innerHTML = '<div class="finalCols">' +
-        '<div class="finalCol finalColLeft">' + finalCard + pullaHtml +
+        '<div class="finalCol finalColLeft">' + finalCard +
         '<div id="celeRematchProposal" class="rematchProposalLine hidden"></div>' +
-        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div></div>' +
+        '<div class="resultBtns finalWindowBtns finalBtnsStack">' + celeRemBtn + celeNuevaBtn + '</div>' + pullaHtml + '</div>' +
         '<div class="finalCol finalColRight">' + celePart +
         (youWon !== null && youWon !== undefined ? reaccionesHtml(marks) : '') +
         '<div class="resultBtns finalWindowBtns finalBtnsStack finalBtnsPair">' + tx('k0896') + '</div></div>';
