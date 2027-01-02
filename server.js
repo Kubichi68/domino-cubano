@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 const PORT = process.env.PORT || 3000;
 // Versión del cliente: si una pestaña abierta tiene una versión anterior,
 // se recarga sola al recibir el estado para no jugar con código viejo.
-const BUILD = '2027-01-01-90';
+const BUILD = '2027-01-02-91';
 // Idiomas (Renier, 2026-12-29): ningún texto visible viaja ya
 // redactado; viaja clave+parámetros y cada cliente lo lee en su
 // idioma (es/en/it/fr/pt/de/ar). Diccionarios en public/i18n.js.
@@ -44,6 +44,38 @@ const STICKERS = {
   agua: i18nMsg('k1507'), tranque: i18nMsg('k1508'), 'tremendo-pase': i18nMsg('k1509'),
   'dale-que-te-toca': i18nMsg('k1513'), 'bota-gorda': i18nMsg('k1514'),
   victoria: i18nMsg('k0275'), derrota: i18nMsg('k0276'),
+  // Pollito (Renier, 2027-01-02): 31 stickers nuevos de sus láminas.
+  'pollito-buenos-dias': i18nMsg('k1588'),
+  'dios-te-bendiga': i18nMsg('k1589'),
+  'vamos-por-mas': i18nMsg('k1590'),
+  'domino-cubano-logo': i18nMsg('k1591'),
+  'juega': i18nMsg('k1592'),
+  'comparte-la-pasion': i18nMsg('k1593'),
+  'disfruta-el-domino': i18nMsg('k1594'),
+  'felicidades': i18nMsg('k1595'),
+  'cuba-corazon': i18nMsg('k1596'),
+  'gracias': i18nMsg('k1597'),
+  'una-gran-familia': i18nMsg('k1598'),
+  'alabao': i18nMsg('k1599'),
+  'no-hay-casualidad': i18nMsg('k1600'),
+  'sufree': i18nMsg('k1601'),
+  'yo-juego-mucho-palito': i18nMsg('k1602'),
+  'al-saber-le-llaman-suerte': i18nMsg('k1603'),
+  'a-llorar-al-parque': i18nMsg('k1604'),
+  'a-llorar-a-maternidad': i18nMsg('k1605'),
+  'aqui-hay-gandinga': i18nMsg('k1606'),
+  'te-deje-ganar': i18nMsg('k1607'),
+  'tiralas-pa-arriba': i18nMsg('k1608'),
+  'cumpleanos-bendiga': i18nMsg('k1609'),
+  'cumpleanos-fiesta': i18nMsg('k1610'),
+  'cumplas-muchos-mas': i18nMsg('k1611'),
+  'cumpleanos-corazon': i18nMsg('k1612'),
+  'cumpleanos-tarta': i18nMsg('k1613'),
+  'muchas-felicidades': i18nMsg('k1614'),
+  'disfruta-tu-dia': i18nMsg('k1615'),
+  'cumpleanos-suerte': i18nMsg('k1616'),
+  'suenos-realidad': i18nMsg('k1617'),
+  'cumpleanos-celebracion': i18nMsg('k1618'),
 };
 // Stickers de la Tienda (Renier, 2026-12-30: «y ahora como los meto
 // dentro de la tienda bro», «no los pongas repetidos», «hay 2 de
@@ -68,6 +100,37 @@ const STICKERS_TIENDA = [
   { id: 'tremendo-pase', name: i18nMsg('k1509'), price: 100, desc: i18nMsg('k1512') },
   { id: 'dale-que-te-toca', name: i18nMsg('k1513'), price: 100, desc: i18nMsg('k1515') },
   { id: 'bota-gorda', name: i18nMsg('k1514'), price: 100, desc: i18nMsg('k1516') },
+  { id: 'pollito-buenos-dias', name: i18nMsg('k1588'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'dios-te-bendiga', name: i18nMsg('k1589'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'vamos-por-mas', name: i18nMsg('k1590'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'domino-cubano-logo', name: i18nMsg('k1591'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'juega', name: i18nMsg('k1592'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'comparte-la-pasion', name: i18nMsg('k1593'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'disfruta-el-domino', name: i18nMsg('k1594'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'felicidades', name: i18nMsg('k1595'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cuba-corazon', name: i18nMsg('k1596'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'gracias', name: i18nMsg('k1597'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'una-gran-familia', name: i18nMsg('k1598'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'alabao', name: i18nMsg('k1599'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'no-hay-casualidad', name: i18nMsg('k1600'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'sufree', name: i18nMsg('k1601'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'yo-juego-mucho-palito', name: i18nMsg('k1602'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'al-saber-le-llaman-suerte', name: i18nMsg('k1603'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'a-llorar-al-parque', name: i18nMsg('k1604'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'a-llorar-a-maternidad', name: i18nMsg('k1605'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'aqui-hay-gandinga', name: i18nMsg('k1606'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'te-deje-ganar', name: i18nMsg('k1607'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'tiralas-pa-arriba', name: i18nMsg('k1608'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-bendiga', name: i18nMsg('k1609'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-fiesta', name: i18nMsg('k1610'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumplas-muchos-mas', name: i18nMsg('k1611'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-corazon', name: i18nMsg('k1612'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-tarta', name: i18nMsg('k1613'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'muchas-felicidades', name: i18nMsg('k1614'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'disfruta-tu-dia', name: i18nMsg('k1615'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-suerte', name: i18nMsg('k1616'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'suenos-realidad', name: i18nMsg('k1617'), price: 100, desc: i18nMsg('k1619') },
+  { id: 'cumpleanos-celebracion', name: i18nMsg('k1618'), price: 100, desc: i18nMsg('k1619') },
 ];
 function stickersOwned(w) {
   if (!w) return [];
